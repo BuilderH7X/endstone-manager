@@ -1,5 +1,6 @@
 #include "ui/pages/Servers.hpp"
 #include "monitoring/MonitoringService.hpp"
+#include "ui/pages/CompanionSettings.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/components/Controls.hpp"
 
@@ -71,6 +72,8 @@ public:
         layout->addLayout(actions);
         menu_ = new QMenu(this);
         update_ = menu_->addAction(tr("Update Endstone"));
+        auto *companion = menu_->addAction(tr("Manage companion…"));
+        connect(companion, &QAction::triggered, this, [this] { manageCompanion(server_, this); });
         duplicate_ = menu_->addAction(tr("Duplicate configuration"));
         force_ = menu_->addAction(tr("Force stop"));
         cancelRetry_ = menu_->addAction(tr("Cancel automatic restart"));

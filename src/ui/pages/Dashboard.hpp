@@ -50,7 +50,7 @@ private:
     std::array<QLabel *, 4> metricValues_{};
     std::array<QProgressBar *, 2> meters_{};
     QComboBox *range_, *metric_;
-    QLabel *sampleStatus_, *resourceDetails_, *hostDetails_, *storageDetails_, *healthDetails_;
+    QLabel *sampleStatus_, *gameplayStatus_, *gameplayValues_, *resourceDetails_, *hostDetails_, *storageDetails_, *healthDetails_;
     QWidget *details_;
     ActionButton *refreshDisk_, *export_, *alerts_, *more_;
     QVariantAnimation counters_;

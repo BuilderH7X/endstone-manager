@@ -48,11 +48,43 @@ Endstone Manager v0.4.0 measures the running server, its launcher, and other pro
 - **Host** readings show physical memory, available memory, logical CPU count, and CPU busy time. Whole-host CPU is unavailable on systems with multiple Windows processor groups. Process I/O shows the job's read and write transfer rates, which can include cached and non-disk I/O. [Windows system times](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes)
 - **Graphs** show the last 60 seconds, 5 minutes, 15 minutes, or 1 hour. History stays in memory, separately for each server, with up to 7,201 samples per instance. Missing measurements leave gaps, and dashed markers identify restart boundaries. Hover shows a retained sample's timestamp and values. Downsampling preserves spikes, and the memory axis adds headroom as usage grows.
 - **Storage** scans the selected or running servers in the background. It measures logical file sizes and reports separate world, plugin and manager log totals. A custom log directory outside the server folder is reported separately from the server total. Junctions and symbolic links are skipped. Interrupted scans or unreadable paths can yield partial results. The dashboard also reports space available to the current user on the server volume. [Windows reparse points](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-points)
-- **Resource details** show session duration, weighted CPU and working-set averages, peaks, accumulated I/O, valid and incomplete sample counts, and resource alerts. **Export** writes retained history and the latest session summary to JSON or CSV. Players, TPS and MSPT display N/A. OS resource usage measures the processes and volume, with gameplay metrics requiring server-provided data.
+- **Resource details** show session duration, weighted CPU and working-set averages, peaks, accumulated I/O, valid and incomplete sample counts, and resource alerts. **Export** writes retained history and the latest session summary to JSON or CSV. Gameplay counters display N/A when server telemetry is unavailable.
 
 Open **Settings → Resource monitoring** to enable sampling, choose a 0.5/1/2/5-second interval, set graph range and history retention, change CPU and memory display, control storage scans and host readings, or enable manager diagnostics. Defaults are a one-second sample, up to one hour of in-memory history, and a one-minute storage refresh. Apply settings while servers run. Sampling and recursive storage traversal use background workers. Hidden graphs stop their animations.
 
 Alerts cover sustained normalized CPU, server working set, host memory pressure, volume space, server directory size and unavailable measurements. Defaults apply across servers. **Dashboard → Alerts** can override them for the selected server. A threshold must persist for the configured duration. A recovery margin reduces repeated alerts around the threshold, and the cooldown limits repeated toasts. Diagnostics show manager CPU, working set and private commit, batch time and delivery delay, sample skips, estimated history storage, GUI timer intervals, and console or logging drops.
+
+## Phase 5 companion and player management
+
+For Windows x64, Endstone Manager v0.5.0 supports an optional native companion built against Endstone **0.11.16** for Bedrock **26.65**. Use the existing server wizard or **Servers → More → Manage companion** to install a verified build on a stopped server. The desktop validates the DLL name, architecture, SDK marker and trusted SHA-256. Installations in existing server folders require explicit approval. [Companion build and installation guide](endstone-plugin/README.md)
+
+- **Server Performance** shows current and average TPS and MSPT, tick usage, online player count, capacity and average ping. Add TPS, MSPT or player count to the graph using its metric picker. The MSPT graph marks the 50 ms budget for a 20 TPS target. Session statistics include minimum observed TPS and peak observed MSPT. Sustained TPS or MSPT threshold breaches produce advisory alerts. Missing or stale telemetry is identified in the dashboard.
+- **Players** shows online players, persistent observed history, bans, saved allowlist entries, activity and administrative audit. It uses stable IDs for online actions. Supported actions include private message, kick, temporary or permanent ban, unban, granting and removing online operator status, announcements and documented Bedrock allowlist commands. Saved allowlist entries come from a read-only view of Bedrock’s persisted file. Operator persistence follows the server API.
+- **Plugins and Console** show structured plugin information and use commands declared by loaded plugins for completion alongside the documented fallback list. Exact command argument schemas depend on what the plugin publishes.
+- **Local trust** uses an authenticated Windows named pipe restricted to the current user. A fresh launch key and mutual nonces bind the handshake to the server and launch. Player IP addresses and skins are excluded. History and audit are bounded local files under the manager’s data directory. Audit excludes private message bodies, and a timed-out action can have an unknown outcome. Users with equivalent filesystem access can alter local auditing. [Protocol specification](endstone-plugin/PROTOCOL.md)
+
+Open **Settings → Companion settings** to change connection behavior, telemetry cadence, history retention, audit logging, and lag thresholds. Player worlds, live coordinates, and saved chat are opt-in. Coordinates are shown live and are excluded from persisted history. Settings marked for the next launch apply when a managed server restarts. The unpaired desktop continues to support the process lifecycle, console and Phase 4 resource monitoring.
+
+### Phase 5 verification and measurements
+
+The Windows Release desktop used Qt 6.8.3 and MinGW 13.1. The separate x64 DLL used clang-cl 21.1.8, the MSVC 14.44 runtime headers and Windows SDK 22621. All 11 desktop tests and the native named-pipe suite passed. The real integration used Endstone 0.11.16 and Bedrock 26.65 with online authentication enabled. It verified loading, mutual authentication, gameplay telemetry rendered on the dashboard, a structured broadcast, console use after disconnect, a new authenticated session after restart, and offline DLL removal.
+
+| Measurement | Result |
+| --- | ---: |
+| Endstone average TPS without / with DLL | 20.00 / 20.00 TPS |
+| Endstone average MSPT without / with DLL | 0.37 / 0.35 ms |
+| Manager CPU share without / with DLL | 0.022% / 0.043% |
+| Manager working set without / with DLL | 39.1 / 39.5 MiB |
+| Measured bridge callback average / p95 | 2.68 / 1.80 µs |
+| Idle telemetry sample size and observed rate | 529 bytes, 0.83 snapshots/s |
+| Real broadcast request round trip | 94 ms |
+| Synthetic 100-player payload over a separate authenticated pipe | 5,518 bytes, 30.12 ms |
+| Synthetic 100-player model incremental update and search | 0.589 ms and 0.438 ms |
+| Offscreen dashboard with five fixture servers | 68.1 paints/s, 17.72 ms p95 |
+
+Matched console repeats with resource monitoring enabled reached 1,005 paced lines/s in Phase 5 and 1,004 lines/s in the local Phase 4 rerun. The 65,000-line burst took 674–709 ms in Phase 5 and 649–700 ms in Phase 4. Peak working sets were 75.9 MiB and 75.5–75.8 MiB respectively. Both versions recorded zero capture and logging drops. The initial full-suite Phase 5 burst took 861 ms. The matched repeats used both executables serially after the online integration workloads.
+
+These are local idle and fixture measurements. The paired and unpaired process readings used six-second windows. The first unpaired run also loaded a fresh world. A real Bedrock client was unavailable, so live join, quit, kick, ban, and operator behavior with connected players remains unverified. A synthetic player list measures model and pipe handling. Display presentation and long-running, populated-server behavior require separate measurements.
 
 ## Build on Windows
 
@@ -76,6 +108,8 @@ Alerts cover sustained normalized CPU, server working set, host memory pressure,
 The default CTest suite uses Qt's offscreen platform and temporary files. It checks UI navigation, server lifecycle, console parsing, pause and search, command entry, disk rotation, exports, and resource monitoring. Run `ctest --preset windows-release -L benchmark -V` for matched console workloads with monitoring disabled and enabled. Run `ctest --preset windows-release -R phase4-monitoring -V` for process-tree, storage, alert, and animation checks. To exercise the Windows Qt backend in a desktop session, set `QT_QPA_PLATFORM=windows` and pass `--monitor-test` followed by the absolute path to the built fixture executable. Set `BUILD_TESTING=OFF` to omit test entry points and the fixture.
 
 For opt-in tests of the real distribution, configure with `-DENDSTONE_TEST_PYTHON=C:/path/to/python.exe`, rebuild, then run `ctest --preset windows-release -L endstone-online`. These tests download official packages into temporary directories. The PyPI test also downloads and runs Bedrock on test ports.
+
+To verify the native DLL in an online-authenticated Bedrock server, also set `-DENDSTONE_TEST_COMPANION=C:/path/to/endstone_manager_bridge.dll` and run `ctest --preset windows-release -L companion -V`. The protocol and player-model tests also run in the ordinary desktop suite without a game install. Use a short Windows temporary directory for the upstream Bedrock archive.
 
 ### Console benchmark
 

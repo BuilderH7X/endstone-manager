@@ -3,6 +3,8 @@
 #include "ui/components/Controls.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/pages/MonitoringSettings.hpp"
+#include "ui/pages/CompanionSettings.hpp"
+#include "ui/pages/Players.hpp"
 #include "ui/pages/ConsolePage.hpp"
 #include "ui/pages/ConsoleSettings.hpp"
 #include "ui/pages/Servers.hpp"
@@ -209,7 +211,8 @@ QWidget *MainWindow::makePage(Page page)
             settings_.setValue("appearance/animations", animated);
             applyAppearance();
             showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
-        }, [this] { consoleSettings(); }, [this] { resourceSettings(); });
+        }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
+            [this] { if (editCompanionSettings(this)) showToast(tr("Companion settings saved")); });
     }
     if (page == Page::Dashboard) {
         auto *scroll = new QScrollArea;
@@ -235,6 +238,11 @@ QWidget *MainWindow::makePage(Page page)
         console_->fullScreen = [this] { toggleConsoleFullScreen(); };
         console_->setAppearance(theme_, animated_);
         return console_;
+    }
+    if (page == Page::Players || page == Page::Plugins) {
+        auto *players = new PlayersPage(manager_, playerRecords_, page == Page::Plugins);
+        players->setAppearance(theme_, animated_);
+        return players;
     }
     auto *root = new QWidget;
     auto *layout = new QVBoxLayout(root);
@@ -289,6 +297,9 @@ void MainWindow::applyAppearance()
         console_->setAppearance(theme_, animated_);
     if (serversPage_)
         serversPage_->setAppearance(theme_, animated_);
+    for (const auto page : {Page::Players, Page::Plugins})
+        if (auto *players = dynamic_cast<PlayersPage *>(pages_[static_cast<int>(page)]))
+            players->setAppearance(theme_, animated_);
     updateStatus();
 }
 

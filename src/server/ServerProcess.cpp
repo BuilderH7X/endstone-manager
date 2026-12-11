@@ -36,6 +36,7 @@ ServerProcess::ServerProcess(ServerDefinition definition, QObject *parent)
     connect(&process_, &QProcess::readyReadStandardError, this, [this] {
         queueOutput(process_.readAllStandardError(), errQueue_, errOffset_);
     });
+    connect(&process_, &QProcess::started, this, [this] { process_.setProcessEnvironment({}); });
     connect(&process_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus exit) {
         timeout_.stop();
         pendingExit_ = {code, exit};
@@ -149,6 +150,7 @@ void ServerProcess::begin()
     env.insert("PYTHONDONTWRITEBYTECODE", "1");
     env.insert("PYTHONIOENCODING", "utf-8");
     env.remove("ENDSTONE_USE_INTERACTIVE_CONSOLE");
+    companion_.prepare(env, definition_);
     process_.setProcessEnvironment(env);
     process_.setWorkingDirectory(definition_.workingDirectory);
     const auto properties = readServerProperties(definition_.directory);
@@ -515,6 +517,8 @@ void ServerProcess::finished(int code, QProcess::ExitStatus exit)
 
 void ServerProcess::cleanup()
 {
+    companion_.stop();
+    process_.setProcessEnvironment({});
     if (sessionClock_.isValid()) {
         lastSessionMs_ = sessionClock_.elapsed();
         sessionClock_.invalidate();

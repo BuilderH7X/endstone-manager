@@ -16,6 +16,7 @@ public:
     QString store(ServerDefinition definition);
     QString remove(const QString &id);
     QString error() const { return error_; }
+    QString dataDirectory() const { return directory_; }
     bool busy() const;
     void stopAll();
     static bool directoryInUse(const QString &directory);
@@ -24,6 +25,7 @@ signals:
     void changed();
     void activeChanged();
     void activityChanged();
+    void gameplayChanged(ServerProcess *server);
     void message(const QString &text);
     void decisionRequired(ServerProcess *server);
     void shutdownTimedOut(ServerProcess *server);

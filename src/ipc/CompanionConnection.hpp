@@ -1,0 +1,68 @@
+#pragma once
+
+#include "companion/Frame.hpp"
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QLocalSocket>
+#include <QSet>
+#include <QTimer>
+
+class QProcessEnvironment;
+struct ServerDefinition;
+
+class CompanionConnection final : public QObject {
+    Q_OBJECT
+public:
+    enum class State { Disabled, NotInstalled, Waiting, Connecting, Authenticating, Connected, Reconnecting, Incompatible };
+
+    explicit CompanionConnection(QObject *parent = nullptr);
+    void prepare(QProcessEnvironment &environment, const ServerDefinition &server);
+    void stop();
+    State state() const { return state_; }
+    QString status() const;
+    bool supports(const QString &capability) const { return state_ == State::Connected && capabilities_.contains(capability); }
+    const QJsonObject &snapshot() const { return snapshot_; }
+    const QJsonArray &bans() const { return bans_; }
+    const QJsonArray &plugins() const { return plugins_; }
+    const QJsonArray &commands() const { return commands_; }
+    const QJsonValue &allowlist() const { return allowlist_; }
+    quint64 request(const QString &action, const QString &target = {}, const QString &text = {}, unsigned durationHours = 0);
+
+signals:
+    void stateChanged();
+    void snapshotChanged();
+    void playerEvent(const QJsonObject &event);
+    void actionResult(quint64 id, const QString &action, const QString &target, bool ok, const QString &code);
+    void actionRequested(quint64 id, const QString &action, const QString &target);
+
+private:
+    struct Pending { QString action, target; qint64 deadline; };
+    void setState(State state);
+    void connectToPipe();
+    void disconnected();
+    void tick();
+    void read();
+    bool receive(std::string_view bytes);
+    bool send(QJsonObject object);
+    void complete(quint64 id, bool ok, const QString &code);
+
+    QLocalSocket socket_;
+    QTimer timer_;
+    QElapsedTimer clock_;
+    bridge::Decoder decoder_;
+    State state_ = State::Disabled;
+    std::string endpoint_, key_, server_, session_, nonce_;
+    QSet<QString> capabilities_;
+    QJsonObject snapshot_;
+    QJsonArray bans_, plugins_;
+    QJsonArray commands_;
+    QJsonValue allowlist_;
+    QHash<quint64, Pending> pending_;
+    quint64 expectedSequence_ = 1, nextId_ = 0;
+    qint64 deadline_ = 0, nextConnect_ = 0, nextHeartbeat_ = 0;
+    int backoff_ = 250, heartbeat_ = 2500, maxBackoff_ = 8000;
+    bool active_ = false, sentProof_ = false;
+};

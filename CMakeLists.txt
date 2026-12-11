@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 0.4.0 LANGUAGES CXX)
+project(EndstoneManager VERSION 0.5.0 LANGUAGES CXX)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Concurrent Network Widgets Svg)
 qt_standard_project_setup()
@@ -14,8 +14,10 @@ qt_add_executable(EndstoneManager WIN32
     src/console/LogExport.cpp
     src/console/LogQuery.cpp
     src/console/LogWriter.cpp
+    src/ipc/CompanionConnection.cpp
     src/monitoring/MonitoringService.cpp
     src/monitoring/ResourceSample.cpp
+    src/players/PlayerRecords.cpp
     src/platform/ProcessTree.cpp
     src/platform/WindowsResources.cpp
     src/server/ServerDefinition.cpp
@@ -24,6 +26,7 @@ qt_add_executable(EndstoneManager WIN32
     src/server/ServerProcess.cpp
     src/server/ServerProcess.hpp
     src/services/ServerInstaller.cpp
+    src/services/CompanionInstaller.cpp
     src/services/ServerInstaller.hpp
     src/ui/MainWindow.cpp
     src/ui/animations/PageTransition.cpp
@@ -33,17 +36,19 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/Dashboard.cpp
     src/ui/pages/ConsolePage.cpp
     src/ui/pages/ConsoleSettings.cpp
+    src/ui/pages/CompanionSettings.cpp
     src/ui/pages/ConsoleView.cpp
     src/ui/pages/MonitoringSettings.cpp
+    src/ui/pages/Players.cpp
     src/ui/pages/Servers.cpp
     src/ui/pages/ServerWizard.cpp
     src/ui/pages/Settings.cpp
     src/ui/themes/Theme.cpp
 )
-target_include_directories(EndstoneManager PRIVATE src)
+target_include_directories(EndstoneManager PRIVATE src shared)
 target_link_libraries(EndstoneManager PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::Svg)
 if(WIN32)
-    target_link_libraries(EndstoneManager PRIVATE psapi)
+    target_link_libraries(EndstoneManager PRIVATE psapi bcrypt)
 endif()
 target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_VERSION="${PROJECT_VERSION}")
 if(MSVC)
@@ -62,7 +67,7 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(EndstoneServerFixture tests/ServerFixture.cpp)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
-        tests/Phase4Monitoring.cpp)
+        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -76,11 +81,21 @@ if(BUILD_TESTING)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" LABELS "benchmark" RUN_SERIAL ON TIMEOUT 100)
     set_tests_properties(phase4-monitoring PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" RUN_SERIAL ON TIMEOUT 120)
+    add_test(NAME phase5-protocol COMMAND EndstoneManager --bridge-protocol)
+    add_test(NAME phase5-player-model COMMAND EndstoneManager --player-model)
+    set_tests_properties(phase5-protocol phase5-player-model PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     set(ENDSTONE_TEST_PYTHON "" CACHE FILEPATH "Python for opt-in official Endstone integration tests")
     if(ENDSTONE_TEST_PYTHON)
         add_test(NAME endstone-pip COMMAND EndstoneManager --endstone-test "${ENDSTONE_TEST_PYTHON}" --bedrock)
         add_test(NAME endstone-bundle COMMAND EndstoneManager --endstone-test "${ENDSTONE_TEST_PYTHON}" --bundle)
         set_tests_properties(endstone-pip endstone-bundle PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" LABELS "endstone-online" RUN_SERIAL ON TIMEOUT 550)
+        set(ENDSTONE_TEST_COMPANION "" CACHE FILEPATH "Optional local Endstone Manager bridge DLL")
+        if(ENDSTONE_TEST_COMPANION)
+            add_test(NAME endstone-bridge COMMAND EndstoneManager --endstone-test "${ENDSTONE_TEST_PYTHON}"
+                --bedrock --bridge "${ENDSTONE_TEST_COMPANION}")
+            set_tests_properties(endstone-bridge PROPERTIES
+                ENVIRONMENT "QT_QPA_PLATFORM=offscreen" LABELS "endstone-online;companion" RUN_SERIAL ON TIMEOUT 550)
+        endif()
     endif()
 endif()

@@ -1,13 +1,20 @@
 #include "server/ServerManager.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "services/ServerInstaller.hpp"
+#include "services/CompanionInstaller.hpp"
 #include "ui/pages/ConsolePage.hpp"
+#include "ui/pages/Dashboard.hpp"
 
 #include <QDeadlineTimer>
+#include <QCryptographicHash>
+#include <QComboBox>
 #include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QLineEdit>
+#include <QJsonDocument>
+#include <QLabel>
 #include <QListView>
 #include <QTemporaryDir>
 #include <QUdpSocket>
@@ -147,7 +154,7 @@ int runPhase2Integration(const QString &fixture)
     return 0;
 }
 
-int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock)
+int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock, const QString &bridgeDll)
 {
     QTemporaryDir temp(QDir::temp().filePath("endstone-integration-XXXXXX"));
     if (!temp.isValid())
@@ -195,7 +202,8 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     config.shutdownSeconds = 25;
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
         {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"},
-        {"online-mode", "false"}, {"allow-list", "false"}, {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}};
+        {"online-mode", bridgeDll.isEmpty() ? "false" : "true"}, {"allow-list", "false"},
+        {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
     ServerManager manager(temp.filePath("registry"));
@@ -221,6 +229,55 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             std::fprintf(stderr, "[%s] %s\n", qPrintable(levelName(entry->level)), qPrintable(entry->message));
         }
     });
+    const auto idleProfile = [&](const char *label) {
+        QElapsedTimer elapsed;
+        elapsed.start();
+        const auto job = server->resourceQuery();
+        const auto start = job.read();
+        const auto managerStart = readManagerResources();
+        const auto *data = monitor.data(server->definition().id);
+        const auto previousSamples = data ? data->gameplaySamples : 0;
+        until([] { return false; }, 6000);
+        const auto end = job.read();
+        const auto managerEnd = readManagerResources();
+        const auto duration = elapsed.elapsed();
+        const auto processors = readHostResources().processors;
+        const auto snapshot = server->companion().snapshot();
+        const auto profile = snapshot.value("callbackUs").toObject();
+        data = monitor.data(server->definition().id);
+        std::fprintf(stderr, "Idle %s: server CPU %.3f%%, working set %s; manager CPU %.3f%%, working set %s\n",
+            label, processCpu(start.cpuTicks, end.cpuTicks, duration, processors).value_or(-1),
+            qPrintable(formatBytes(end.workingSet)),
+            processCpu(managerStart.cpuTicks, managerEnd.cpuTicks, duration, processors).value_or(-1),
+            qPrintable(formatBytes(managerEnd.workingSet)));
+        if (!snapshot.isEmpty()) {
+            std::fprintf(stderr, "Bridge telemetry: %lld bytes, %.2f snapshots/s, callback mean %.2f µs, p95 %.2f µs\n",
+                static_cast<long long>(QJsonDocument(snapshot).toJson(QJsonDocument::Compact).size()),
+                (data ? data->gameplaySamples - previousSamples : 0) * 1000.0 / duration,
+                profile.value("average").toDouble(), profile.value("p95").toDouble());
+        }
+        const auto sequence = server->sequence();
+        return server->submitCommand("status") && until([&] {
+            for (const auto &entry : server->logs())
+                if (entry->sequence > sequence && entry->message.contains("Average TPS:")) return true;
+            return false;
+        });
+    };
+    if (!bridgeDll.isEmpty()) {
+        server->start();
+        if (!until([&] { return server->state() == State::Online || !server->running(); }, 218000)
+            || server->state() != State::Online || !idleProfile("without DLL"))
+            return failure("Unpaired online-authenticated Endstone baseline failed.");
+        server->stop();
+        if (!until([&] { return server->state() == State::Offline; }, 28000))
+            return failure("Could not stop the unpaired server before installation.");
+        QFile artifact(bridgeDll);
+        if (!artifact.open(QIODevice::ReadOnly)) return failure("Could not open the built companion artifact.");
+        const auto digest = QCryptographicHash::hash(artifact.readAll(), QCryptographicHash::Sha256).toHex();
+        if (installCompanion(*server, bridgeDll, QByteArray(64, '0')).isEmpty()
+            || !installCompanion(*server, bridgeDll, digest).isEmpty() || !companionInstalled(server->definition()))
+            return failure("Companion installation or artifact hash rejection failed.");
+    }
     server->start();
     if (!until([&] { return server->state() == State::Online || !server->running(); }, 218000)
         || server->state() != State::Online) {
@@ -248,6 +305,56 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     std::fprintf(stderr, "Real Endstone: %u job members, %s working set, %s private commit, %s CPU share\n",
         *sample.process.processCount, qPrintable(formatBytes(sample.process.workingSet)),
         qPrintable(formatBytes(sample.process.privateCommit)), qPrintable(formatPercent(sample.cpu)));
+    if (!bridgeDll.isEmpty()) {
+        auto &companion = server->companion();
+        if (!until([&] {
+            const auto *data = monitor.data(server->definition().id);
+            const auto &wire = companion.snapshot();
+            return companion.supports("telemetry") && wire.value("tps").isDouble()
+                && wire.value("mspt").isDouble() && wire.value("tickUsage").isDouble()
+                && wire.value("online").toInt(-1) == 0 && data && data->gameplaySamples >= 2;
+        }, 12000)) {
+            std::fprintf(stderr, "Companion state: %s\n", qPrintable(companion.status()));
+            return failure("Real companion handshake or gameplay telemetry did not arrive.");
+        }
+        const auto wire = companion.snapshot();
+        std::fprintf(stderr, "Real companion: %.2f TPS, %.3f MSPT, %.2f%% tick usage, %d players\n",
+            wire.value("tps").toDouble(), wire.value("mspt").toDouble(), wire.value("tickUsage").toDouble(),
+            wire.value("online").toInt());
+        {
+            Dashboard dashboard(monitor);
+            dashboard.setServer(server);
+            dashboard.resize(1260, 760);
+            dashboard.show();
+            auto *graphMode = dashboard.findChild<QComboBox *>("dashboardMetric");
+            auto *readings = dashboard.findChild<QLabel *>("dashboardGameplayReadings");
+            if (!graphMode || !readings || graphMode->findText("TPS") < 0 || graphMode->findText("MSPT") < 0
+                || !until([&] { return readings->text().contains("TPS ") && !readings->text().startsWith("TPS N/A"); }))
+                return failure("Dashboard did not render real gameplay measurements.");
+            graphMode->setCurrentText("MSPT");
+            if (graphMode->currentText() != "MSPT") return failure("MSPT graph selection failed.");
+        }
+        if (!idleProfile("with DLL")) return failure("Paired idle profile could not verify the Endstone status command.");
+        bool accepted = false;
+        const auto response = QObject::connect(&companion, &CompanionConnection::actionResult, &companion,
+            [&](quint64, const QString &action, const QString &, bool ok) { if (action == "broadcast") accepted = ok; });
+        QElapsedTimer latency;
+        latency.start();
+        const auto sent = companion.request("broadcast", {}, "Endstone Manager companion integration test");
+        const bool answered = sent && until([&] { return accepted; });
+        QObject::disconnect(response);
+        if (!answered) return failure("Real companion did not confirm the structured broadcast.");
+        std::fprintf(stderr, "Bridge administrative round trip: %lld ms\n", static_cast<long long>(latency.elapsed()));
+        const auto sessionBeforeDisconnect = server->session();
+        const auto expectedLog = server->sequence();
+        companion.stop();
+        if (!server->submitCommand("list") || !until([&] {
+            for (const auto &entry : server->logs())
+                if (entry->sequence > expectedLog && entry->message.contains("players online")) return true;
+            return false;
+        }) || server->session() != sessionBeforeDisconnect || server->state() != State::Online)
+            return failure("Disconnecting the companion interrupted the server console or lifecycle.");
+    }
     const auto session = server->session();
     server->restart();
     if (!until([&] { return server->state() == State::Online || server->state() == State::Error; }, 60000)
@@ -258,6 +365,12 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         return data && data->session == server->session() && data->session > session;
     }))
         return failure("Real Endstone restart did not open a separate monitoring session.");
+    if (!bridgeDll.isEmpty() && !until([&] {
+        const auto *data = monitor.data(server->definition().id);
+        return server->companion().supports("telemetry") && data && data->gameplaySession == server->session()
+            && data->gameplaySamples > 0;
+    }, 12000))
+        return failure("Companion did not authenticate and sample the restarted session.");
     server->stop();
     if (!until([&] { return server->state() == State::Offline; }, 28000))
         return failure("Real Endstone graceful stop failed.");
@@ -268,5 +381,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     if (!until([&] { return server->state() == State::Offline
         && !ServerManager::directoryInUse(config.directory); }, 12000))
         return failure("Force stop left a live Bedrock process.");
+    if (!bridgeDll.isEmpty() && (!removeCompanion(*server).isEmpty() || companionInstalled(server->definition())))
+        return failure("Companion removal failed after shutdown.");
     return 0;
 }

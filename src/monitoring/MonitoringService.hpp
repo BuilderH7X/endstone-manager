@@ -43,7 +43,11 @@ class MonitoringService final : public QObject {
 public:
     struct ServerData {
         std::deque<ResourceSample> history;
+        std::deque<ResourceSample> gameplayHistory;
         SessionStatistics stats;
+        std::optional<double> lowestTps, peakMspt;
+        quint64 gameplaySession = 0, gameplaySamples = 0;
+        AlertLatch lag;
         DiskUsage disk;
         QStringList recentAlerts;
         std::array<AlertLatch, 6> alerts;
@@ -79,6 +83,7 @@ public:
 
 signals:
     void sampled();
+    void gameplaySampled(const QString &id);
     void storageChanged();
     void preferencesChanged();
     void advisory(const QString &text);
@@ -93,6 +98,7 @@ private:
         quint64 generation = 0;
     };
     void applyBatch();
+    void recordGameplay(ServerProcess &server);
     void evaluateAlerts(ServerProcess &server, ServerData &data);
     void scanNext();
     void prune();

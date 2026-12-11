@@ -154,12 +154,15 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     performanceTitle->addWidget(label(tr("Server performance"), "section"));
     sampleStatus_ = label({}, "caption");
     performanceTitle->addWidget(sampleStatus_);
+    gameplayStatus_ = label({}, "caption");
+    performanceTitle->addWidget(gameplayStatus_);
     performanceHeading->addLayout(performanceTitle);
     performanceHeading->addStretch();
     metric_ = new QComboBox;
     metric_->setObjectName("dashboardMetric");
     metric_->setAccessibleName(tr("Graph metric"));
-    metric_->addItems({tr("CPU + memory"), tr("CPU"), tr("Memory"), tr("Process I/O"), tr("Process count")});
+    metric_->addItems({tr("CPU + memory"), tr("CPU"), tr("Memory"), tr("Process I/O"), tr("Process count"),
+        tr("TPS"), tr("MSPT"), tr("Online players")});
     range_ = new QComboBox;
     range_->setObjectName("dashboardRange");
     range_->setAccessibleName(tr("Graph time range"));
@@ -171,6 +174,10 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     performanceHeading->addWidget(metric_);
     performanceHeading->addWidget(range_);
     performanceLayout->addLayout(performanceHeading);
+    gameplayValues_ = label({}, "caption");
+    gameplayValues_->setObjectName("dashboardGameplayReadings");
+    gameplayValues_->setWordWrap(true);
+    performanceLayout->addWidget(gameplayValues_);
     graph_ = new PerformanceGraph;
     performanceLayout->addWidget(graph_, 1);
     layout->addWidget(performance, 1);
@@ -213,6 +220,12 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     connect(metric_, &QComboBox::currentIndexChanged, this, [this] { updateResources(true); });
     connect(range_, &QComboBox::currentIndexChanged, this, [this] { updateResources(true); });
     connect(&monitor_, &MonitoringService::sampled, this, [this] { updateResources(); });
+    connect(&monitor_, &MonitoringService::gameplaySampled, this, [this](const QString &id) {
+        if (server_ && server_->definition().id == id && isVisible()) {
+            updateMetrics();
+            if (metric_->currentIndex() >= int(PerformanceGraph::Metric::Tps)) updateResources();
+        }
+    });
     connect(&monitor_, &MonitoringService::storageChanged, this, &Dashboard::updateStorage);
     connect(&monitor_, &MonitoringService::preferencesChanged, this, [this] {
         const QSignalBlocker block(range_);
@@ -250,8 +263,10 @@ void Dashboard::setServer(ServerProcess *server)
 {
     if (server_ != server) {
         switched_ = true;
-        if (server_)
+        if (server_) {
             disconnect(server_, nullptr, this, nullptr);
+            disconnect(&server_->companion(), nullptr, this, nullptr);
+        }
         server_ = server;
         console_->setServer(server);
         if (server) {
@@ -261,6 +276,7 @@ void Dashboard::setServer(ServerProcess *server)
             });
             connect(server, &ServerProcess::tick, this, &Dashboard::updateMetrics);
             connect(server, &ServerProcess::metadataChanged, this, &Dashboard::updateStatus);
+            connect(&server->companion(), &CompanionConnection::stateChanged, this, &Dashboard::updateMetrics);
         }
     }
     updateStatus();
@@ -323,8 +339,29 @@ void Dashboard::updateStatus()
 
 void Dashboard::updateMetrics()
 {
-    metricValues_[0]->setText(tr("N/A"));
+    const auto *data = server_ ? monitor_.data(server_->definition().id) : nullptr;
+    const auto *sample = data && data->gameplaySession == server_->session() && !data->gameplayHistory.empty()
+        ? &data->gameplayHistory.back() : nullptr;
+    const bool fresh = sample && server_->companion().supports("telemetry") && monitor_.now() - sample->monotonicMs < 16000;
+    const auto *gameplay = fresh ? sample->gameplay.get() : nullptr;
+    const auto reading = [](std::optional<double> number, int decimals = 1) {
+        return number ? QString::number(*number, 'f', decimals) : QStringLiteral("N/A");
+    };
+    const auto playerCount = gameplay && gameplay->players
+        ? tr("%1 / %2").arg(reading(gameplay->players, 0), reading(gameplay->capacity, 0)) : tr("N/A");
+    metricValues_[0]->setText(playerCount);
     metricValues_[3]->setText(server_ && server_->uptime() > 0 ? formatUptime(server_->uptime()) : tr("—"));
+    const auto link = server_ ? server_->companion().status() : tr("Companion unavailable");
+    gameplayStatus_->setText(!sample ? link : tr("%1 · %2 %3").arg(link,
+        fresh ? tr("Last telemetry") : tr("Stale since"), sample->time.toLocalTime().toString("HH:mm:ss")));
+    gameplayValues_->setText(gameplay ? tr("TPS %1 · Avg %2 · Low %3      MSPT %4 · Avg %5 · Peak %6"
+        "      Tick usage %7 · Avg ping %8 ms")
+        .arg(reading(gameplay->tps), reading(gameplay->averageTps), reading(data->lowestTps),
+             reading(gameplay->mspt), reading(gameplay->averageMspt), reading(data->peakMspt),
+             formatPercent(gameplay->tickUsage), reading(gameplay->ping))
+        : tr("TPS N/A · MSPT N/A · Tick usage N/A"));
+    gameplayValues_->setStyleSheet(fresh && data->lag.active
+        ? QStringLiteral("color:%1").arg(theme_.warning.name()) : QString{});
 }
 
 void Dashboard::renderCounters(double cpu, double memory, double cpuFill, double memoryFill)
@@ -360,8 +397,11 @@ void Dashboard::updateResources(bool transition)
     }
     switched_ = false;
     static const std::deque<ResourceSample> empty;
-    graph_->setSamples(data && prefs.enabled ? data->history : empty, monitor_.now(), range_->currentData().toInt(),
-                       prefs.interval, static_cast<PerformanceGraph::Metric>(metric_->currentIndex()),
+    const auto graphMetric = static_cast<PerformanceGraph::Metric>(metric_->currentIndex());
+    const bool gameplay = graphMetric >= PerformanceGraph::Metric::Tps;
+    const auto &history = gameplay ? (data ? data->gameplayHistory : empty) : (data && prefs.enabled ? data->history : empty);
+    graph_->setSamples(history, monitor_.now(), range_->currentData().toInt(),
+                       gameplay ? 5000 : prefs.interval, graphMetric,
                        prefs.coreCpu, prefs.privateMemory, transition);
     const bool partial = current && current->process.partialMemory;
     sampleStatus_->setText(!prefs.enabled ? tr("Monitoring disabled") : current
@@ -402,7 +442,7 @@ void Dashboard::updateResources(bool transition)
         else if (!current || !current->process.workingSet || !current->process.cpuTicks) health = tr("Monitoring unavailable");
     }
     healthDetails_->setText(tr("Process health: %1 · PID %2 · Last online %3 · Session alerts %4\n"
-        "Automatic restarts %5 · Recorded crashes %6\nPlayers N/A · TPS N/A · MSPT N/A%7")
+        "Automatic restarts %5 · Recorded crashes %6%7")
         .arg(health, server_ && server_->pid() ? QString::number(server_->pid()) : tr("N/A"),
              server_ && server_->definition().lastStarted.isValid()
                  ? server_->definition().lastStarted.toLocalTime().toString("yyyy-MM-dd HH:mm:ss") : tr("N/A"))
@@ -500,6 +540,7 @@ void Dashboard::exportResources()
 void Dashboard::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    updateMetrics();
     updateResources(true);
 }
 

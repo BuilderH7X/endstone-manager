@@ -159,6 +159,9 @@ void ServerManager::attach(ServerDefinition definition)
     servers_.insert(id, server);
     server->setLaunchGuard([this, server] { return launchError(*server); });
     connect(server, &ServerProcess::stateChanged, this, &ServerManager::activityChanged);
+    connect(&server->companion(), &CompanionConnection::snapshotChanged, this, [this, server] {
+        emit gameplayChanged(server);
+    });
     connect(server, &ServerProcess::decisionRequired, this, [this, server] { emit decisionRequired(server); });
     connect(server, &ServerProcess::shutdownTimedOut, this, [this, server] { emit shutdownTimedOut(server); });
     connect(server, &ServerProcess::metadataChanged, this, [this] {

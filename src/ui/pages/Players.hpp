@@ -1,0 +1,42 @@
+#pragma once
+
+#include "ui/themes/Theme.hpp"
+#include <QPointer>
+#include <QWidget>
+
+class QLabel;
+class QLineEdit;
+class QSortFilterProxyModel;
+class QTabBar;
+class QTableView;
+class PlayerRecords;
+class ServerManager;
+class ServerProcess;
+class RecordModel;
+class ActionButton;
+
+class PlayersPage final : public QWidget {
+public:
+    PlayersPage(ServerManager &manager, PlayerRecords &records, bool plugins = false);
+    void setAppearance(const Theme &theme, bool animated);
+
+private:
+    void switchServer();
+    void refresh();
+    void refreshDetails();
+    void send(const QString &action);
+    void exportAudit();
+    ServerManager &manager_;
+    PlayerRecords &records_;
+    QPointer<ServerProcess> server_;
+    bool plugins_;
+    bool animated_ = true;
+    Theme theme_ = Theme::make(false);
+    QTabBar *tabs_;
+    QLineEdit *search_;
+    QLabel *summary_, *details_, *notice_;
+    QTableView *table_;
+    RecordModel *model_;
+    QSortFilterProxyModel *proxy_;
+    QHash<QString, ActionButton *> actions_;
+};

@@ -29,6 +29,7 @@
 #include <QProgressDialog>
 #include <QPropertyAnimation>
 #include <QPlainTextEdit>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
@@ -945,10 +946,26 @@ void ConsolePage::updateSuggestions(const QString &text, bool show)
     candidates.append({"difficulty peaceful", "difficulty easy", "difficulty normal", "difficulty hard",
                        "save hold", "save query", "save resume"});
     const auto normalized = value.startsWith('/') ? value.mid(1) : value;
-    command_->setToolTip(verifiedCommands.value(normalized.section(' ', 0, 0).toLower()));
+    const auto commandName = normalized.section(' ', 0, 0).toLower();
+    auto description = verifiedCommands.value(commandName);
+    if (server_ && server_->companion().supports("commands")) {
+        static const QRegularExpression commandPattern("^[a-zA-Z0-9_:.\\-]{1,64}$");
+        for (const auto &value : server_->companion().commands()) {
+            const auto declared = value.toObject();
+            QStringList names{declared.value("name").toString()};
+            for (const auto &alias : declared.value("aliases").toArray()) names.append(alias.toString());
+            for (const auto &name : names) {
+                if (!commandPattern.match(name).hasMatch()) continue;
+                candidates.append(name);
+                if (name.compare(commandName, Qt::CaseInsensitive) == 0 && description.isEmpty())
+                    description = declared.value("description").toString().toHtmlEscaped().left(200);
+            }
+        }
+    }
+    command_->setToolTip(description);
     candidates.append(history().mid(0, 30));
     candidates.removeDuplicates();
-    suggestions_->setStringList(candidates);
+    if (suggestions_->stringList() != candidates) suggestions_->setStringList(candidates);
     completion_->setCompletionPrefix(normalized);
     if (show && completion_->completionCount())
         completion_->complete();

@@ -50,6 +50,11 @@ void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qin
         case Metric::Memory: return {std::nullopt, mem};
         case Metric::Io: return {sample.readRate, sample.writeRate};
         case Metric::Processes: return {sample.process.processCount, std::nullopt};
+        case Metric::Tps: return sample.gameplay
+            ? std::array{sample.gameplay->tps, sample.gameplay->averageTps} : std::array<std::optional<double>, 2>{};
+        case Metric::Mspt: return sample.gameplay
+            ? std::array{sample.gameplay->mspt, sample.gameplay->averageMspt} : std::array<std::optional<double>, 2>{};
+        case Metric::Players: return {sample.gameplay ? sample.gameplay->players : std::nullopt, std::nullopt};
         }
         return {};
     };
@@ -95,12 +100,14 @@ void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qin
     for (std::size_t i = 0; i < 2; ++i) {
         const bool cpu = i == 0 && (metric == Metric::Cpu || metric == Metric::Combined);
         if (cpu && !perCore) { scale_[i] = 100; continue; }
-        const double minimum = metric == Metric::Memory || (metric == Metric::Combined && i == 1) ? 1048576 : 1;
+        const double minimum = metric == Metric::Memory || (metric == Metric::Combined && i == 1) ? 1048576
+            : metric == Metric::Tps ? 20 : metric == Metric::Mspt ? 55 : 1;
         const double target = qMax(minimum, stats_[i].maximum * 1.12);
         const double base = std::pow(10.0, std::floor(std::log10(target)));
         const double rounded = (target <= base * 2 ? 2 : target <= base * 5 ? 5 : 10) * base;
         if (transition || target > scale_[i] || target < scale_[i] / 3) scale_[i] = rounded;
     }
+    if (metric == Metric::Tps || metric == Metric::Mspt) scale_[0] = scale_[1] = qMax(scale_[0], scale_[1]);
     animation_.stop();
     if (animated_ && isVisible() && !points_.empty()) animation_.start();
     else if (hadPoints || !points_.empty() || transition) update();
@@ -114,7 +121,9 @@ QString PerformanceGraph::axisLabel(int axis, std::optional<double> value) const
     if (metric_ == Metric::Io) return formatRate(value);
     if (metric_ == Metric::Memory || (metric_ == Metric::Combined && axis == 1))
         return formatBytes(static_cast<quint64>(*value));
-    if (metric_ == Metric::Processes) return QString::number(*value, 'f', 0);
+    if (metric_ == Metric::Processes || metric_ == Metric::Players) return QString::number(*value, 'f', 0);
+    if (metric_ == Metric::Tps) return tr("%1 TPS").arg(*value, 0, 'f', 1);
+    if (metric_ == Metric::Mspt) return tr("%1 ms").arg(*value, 0, 'f', 1);
     return formatPercent(value);
 }
 
@@ -122,6 +131,9 @@ QString PerformanceGraph::seriesName(int axis) const
 {
     if (metric_ == Metric::Io) return axis == 0 ? tr("Read") : tr("Write");
     if (metric_ == Metric::Processes) return tr("Processes");
+    if (metric_ == Metric::Players) return tr("Online players");
+    if (metric_ == Metric::Tps) return axis == 0 ? tr("TPS") : tr("Endstone average");
+    if (metric_ == Metric::Mspt) return axis == 0 ? tr("MSPT") : tr("Endstone average");
     if (axis == 0) return tr("CPU");
     return privateMemory_ ? tr("Commit") : tr("RAM");
 }
@@ -160,6 +172,13 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
     }
     p.save();
     p.setClipRect(area.adjusted(-1, -2, 1, 2));
+    if (metric_ == Metric::Mspt) {
+        const auto budget = area.bottom() - area.height() * 50 / scale_[0];
+        p.setPen(QPen(theme_.warning, 1, Qt::DashLine));
+        p.drawLine(QPointF(area.left(), budget), QPointF(area.right(), budget));
+        p.drawText(QRectF(area.left() + 5, budget - 18, area.width() - 10, 16), Qt::AlignRight,
+                   tr("50 ms tick budget"));
+    }
     if (running && previousNow_ == now_) p.setOpacity(0.25 + 0.75 * t);
     const QColor series[]{theme_.accent, theme_.info};
     for (std::size_t s = 0; s < 2; ++s) {
@@ -213,13 +232,13 @@ void PerformanceGraph::mouseMoveEvent(QMouseEvent *event)
     hover_ = static_cast<int>(it - points_.begin());
     QStringList values;
     for (int axis = 0; axis < 2; ++axis) {
-        if ((axis == 1 && (metric_ == Metric::Cpu || metric_ == Metric::Processes))
+        if ((axis == 1 && (metric_ == Metric::Cpu || metric_ == Metric::Processes || metric_ == Metric::Players))
             || (axis == 0 && metric_ == Metric::Memory)) continue;
         auto value = axisLabel(axis, it->values[axis]);
         if (it->values[axis]) {
             if (metric_ == Metric::Memory || (metric_ == Metric::Combined && axis == 1))
                 value = tr("%1 (%2 bytes)").arg(value, QString::number(static_cast<quint64>(*it->values[axis])));
-            else if (metric_ != Metric::Processes)
+            else if (metric_ == Metric::Cpu || metric_ == Metric::Combined || metric_ == Metric::Io)
                 value = QString::number(*it->values[axis], 'g', 10)
                     + (metric_ == Metric::Io ? tr(" B/s") : QStringLiteral("%"));
         }

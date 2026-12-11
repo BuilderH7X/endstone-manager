@@ -29,3 +29,32 @@ jobs:
         run: cmake --build --preset windows-release --parallel
       - name: Smoke test
         run: ctest --preset windows-release
+  companion:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build the x64 bridge with clang-cl
+        shell: cmd
+        working-directory: endstone-plugin
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          "%ProgramFiles%\LLVM\bin\clang-cl.exe" --version || exit /b 1
+          cmake --preset windows-clang "-DCMAKE_CXX_COMPILER=%ProgramFiles%/LLVM/bin/clang-cl.exe" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 || exit /b 1
+          cmake --build --preset windows-clang-release || exit /b 1
+          ctest --test-dir ../build/companion --output-on-failure || exit /b 1
+      - name: Generate companion SHA-256
+        shell: pwsh
+        run: |
+          $file = 'build/companion/endstone_manager_bridge.dll'
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  endstone_manager_bridge.dll" | Set-Content 'build/companion/SHA256SUMS'
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: endstone-manager-bridge-windows-x64
+          path: |
+            build/companion/endstone_manager_bridge.dll
+            build/companion/SHA256SUMS
+          if-no-files-found: error

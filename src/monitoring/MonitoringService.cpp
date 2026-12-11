@@ -2,8 +2,10 @@
 #include "server/ServerManager.hpp"
 
 #include <QSettings>
+#include <QTimeZone>
 #include <QtConcurrentRun>
 #include <algorithm>
+#include <cmath>
 
 namespace {
 ResourceLimits readLimits(QSettings &settings)
@@ -144,6 +146,9 @@ MonitoringService::MonitoringService(ServerManager &manager, QObject *parent)
         emit storageChanged();
     });
     connect(&manager_, &ServerManager::changed, this, &MonitoringService::prune);
+    connect(&manager_, &ServerManager::gameplayChanged, this, [this](ServerProcess *server) {
+        if (server) recordGameplay(*server);
+    });
     connect(&manager_, &ServerManager::activityChanged, this, [this] {
         for (auto *server : manager_.servers()) {
             auto it = data_.find(server->definition().id);
@@ -207,6 +212,58 @@ MonitoringService::Diagnostics MonitoringService::diagnostics() const
     for (const auto &state : data_) result.historyBytes += qsizetype(state.history.size()) * sizeof(ResourceSample);
     result.sinceSampleMs = lastBatch_ < 0 ? 0 : now() - lastBatch_;
     return result;
+}
+
+void MonitoringService::recordGameplay(ServerProcess &server)
+{
+    const auto &snapshot = server.companion().snapshot();
+    const auto number = [&](const char *name, double maximum) -> std::optional<double> {
+        const auto field = snapshot.value(QLatin1String(name));
+        const auto value = field.toDouble(-1);
+        return std::isfinite(value) && value >= 0 && value <= maximum ? std::optional(value) : std::nullopt;
+    };
+    const auto time = QDateTime::fromMSecsSinceEpoch(snapshot.value("time").toInteger(), QTimeZone::utc());
+    auto values = std::make_shared<GameplayCounters>(GameplayCounters{
+        number("tps", 100), number("averageTps", 100), number("mspt", 60000), number("averageMspt", 60000),
+        number("tickUsage", 100), number("averageTickUsage", 100), number("online", 100000),
+        number("capacity", 100000), number("ping", 60000)});
+    const auto &id = server.definition().id;
+    auto &data = data_[id];
+    const auto timestamp = now();
+    if (data.gameplaySession != server.session()) {
+        data.gameplaySession = server.session();
+        data.lowestTps.reset();
+        data.peakMspt.reset();
+        data.gameplaySamples = 0;
+        data.lag = {};
+    }
+    if (values->tps) data.lowestTps = qMin(data.lowestTps.value_or(*values->tps), *values->tps);
+    if (values->mspt) data.peakMspt = qMax(data.peakMspt.value_or(*values->mspt), *values->mspt);
+    if (values->tps && values->mspt) ++data.gameplaySamples;
+    if (!data.gameplayHistory.empty() && timestamp - data.gameplayHistory.back().monotonicMs > 16000)
+        data.lag.since = -1;
+    ResourceSample sample;
+    sample.serverId = id;
+    sample.session = server.session();
+    sample.monotonicMs = timestamp;
+    sample.time = time;
+    sample.gameplay = values;
+    data.gameplayHistory.push_back(std::move(sample));
+    const auto oldest = timestamp - preferences_.retentionMinutes * 60000LL;
+    while (!data.gameplayHistory.empty() &&
+           (data.gameplayHistory.front().monotonicMs < oldest || data.gameplayHistory.size() > 7201))
+        data.gameplayHistory.pop_front();
+    const QSettings settings;
+    const auto low = qBound(1.0, settings.value("companion/tpsWarning", 18).toDouble(), 20.0);
+    const auto high = qBound(15.0, settings.value("companion/msptWarning", 50).toDouble(), 1000.0);
+    if (preferences_.limits.enabled) {
+        const auto lagged = (values->tps && *values->tps < low) || (values->mspt && *values->mspt > high);
+        const auto recovered = values->tps && values->mspt && *values->tps >= qMin(20.0, low + 0.5) && *values->mspt <= high * 0.9;
+        const auto change = data.lag.update(timestamp, lagged, recovered, preferences_.limits.seconds * 1000LL,
+                                            preferences_.limits.cooldown * 1000LL);
+        if (change == AlertLatch::Change::Raised) emit advisory(tr("%1 · Sustained server tick lag").arg(server.definition().name));
+    }
+    emit gameplaySampled(id);
 }
 
 void MonitoringService::sampleNow()
@@ -385,6 +442,8 @@ void MonitoringService::prune()
         } else {
             while (!it->history.empty() && (it->history.front().monotonicMs < floor || it->history.size() > 7201))
                 it->history.pop_front();
+            while (!it->gameplayHistory.empty() && it->gameplayHistory.front().monotonicMs < floor)
+                it->gameplayHistory.pop_front();
             if (it->diskPath != server->definition().directory || it->logPath != server->logDirectory()) {
                 it->diskAt = -1;
                 it->disk = {};

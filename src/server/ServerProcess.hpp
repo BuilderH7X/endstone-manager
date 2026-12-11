@@ -6,6 +6,7 @@
 #include "console/ConsolePreferences.hpp"
 #include "console/LogEntry.hpp"
 #include "console/LogWriter.hpp"
+#include "ipc/CompanionConnection.hpp"
 
 #include <QElapsedTimer>
 #include <QLockFile>
@@ -42,6 +43,7 @@ public:
     const std::deque<LogPtr> &logs() const { return logs_; }
     quint64 sequence() const { return sequence_; }
     quint64 session() const { return session_; }
+    CompanionConnection &companion() { return companion_; }
     qint64 sessionDurationMs() const { return sessionClock_.isValid() ? sessionClock_.elapsed() : lastSessionMs_; }
     JobResourceQuery resourceQuery() const { return tree_.resourceQuery(); }
     quint64 evicted() const { return evicted_; }
@@ -92,6 +94,7 @@ private:
     QProcess process_;
     std::unique_ptr<QLockFile> directoryLock_;
     QTimer timeout_, retry_, heartbeat_, batch_, diskTimer_, captureTimer_;
+    CompanionConnection companion_;
     QElapsedTimer onlineSince_;
     std::deque<LogPtr> logs_;
     ConsolePreferences console_ = ConsolePreferences::load();

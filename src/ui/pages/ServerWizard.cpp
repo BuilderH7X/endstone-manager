@@ -1,4 +1,5 @@
 #include "ui/pages/ServerWizard.hpp"
+#include "ui/pages/CompanionSettings.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
 
@@ -234,13 +235,18 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     done->addRow(complete_);
     folder_ = new ActionButton(tr("Open server folder"), "files");
     start_ = new ActionButton(tr("Start server"), "start", true);
+    auto *companion = new ActionButton(tr("Manage companion…"), "players");
     auto *doneActions = new QHBoxLayout;
     doneActions->addWidget(folder_);
+    doneActions->addWidget(companion);
     doneActions->addWidget(start_);
     doneActions->addStretch();
     done->addRow(doneActions);
     connect(folder_, &QPushButton::clicked, this, [this] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(definition_.directory));
+    });
+    connect(companion, &QPushButton::clicked, this, [this] {
+        if (auto *server = manager_.find(savedId_)) manageCompanion(*server, this);
     });
     connect(start_, &QPushButton::clicked, this, [this] {
         auto *server = manager_.find(savedId_);
@@ -261,7 +267,7 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     actions->addWidget(back_);
     actions->addWidget(next_);
     layout->addLayout(actions);
-    for (auto *button : {cancel_, back_, next_, folder_, start_})
+    for (auto *button : {cancel_, back_, next_, folder_, start_, companion})
         button->setAppearance(theme_, animated_);
     connect(cancel_, &QPushButton::clicked, this, &ServerWizard::reject);
     connect(back_, &QPushButton::clicked, this, [this] { changeStep(qMax(0, steps_->currentIndex() - 1)); });

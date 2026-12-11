@@ -1,0 +1,123 @@
+#include "services/CompanionInstaller.hpp"
+#include "server/ServerManager.hpp"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFileInfo>
+#include <QLockFile>
+#include <QSaveFile>
+#include <QSettings>
+#include <QtEndian>
+
+namespace {
+constexpr qint64 maxDllSize = 16 * 1024 * 1024;
+const auto translate = [](const char *text) { return QCoreApplication::translate("CompanionInstaller", text); };
+
+QString key(const ServerDefinition &server)
+{
+    return QStringLiteral("companion/installed/") + QString::fromLatin1(server.id.toUtf8().toHex());
+}
+
+QByteArray readDll(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() < 256 || file.size() > maxDllSize) return {};
+    return file.read(maxDllSize + 1);
+}
+
+QByteArray checksum(const QByteArray &bytes)
+{
+    return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+}
+
+bool compatibleDll(const QByteArray &bytes)
+{
+    if (bytes.size() < 256 || !bytes.startsWith("MZ")) return false;
+    const auto offset = qFromLittleEndian<quint32>(bytes.constData() + 0x3c);
+    if (offset > bytes.size() - 26 || QByteArrayView(bytes).sliced(offset, 4) != QByteArrayView("PE\0\0", 4))
+        return false;
+    const auto *header = bytes.constData() + offset;
+    return qFromLittleEndian<quint16>(header + 4) == 0x8664
+        && (qFromLittleEndian<quint16>(header + 22) & 0x2000)
+        && bytes.contains("init_endstone_plugin") && bytes.contains("endstone_manager_sdk_0_11_16");
+}
+
+bool cleanDestination(const ServerDefinition &server)
+{
+    const QFileInfo plugins(QDir(server.directory).filePath("plugins"));
+    const QFileInfo file(companionPath(server));
+    return !plugins.isSymLink() && !plugins.isJunction() && !file.isSymLink() && !file.isJunction()
+        && (!plugins.exists() || serverPathKey(plugins.canonicalFilePath())
+            == serverPathKey(QDir(server.directory).filePath("plugins")));
+}
+}
+
+QString companionPath(const ServerDefinition &server)
+{
+    return QDir(server.directory).filePath(QStringLiteral("plugins/") + companionFileName);
+}
+
+bool companionInstalled(const ServerDefinition &server)
+{
+    const auto expected = QSettings().value(key(server)).toByteArray();
+    if (server.endstone != QLatin1String(companionSdk) || expected.size() != 64 || !cleanDestination(server))
+        return false;
+    const auto bytes = readDll(companionPath(server));
+    return compatibleDll(bytes) && checksum(bytes) == expected;
+}
+
+bool companionEnabled(const ServerDefinition &server)
+{
+    return QSettings().value(key(server) + "/enabled", true).toBool();
+}
+
+void setCompanionEnabled(const ServerDefinition &server, bool enabled)
+{
+    QSettings().setValue(key(server) + "/enabled", enabled);
+}
+
+QString installCompanion(ServerProcess &server, const QString &source, const QByteArray &expectedHash)
+{
+    const auto &def = server.definition();
+    if (server.busy()) return translate("Stop the server before installing the companion.");
+    if (ServerManager::directoryInUse(def.directory)) return translate("An external process is using the server directory.");
+    QLockFile directoryLock(QDir(def.directory).filePath(".endstone-manager.lock"));
+    directoryLock.setStaleLockTime(0);
+    if (!directoryLock.tryLock()) return translate("The server directory could not be locked.");
+    if (def.endstone != QLatin1String(companionSdk))
+        return translate("The companion requires a verified Endstone 0.11.16 installation.");
+    if (QFileInfo(source).fileName() != QLatin1String(companionFileName) || !cleanDestination(def))
+        return translate("The companion filename or plugin directory is invalid.");
+    const auto bytes = readDll(source);
+    const auto digest = checksum(bytes);
+    if (!compatibleDll(bytes) || digest != expectedHash.toLower())
+        return translate("The DLL architecture, SDK marker, or trusted SHA-256 did not match.");
+    const auto destination = companionPath(def);
+    if (QFileInfo::exists(destination) && !companionInstalled(def))
+        return translate("A DLL exists at the destination without a matching installation record.");
+    if (!QDir(def.directory).mkpath("plugins"))
+        return translate("Could not create the plugins directory.");
+    QSaveFile file(destination);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        return file.errorString();
+    QSettings settings;
+    settings.setValue(key(def), digest);
+    settings.sync();
+    return settings.status() == QSettings::NoError ? QString{} : translate("Could not save the trusted installation record.");
+}
+
+QString removeCompanion(ServerProcess &server)
+{
+    const auto &def = server.definition();
+    if (server.busy()) return translate("Stop the server before removing the companion.");
+    if (ServerManager::directoryInUse(def.directory)) return translate("An external process is using the server directory.");
+    QLockFile directoryLock(QDir(def.directory).filePath(".endstone-manager.lock"));
+    directoryLock.setStaleLockTime(0);
+    if (!directoryLock.tryLock()) return translate("The server directory could not be locked.");
+    if (!companionInstalled(def)) return translate("No verified companion installation was found.");
+    if (!QFile::remove(companionPath(def))) return translate("Could not remove the companion DLL.");
+    QSettings settings;
+    settings.remove(key(def));
+    return {};
+}

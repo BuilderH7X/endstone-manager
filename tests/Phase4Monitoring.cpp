@@ -273,7 +273,7 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
             dashboard->setServer(servers[i % count]);
             dashboard->setAppearance(Theme::make(i == 4 || i == 5), true);
             range->setCurrentIndex(i % range->count());
-            metric->setCurrentIndex(i % metric->count());
+            metric->setCurrentIndex(i % 5);
             sidebar->select(i % 2 ? Page::Dashboard : Page::Console);
             sidebar->setExpanded(i % 2);
             window.resize(i % 2 ? 1240 : 1280, 760);

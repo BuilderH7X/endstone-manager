@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QString>
+#include <memory>
 #include <optional>
 
 struct ProcessCounters {
@@ -15,6 +16,11 @@ struct HostCounters {
     std::optional<quint64> busyTicks, totalTicks, physical, available;
 };
 
+struct GameplayCounters {
+    std::optional<double> tps, averageTps, mspt, averageMspt, tickUsage, averageTickUsage;
+    std::optional<double> players, capacity, ping;
+};
+
 struct ResourceSample {
     QString serverId;
     quint64 session = 0;
@@ -22,6 +28,7 @@ struct ResourceSample {
     QDateTime time;
     std::optional<double> cpu, coreCpu, readRate, writeRate;
     ProcessCounters process;
+    std::shared_ptr<const GameplayCounters> gameplay;
 };
 
 struct DiskUsage {

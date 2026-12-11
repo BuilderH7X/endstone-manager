@@ -8,7 +8,8 @@
 
 SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)> themeChanged,
                            std::function<void(bool)> animationsChanged, std::function<void()> consoleSettings,
-                           std::function<void()> resourceSettings, QWidget *parent) : QWidget(parent)
+                           std::function<void()> resourceSettings, std::function<void()> companionSettings,
+                           QWidget *parent) : QWidget(parent)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 23, 28, 24);
@@ -55,5 +56,9 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     resources->setAppearance(Theme::make(light), animations);
     connect(resources, &QPushButton::clicked, this, std::move(resourceSettings));
     layout->addWidget(resources, 0, Qt::AlignLeft);
+    auto *companion = new ActionButton(tr("Companion settings"), "players");
+    companion->setAppearance(Theme::make(light), animations);
+    connect(companion, &QPushButton::clicked, this, std::move(companionSettings));
+    layout->addWidget(companion, 0, Qt::AlignLeft);
     layout->addStretch();
 }
