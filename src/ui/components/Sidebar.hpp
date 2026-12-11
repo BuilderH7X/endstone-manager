@@ -22,7 +22,7 @@ public:
     void select(Page page);
     void setExpanded(bool expanded);
     void setAppearance(const Theme &theme, bool animated);
-    void setServerStatus(const QString &status);
+    void setServerStatus(const QString &name, const QString &status);
     std::function<void(Page)> pageRequested;
 
 protected:
@@ -33,6 +33,7 @@ private:
     QWidget *indicator_;
     QLabel *serverIcon_;
     QLabel *serverStatus_;
+    QLabel *serverName_;
     QToolButton *toggle_;
     std::array<QToolButton *, static_cast<int>(Page::Count)> buttons_{};
     QPropertyAnimation widthAnimation_;

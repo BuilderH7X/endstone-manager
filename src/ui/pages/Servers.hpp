@@ -1,0 +1,42 @@
+#pragma once
+
+#include "server/ServerManager.hpp"
+#include "ui/pages/ServerWizard.hpp"
+
+#include <QPointer>
+
+class QComboBox;
+class QLineEdit;
+class QScrollArea;
+class QVBoxLayout;
+class ServerCard;
+
+class ServersPage final : public QWidget {
+public:
+    explicit ServersPage(ServerManager &manager, QWidget *parent = nullptr);
+    void setAppearance(const Theme &theme, bool animated);
+    bool operationInProgress() const;
+    std::function<void()> openConsole;
+    std::function<void(const QString &)> notify;
+    std::function<void(ServerProcess *)> forceStop;
+
+private:
+    void refresh();
+    void applyFilters();
+    void wizard(ServerWizard::Mode mode, ServerProcess *server = nullptr);
+    void remove(ServerProcess *server, bool permanent);
+    void report(const QString &message);
+
+    ServerManager &manager_;
+    Theme theme_ = Theme::make(false);
+    bool animated_ = true;
+    bool deleting_ = false;
+    QPointer<ServerWizard> dialog_;
+    QLineEdit *search_;
+    QComboBox *filter_, *sort_, *layoutChoice_;
+    QWidget *content_;
+    QVBoxLayout *cardsLayout_;
+    QLabel *empty_;
+    ActionButton *create_, *import_;
+    QHash<QString, ServerCard *> cards_;
+};

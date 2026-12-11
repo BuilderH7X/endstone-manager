@@ -36,5 +36,35 @@ QScrollBar::handle:vertical { background: @BORDER@; border-radius: 2px; min-heig
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QToolTip { color: @TEXT@; background: @CARD@; border: 1px solid @BORDER@; padding: 5px; }
-QWidget#confirmation { background: @CARD@; }
+QWidget#confirmation, QWidget#wizardForm { background: @CARD@; }
+QWidget#confirmation QPushButton {
+    background: @CARD@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    padding: 5px 11px;
+}
+QWidget#confirmation QPushButton:hover { background: @HOVER@; }
+QWidget#confirmation QPushButton:disabled { color: @MUTED@; }
+QWidget#confirmation QLineEdit, QWidget#confirmation QSpinBox,
+QWidget#confirmation QPlainTextEdit, QLineEdit#serverSearch {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    padding: 6px 9px;
+}
+QWidget#confirmation QLineEdit:focus, QWidget#confirmation QSpinBox:focus,
+QWidget#confirmation QPlainTextEdit:focus, QLineEdit#serverSearch:focus { border-color: @ACCENT@; }
+QWidget#confirmation QProgressBar {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    text-align: center;
+    min-height: 21px;
+}
+QWidget#confirmation QProgressBar::chunk { background: @SELECTION@; border-radius: 5px; }
+QFrame#card[serverCard="true"]:hover { border-color: @ACCENT@; }
+QMenu { background: @CARD@; border: 1px solid @BORDER@; padding: 5px; }
+QMenu::item { padding: 6px 14px; border-radius: 4px; }
+QMenu::item:selected { background: @SELECTION@; }
+QMenu::item:disabled { color: @MUTED@; }
 QFrame#toast { background: @CARD@; border: 1px solid @BORDER@; border-radius: 8px; }

@@ -1,9 +1,12 @@
 #include "ui/MainWindow.hpp"
 
 #include <QComboBox>
+#include <QApplication>
+#include <QDialog>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -16,7 +19,7 @@
 namespace {
 bool waitFor(const std::function<bool()> &condition)
 {
-    const QDeadlineTimer timeout(3000);
+    const QDeadlineTimer timeout(6000);
     while (!condition() && !timeout.hasExpired()) {
         QEventLoop loop;
         QTimer::singleShot(16, &loop, &QEventLoop::quit);
@@ -32,7 +35,7 @@ int fail(const char *message)
 }
 }
 
-int runPhase1SmokeTest()
+int runPhase1SmokeTest(const QString &fixture)
 {
     const QTemporaryDir location;
     if (!location.isValid())
@@ -42,14 +45,27 @@ int runPhase1SmokeTest()
     const QDir screenshots(qEnvironmentVariable("ENDSTONE_TEST_SCREENSHOTS"));
     const bool capture = qEnvironmentVariableIsSet("ENDSTONE_TEST_SCREENSHOTS");
 
+    if (!fixture.isEmpty()) {
+        const auto serverPath = location.filePath("Smoke server");
+        QDir().mkpath(serverPath);
+        ServerManager manager(location.filePath("registry"));
+        ServerDefinition server;
+        server.name = "Smoke server";
+        server.directory = serverPath;
+        server.executable = QFileInfo(fixture).absoluteFilePath();
+        server.port = 43700;
+        server.ipv6Port = 43701;
+        if (!manager.store(server).isEmpty())
+            return fail("could not create test server");
+    }
     {
-        MainWindow window;
+        MainWindow window(nullptr, location.filePath("registry"));
         window.show();
         auto *stack = window.findChild<QStackedWidget *>("pageStack");
         auto *sidebar = window.findChild<QWidget *>("sidebar");
         auto *toggle = window.findChild<QToolButton *>("sidebarToggle");
         auto *status = window.findChild<QLabel *>("dashboardStatus");
-        if (!stack || !sidebar || !toggle || !status || status->text() != "Online")
+        if (!stack || !sidebar || !toggle || !status || status->text() != "Offline")
             return fail("initial dashboard is missing");
         if (capture && !window.grab().save(screenshots.filePath("dashboard-dark.png")))
             return fail("dark screenshot failed");
@@ -61,6 +77,41 @@ int runPhase1SmokeTest()
         toggle->click();
         if (!waitFor([=] { return sidebar->width() == expanded; }))
             return fail("animated expansion did not finish");
+
+        window.findChild<QToolButton *>("serversNav")->click();
+        const auto testWizard = [&](const char *action, const QString &path) {
+            auto *launch = window.findChild<QPushButton *>(action);
+            if (!launch)
+                return false;
+            launch->click();
+            auto *dialog = window.findChild<QDialog *>();
+            if (!dialog || !dialog->isVisible())
+                return false;
+            if (capture && !dialog->grab().save(screenshots.filePath(QString::fromLatin1(action) + ".png")))
+                return false;
+            auto *next = dialog->findChild<QPushButton *>("wizardNext");
+            dialog->findChild<QLineEdit *>("wizardName")->setText(QFileInfo(path).fileName());
+            dialog->findChild<QLineEdit *>("wizardDirectory")->setText(path);
+            next->click();
+            dialog->findChild<QComboBox *>("wizardMethod")->setCurrentIndex(2);
+            dialog->findChild<QLineEdit *>("wizardExecutable")->setText(QFileInfo(fixture).absoluteFilePath());
+            dialog->findChild<QPlainTextEdit *>("wizardArguments")->setPlainText("ui-test");
+            next->click();
+            next->click();
+            if (next->text() != "Return to servers")
+                return false;
+            next->click();
+            return waitFor([&] { return !window.findChild<QDialog *>(); });
+        };
+        const auto created = location.filePath("Created through wizard");
+        if (!testWizard("createServer", created) || !QFileInfo(QDir(created).filePath("server.properties")).isFile())
+            return fail("creation wizard did not prepare and register a server");
+        const auto imported = location.filePath("Imported through wizard");
+        QDir().mkpath(imported);
+        const ServerProperties original{{"server-port", "43730"}, {"server-portv6", "43731"}, {"unknown-key", "original"}};
+        if (!writeServerProperties(imported, original).isEmpty() || !testWizard("importServer", imported)
+            || readServerProperties(imported) != original)
+            return fail("import wizard modified the original configuration");
 
         for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
             auto *button = window.findChild<QToolButton *>(pageIcon(static_cast<Page>(i)) + "Nav");
@@ -91,15 +142,17 @@ int runPhase1SmokeTest()
         auto *force = window.findChild<QPushButton *>("forceStopServer");
         if (!stop || !start || !restart || !force)
             return fail("server controls are missing");
-        stop->click();
-        if (status->text() != "Stopping" || !waitFor([=] { return start->isEnabled(); }))
-            return fail("stop did not transition to offline");
+        if (fixture.isEmpty())
+            return fail("test process missing");
         start->click();
-        if (status->text() != "Starting" || !waitFor([=] { return stop->isEnabled(); }))
+        if (status->text() != "Starting" || !waitFor([=] { return status->text() == "Online"; }))
             return fail("start did not transition to online");
         restart->click();
-        if (status->text() != "Stopping" || !waitFor([=] { return stop->isEnabled(); }))
+        if (status->text() != "Restarting" || !waitFor([=] { return stop->isEnabled() && status->text() == "Online"; })) {
+            std::fprintf(stderr, "State at restart check: %s (%s)\n",
+                         qPrintable(status->text()), qPrintable(status->toolTip()));
             return fail("restart did not complete the stop/start cycle");
+        }
 
         window.findChild<QToolButton *>("consoleNav")->click();
         auto *command = stack->currentWidget()->findChild<QLineEdit *>("consoleCommand");
@@ -108,8 +161,8 @@ int runPhase1SmokeTest()
             return fail("console input or output is missing");
         command->setText("say phase one");
         stack->currentWidget()->findChild<QToolButton *>("sendButton")->click();
-        if (!output->toPlainText().contains("say phase one"))
-            return fail("demo command did not reach the console");
+        if (!waitFor([=] { return output->toPlainText().contains("received: say phase one"); }))
+            return fail("server command did not reach the console");
 
         window.findChild<QToolButton *>("dashboardNav")->click();
         force->click();
@@ -129,11 +182,22 @@ int runPhase1SmokeTest()
                 break;
             }
         }
-        if (!clickedConfirmation || !start->isEnabled())
-            return fail("confirming force stop did not stop the demo");
+        if (!clickedConfirmation || !waitFor([=] { return start->isEnabled(); }))
+            return fail("confirming force stop did not stop the server");
+        start->click();
+        if (!waitFor([=] { return status->text() == "Online"; }))
+            return fail("could not start server before closing");
+        window.close();
+        if (!window.isVisible())
+            return fail("window closed before confirming shutdown");
+        for (auto *button : window.findChildren<QPushButton *>("confirmForceStop"))
+            if (button->isVisible())
+                button->click();
+        if (!waitFor([&] { return !window.isVisible(); }))
+            return fail("stop all and exit did not wait for shutdown");
     }
 
-    MainWindow reopened;
+    MainWindow reopened(nullptr, location.filePath("registry"));
     if (reopened.palette().color(QPalette::Window) != Theme::make(true).background)
         return fail("theme preference was not persisted");
     reopened.show();

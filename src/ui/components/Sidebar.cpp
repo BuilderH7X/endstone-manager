@@ -126,8 +126,10 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     server->addWidget(tile);
     auto *serverLabels = new QVBoxLayout;
     serverLabels->setSpacing(2);
-    serverLabels->addWidget(label(tr("Local server"), "smallStrong"));
-    serverStatus_ = label(tr("Demo instance"), "caption");
+    serverName_ = label(tr("No server selected"), "smallStrong");
+    serverName_->setMaximumWidth(132);
+    serverLabels->addWidget(serverName_);
+    serverStatus_ = label(tr("Offline"), "caption");
     serverLabels->addWidget(serverStatus_);
     server->addLayout(serverLabels, 1);
     layout->addLayout(server);
@@ -190,8 +192,10 @@ void Sidebar::setAppearance(const Theme &theme, bool animated)
     select(selected_);
 }
 
-void Sidebar::setServerStatus(const QString &status)
+void Sidebar::setServerStatus(const QString &name, const QString &status)
 {
+    serverName_->setText(serverName_->fontMetrics().elidedText(name, Qt::ElideRight, 132));
+    serverName_->setToolTip(name);
     serverStatus_->setText(status);
 }
 

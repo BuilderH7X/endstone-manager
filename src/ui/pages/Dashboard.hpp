@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/DemoServer.hpp"
+#include "server/ServerProcess.hpp"
 #include "ui/themes/Theme.hpp"
 
 #include <QVariantAnimation>
@@ -17,8 +17,9 @@ class StatusDot;
 
 class Dashboard final : public QWidget {
 public:
-    explicit Dashboard(DemoServer &server, QWidget *parent = nullptr);
+    explicit Dashboard(QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
+    void setServer(ServerProcess *server);
 
     std::function<void()> forceStopRequested;
     std::function<void()> consoleRequested;
@@ -26,11 +27,11 @@ public:
 private:
     void updateStatus();
     void updateMetrics();
-    void setResourceValues(double cpu, double memory);
-    DemoServer &server_;
+    ServerProcess *server_ = nullptr;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
     QLabel *serverIcon_;
+    QLabel *name_, *address_, *versions_;
     QLabel *status_;
     StatusDot *dot_;
     std::array<QLabel *, 4> metricIcons_{};
@@ -39,10 +40,6 @@ private:
     std::array<ActionButton *, 5> actions_{};
     PerformanceGraph *graph_;
     ConsolePanel *console_;
-    QVariantAnimation metricsAnimation_;
-    DemoServer::Sample displayed_{12.0, 1.8};
-    DemoServer::Sample previous_ = displayed_;
-    DemoServer::Sample target_ = displayed_;
 };
 
 class QPlainTextEdit;
@@ -51,15 +48,21 @@ class QToolButton;
 
 class ConsolePanel final : public QWidget {
 public:
-    explicit ConsolePanel(DemoServer &server, bool compact, QWidget *parent = nullptr);
+    explicit ConsolePanel(bool compact, QWidget *parent = nullptr);
     void setAppearance(const Theme &theme);
+    void setServer(ServerProcess *server);
 
 private:
-    void append(const DemoServer::Log &line);
+    void append(const ServerProcess::Log &line);
+    void flushLogs();
     void updateInput();
-    DemoServer &server_;
+    ServerProcess *server_ = nullptr;
+    quint64 lastSequence_ = 0;
     QPlainTextEdit *output_;
     QLineEdit *command_;
     QToolButton *send_;
     Theme theme_ = Theme::make(false);
 };
+
+QColor serverStatusColor(ServerProcess::State state, const Theme &theme);
+bool transitionalStatus(ServerProcess::State state);

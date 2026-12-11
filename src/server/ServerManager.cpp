@@ -1,0 +1,260 @@
+#include "server/ServerManager.hpp"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QTcpServer>
+#include <QUdpSocket>
+#include <QUuid>
+#include <algorithm>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <tlhelp32.h>
+#endif
+
+namespace {
+bool overlap(const QString &a, const QString &b)
+{
+    return a == b || a.startsWith(b + '/') || b.startsWith(a + '/');
+}
+}
+
+ServerManager::ServerManager(QString dataDirectory, QObject *parent) : QObject(parent)
+{
+    directory_ = dataDirectory.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) : dataDirectory;
+    if (directory_.isEmpty() || !QDir().mkpath(directory_)) {
+        error_ = tr("Cannot create the manager data directory.");
+        return;
+    }
+    lock_ = std::make_unique<QLockFile>(QDir(directory_).filePath("registry.lock"));
+    lock_->setStaleLockTime(0);
+    if (!lock_->tryLock()) {
+        error_ = tr("The server registry is already open in another manager.");
+        return;
+    }
+    QFile file(QDir(directory_).filePath("servers.json"));
+    if (!file.exists())
+        return;
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 16 * 1024 * 1024) {
+        error_ = tr("Cannot read the server registry.");
+        return;
+    }
+    const auto document = QJsonDocument::fromJson(file.readAll());
+    const auto root = document.object();
+    if (root.value("schemaVersion").toInt() != 1 || !root.value("servers").isArray()) {
+        error_ = tr("Server registry is invalid or uses an unsupported schema.");
+        return;
+    }
+    for (const auto &value : root.value("servers").toArray()) {
+        const auto entry = ServerDefinition::fromJson(value.toObject());
+        if (entry.id.isEmpty() || entry.name.isEmpty() || find(entry.id)
+            || !validateDirectory(entry.directory).isEmpty()) {
+            error_ = tr("Server registry contains an invalid or duplicate entry.");
+            break;
+        }
+        attach(entry);
+    }
+    activeId_ = root.value("activeServer").toString();
+    if (!find(activeId_) && !servers_.isEmpty())
+        activeId_ = servers_.constBegin().key();
+}
+
+void ServerManager::select(const QString &id)
+{
+    if (id == activeId_ || !find(id))
+        return;
+    const auto previous = activeId_;
+    activeId_ = id;
+    const auto failure = write();
+    if (!failure.isEmpty()) {
+        activeId_ = previous;
+        emit message(failure);
+        return;
+    }
+    emit activeChanged();
+}
+
+QString ServerManager::validateDirectory(const QString &directory, const QString &exceptId) const
+{
+    const auto key = serverPathKey(directory);
+    if (key.isEmpty() || QDir(key).isRoot())
+        return tr("Choose a dedicated server directory.");
+    for (auto *server : servers_)
+        if (server->definition().id != exceptId && overlap(key, serverPathKey(server->definition().directory)))
+            return tr("This directory overlaps an existing server instance.");
+    return {};
+}
+
+QString ServerManager::store(ServerDefinition definition)
+{
+    if (!error_.isEmpty())
+        return error_;
+    definition.directory = canonicalServerPath(definition.directory);
+    const auto failure = validateDirectory(definition.directory, definition.id);
+    if (!failure.isEmpty())
+        return failure;
+    if (definition.name.trimmed().isEmpty() || !QFileInfo(definition.directory).isDir()
+        || !QFileInfo(definition.executable).isAbsolute() || !QFileInfo(definition.executable).isFile())
+        return tr("A name, existing directory and absolute launch executable are required.");
+    definition.workingDirectory = definition.directory;
+    auto *current = find(definition.id);
+    if (current && current->busy() && current->state() != ServerProcess::State::Installing)
+        return tr("Stop the server before editing its settings.");
+    if (current) {
+        const auto old = current->definition();
+        current->replaceDefinition(std::move(definition));
+        if (const auto error = write(); !error.isEmpty()) {
+            current->replaceDefinition(old);
+            return error;
+        }
+    } else {
+        definition.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        definition.created = QDateTime::currentDateTimeUtc();
+        const auto oldActive = activeId_;
+        const auto id = definition.id;
+        attach(std::move(definition));
+        activeId_ = id;
+        if (const auto error = write(); !error.isEmpty()) {
+            delete servers_.take(id);
+            activeId_ = oldActive;
+            return error;
+        }
+        emit activeChanged();
+    }
+    emit changed();
+    return {};
+}
+
+QString ServerManager::remove(const QString &id)
+{
+    auto *server = find(id);
+    if (!server || server->busy())
+        return tr("Stop the server before removing it.");
+    const auto oldActive = activeId_;
+    servers_.remove(id);
+    if (activeId_ == id)
+        activeId_ = servers_.isEmpty() ? QString{} : servers_.constBegin().key();
+    const auto failure = write();
+    if (!failure.isEmpty()) {
+        servers_.insert(id, server);
+        activeId_ = oldActive;
+        return failure;
+    }
+    server->cancelRetry();
+    server->deleteLater();
+    emit activeChanged();
+    emit changed();
+    return {};
+}
+
+void ServerManager::attach(ServerDefinition definition)
+{
+    const auto id = definition.id;
+    auto *server = new ServerProcess(std::move(definition), this);
+    servers_.insert(id, server);
+    server->setLaunchGuard([this, server] { return launchError(*server); });
+    connect(server, &ServerProcess::stateChanged, this, &ServerManager::activityChanged);
+    connect(server, &ServerProcess::decisionRequired, this, [this, server] { emit decisionRequired(server); });
+    connect(server, &ServerProcess::shutdownTimedOut, this, [this, server] { emit shutdownTimedOut(server); });
+    connect(server, &ServerProcess::metadataChanged, this, [this] {
+        const auto failure = write();
+        if (!failure.isEmpty())
+            emit message(failure);
+    });
+}
+
+QString ServerManager::write() const
+{
+    if (!error_.isEmpty())
+        return error_;
+    QJsonArray array;
+    for (const auto *server : servers_)
+        array.append(server->definition().toJson());
+    const QJsonDocument document(QJsonObject{{"schemaVersion", 1}, {"activeServer", activeId_}, {"servers", array}});
+    const auto bytes = document.toJson();
+    QSaveFile file(QDir(directory_).filePath("servers.json"));
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        return tr("Cannot save the server registry: %1").arg(file.errorString());
+    return {};
+}
+
+bool ServerManager::busy() const
+{
+    return std::ranges::any_of(servers_, [](const ServerProcess *s) { return s->busy(); });
+}
+
+void ServerManager::stopAll()
+{
+    for (auto *server : servers_)
+        server->stop();
+}
+
+bool ServerManager::directoryInUse(const QString &directory)
+{
+#ifdef Q_OS_WIN
+    const auto root = serverPathKey(directory) + '/';
+    const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return false;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    bool found = false;
+    if (Process32FirstW(snapshot, &entry)) {
+        do {
+            if (QString::fromWCharArray(entry.szExeFile).compare("bedrock_server.exe", Qt::CaseInsensitive) != 0)
+                continue;
+            const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+            if (!process)
+                continue;
+            std::wstring path(32768, L'\0');
+            DWORD length = static_cast<DWORD>(path.size());
+            if (QueryFullProcessImageNameW(process, 0, path.data(), &length))
+                found = serverPathKey(QString::fromWCharArray(path.data(), length)).startsWith(root);
+            CloseHandle(process);
+        } while (!found && Process32NextW(snapshot, &entry));
+    }
+    CloseHandle(snapshot);
+    return found;
+#else
+    Q_UNUSED(directory);
+    return false;
+#endif
+}
+
+QString ServerManager::launchError(const ServerProcess &server) const
+{
+    if (!error_.isEmpty())
+        return error_;
+    const auto &def = server.definition();
+    if (directoryInUse(def.directory))
+        return tr("Bedrock Dedicated Server is already running from this directory.");
+    // Read the actual configuration again because external editors may have changed it.
+    const auto properties = readServerProperties(def.directory);
+    const int ipv4 = properties.value("server-port", QString::number(def.port)).toInt();
+    const int ipv6 = properties.value("server-portv6", QString::number(def.ipv6Port)).toInt();
+    for (const auto *other : servers_) {
+        if (other == &server || !other->running())
+            continue;
+        const auto &config = other->definition();
+        const auto current = readServerProperties(config.directory);
+        if (current.value("server-port", QString::number(config.port)).toInt() == ipv4
+            || current.value("server-portv6", QString::number(config.ipv6Port)).toInt() == ipv6)
+            return tr("A running managed server uses one of these ports.");
+    }
+    QUdpSocket v4, v6;
+    if (ipv4 < 1 || ipv4 > 65535 || ipv6 < 1 || ipv6 > 65535
+        || !v4.bind(QHostAddress::AnyIPv4, static_cast<quint16>(ipv4), QUdpSocket::DontShareAddress)
+        || !v6.bind(QHostAddress::AnyIPv6, static_cast<quint16>(ipv6), QUdpSocket::DontShareAddress))
+        return tr("A configured Bedrock UDP port is invalid or already in use (%1 / %2).").arg(ipv4).arg(ipv6);
+    if (properties.value("transport", "nethernet") == "nethernet") {
+        QTcpServer tcp;
+        if (!tcp.listen(QHostAddress::AnyIPv4, static_cast<quint16>(ipv4)))
+            return tr("The configured NetherNet TCP port %1 is already in use.").arg(ipv4);
+    }
+    return {};
+}

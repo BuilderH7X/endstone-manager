@@ -2,9 +2,12 @@
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/pages/Dashboard.hpp"
+#include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
 
 #include <QDialog>
+#include <QCloseEvent>
+#include <QPointer>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
@@ -20,7 +23,7 @@ namespace {
 constexpr int resizeGrip = 5;
 
 const char *pageDescriptions[] = {
-    "", "", QT_TR_NOOP("Create, import and run local Endstone installations. Planned for Phase 2."),
+    "", "", "",
     QT_TR_NOOP("View and manage connected players. Planned for Phase 5."),
     QT_TR_NOOP("Install and configure Endstone plugins. Planned for Phase 6."),
     QT_TR_NOOP("Edit Bedrock server properties. Planned for Phase 6."),
@@ -32,7 +35,7 @@ const char *pageDescriptions[] = {
 static_assert(std::size(pageDescriptions) == static_cast<int>(Page::Count));
 }
 
-MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
+MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWindow(parent), manager_(dataDirectory)
 {
     setWindowTitle(tr("Endstone Manager"));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint
@@ -81,10 +84,45 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     toastAnimation_.setEasingCurve(QEasingCurve::OutCubic);
     toastTimer_.setSingleShot(true);
     connect(&toastTimer_, &QTimer::timeout, toast_, &QWidget::hide);
-    connect(&server_, &DemoServer::stateChanged, this, &MainWindow::updateStatus);
+    connect(&manager_, &ServerManager::activeChanged, this, [this] {
+        dashboard_->setServer(manager_.active());
+        if (console_)
+            console_->setServer(manager_.active());
+        updateStatus();
+    });
+    connect(&manager_, &ServerManager::activityChanged, this, [this] {
+        updateStatus();
+        if (closePending_ && !manager_.busy())
+            QTimer::singleShot(0, this, &QWidget::close);
+    });
+    connect(&manager_, &ServerManager::message, this, &MainWindow::showToast);
+    connect(&manager_, &ServerManager::decisionRequired, this, [this](ServerProcess *server) {
+        const QPointer<ServerProcess> guarded(server);
+        confirm(tr("Download Bedrock Dedicated Server"), server->prompt(), tr("Continue download"),
+                [guarded](bool accepted) { if (guarded) guarded->answerPrompt(accepted); });
+    });
+    connect(&manager_, &ServerManager::shutdownTimedOut, this, [this](ServerProcess *server) {
+        closePending_ = false;
+        confirmForceStop(server);
+    });
 
     navigate(Page::Dashboard);
     applyAppearance();
+    if (!manager_.error().isEmpty())
+        QTimer::singleShot(0, this, [this] { showToast(manager_.error()); });
+}
+
+MainWindow::~MainWindow()
+{
+    disconnect(&manager_, nullptr, this, nullptr);
+    const auto dialogs = findChildren<QDialog *>(QString{}, Qt::FindDirectChildrenOnly);
+    for (auto *dialog : dialogs) {
+        dialog->disconnect(this);
+        delete dialog;
+    }
+    auto *contents = takeCentralWidget();
+    contents->removeEventFilter(this);
+    delete contents;
 }
 
 QWidget *MainWindow::makeTitleBar()
@@ -141,14 +179,23 @@ QWidget *MainWindow::makeStatusBar()
     layout->addWidget(statusDot_);
     layout->addWidget(serverStatus_);
     layout->addSpacing(5);
-    layout->addWidget(label(tr("·  Local server"), "caption"));
+    statusName_ = label({}, "caption");
+    layout->addWidget(statusName_);
     layout->addStretch();
-    layout->addWidget(label(tr("Demo instance  ·  C++ / Qt 6  ·  v%1").arg(ENDSTONE_VERSION), "caption"));
+    layout->addWidget(label(tr("Local management  ·  C++ / Qt 6  ·  v%1").arg(ENDSTONE_VERSION), "caption"));
     return bar;
 }
 
 QWidget *MainWindow::makePage(Page page)
 {
+    if (page == Page::Servers) {
+        serversPage_ = new ServersPage(manager_);
+        serversPage_->openConsole = [this] { navigate(Page::Console); };
+        serversPage_->notify = [this](const QString &text) { showToast(text); };
+        serversPage_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
+        serversPage_->setAppearance(theme_, animated_);
+        return serversPage_;
+    }
     if (page == Page::Settings) {
         return new SettingsPage(light_, animated_, [this](bool light) {
             light_ = light;
@@ -167,9 +214,10 @@ QWidget *MainWindow::makePage(Page page)
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->viewport()->setAutoFillBackground(false);
-        dashboard_ = new Dashboard(server_);
+        dashboard_ = new Dashboard;
+        dashboard_->setServer(manager_.active());
         dashboard_->setObjectName("pageRoot");
-        dashboard_->forceStopRequested = [this] { confirmForceStop(); };
+        dashboard_->forceStopRequested = [this] { confirmForceStop(manager_.active()); };
         dashboard_->consoleRequested = [this] { navigate(Page::Console); };
         scroll->setWidget(dashboard_);
         return scroll;
@@ -181,8 +229,8 @@ QWidget *MainWindow::makePage(Page page)
     layout->setSpacing(14);
     layout->addWidget(label(pageTitle(page), "heading"));
     if (page == Page::Console) {
-        layout->addWidget(label(tr("Demo console · Phase 3 adds live server output"), "muted"));
-        console_ = new ConsolePanel(server_, false);
+        console_ = new ConsolePanel(false);
+        console_->setServer(manager_.active());
         console_->setAppearance(theme_);
         layout->addWidget(console_, 1);
     } else {
@@ -231,18 +279,20 @@ void MainWindow::applyAppearance()
     dashboard_->setAppearance(theme_, animated_);
     if (console_)
         console_->setAppearance(theme_);
+    if (serversPage_)
+        serversPage_->setAppearance(theme_, animated_);
     updateStatus();
 }
 
 void MainWindow::updateStatus()
 {
-    const auto state = server_.state();
-    const bool changing = state == DemoServer::State::Starting || state == DemoServer::State::Stopping;
-    const auto color = changing ? theme_.warning
-        : (state == DemoServer::State::Online ? theme_.accent : theme_.muted);
-    statusDot_->setStatus(color, changing && animated_);
-    serverStatus_->setText(server_.status());
-    sidebar_->setServerStatus(tr("Demo · %1").arg(server_.status()));
+    const auto *server = manager_.active();
+    const auto state = server ? server->state() : ServerProcess::State::Offline;
+    const auto status = server ? server->status() : tr("Offline");
+    statusDot_->setStatus(serverStatusColor(state, theme_), transitionalStatus(state) && animated_);
+    serverStatus_->setText(status);
+    statusName_->setText(server ? QStringLiteral("·  ") + server->definition().name : QString{});
+    sidebar_->setServerStatus(server ? server->definition().name : tr("No server selected"), status);
 }
 
 void MainWindow::updateMaximizeButton()
@@ -254,21 +304,64 @@ void MainWindow::updateMaximizeButton()
     maximize_->setAccessibleName(description);
 }
 
-void MainWindow::confirmForceStop()
+void MainWindow::confirmForceStop(ServerProcess *server)
+{
+    if (!server || !server->running())
+        return;
+    const QPointer<ServerProcess> guarded(server);
+    const auto message = server->detail();
+    const auto warning = tr("Force stopping %1 can corrupt the world or lose unsaved data.").arg(server->definition().name);
+    confirm(tr("Force stop server"), message.isEmpty() ? warning : message + "\n\n" + warning, tr("Force stop"),
+            [guarded](bool accepted) { if (accepted && guarded) guarded->forceStop(); });
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    if (serversPage_ && serversPage_->operationInProgress()) {
+        event->ignore();
+        showToast(tr("Finish or cancel the server operation before closing."));
+        return;
+    }
+    if (!manager_.busy()) {
+        manager_.stopAll();
+        event->accept();
+        return;
+    }
+    event->ignore();
+    if (closePending_ || closeConfirmation_)
+        return;
+    closeConfirmation_ = true;
+    confirm(tr("Servers are running"), tr("Stop all servers gracefully before exiting?"), tr("Stop all and exit"),
+        [this](bool accepted) {
+            closeConfirmation_ = false;
+            if (accepted) {
+                closePending_ = true;
+                manager_.stopAll();
+                if (!manager_.busy())
+                    QTimer::singleShot(0, this, &QWidget::close);
+            }
+        });
+}
+
+void MainWindow::confirm(const QString &title, const QString &body, const QString &action,
+                         std::function<void(bool)> decision)
 {
     auto *dialog = new QDialog(this, Qt::Dialog | Qt::FramelessWindowHint);
     dialog->setObjectName("confirmation");
-    dialog->setWindowTitle(tr("Force stop demo server"));
+    dialog->setWindowTitle(title);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     auto *layout = new QVBoxLayout(dialog);
     layout->setContentsMargins(20, 18, 20, 16);
     layout->setSpacing(14);
-    layout->addWidget(label(tr("Force stop demo server?"), "section"));
-    layout->addWidget(label(tr("This immediately ends the simulated session."), "muted"));
+    layout->addWidget(label(title, "section"));
+    auto *description = label(body, "muted");
+    description->setWordWrap(true);
+    description->setFixedWidth(410);
+    layout->addWidget(description);
     auto *actions = new QHBoxLayout;
     auto *cancel = new ActionButton(tr("Cancel"));
     cancel->setObjectName("cancelForceStop");
-    auto *confirm = new ActionButton(tr("Force stop"), "force", true);
+    auto *confirm = new ActionButton(action, {}, true);
     confirm->setObjectName("confirmForceStop");
     cancel->setAppearance(theme_, animated_);
     confirm->setAppearance(theme_, animated_);
@@ -278,9 +371,8 @@ void MainWindow::confirmForceStop()
     layout->addLayout(actions);
     connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
     connect(confirm, &QPushButton::clicked, dialog, &QDialog::accept);
-    connect(dialog, &QDialog::accepted, this, [this] {
-        server_.forceStop();
-        showToast(tr("Demo server stopped"));
+    connect(dialog, &QDialog::finished, this, [decision = std::move(decision)](int result) {
+        decision(result == QDialog::Accepted);
     });
     dialog->open();
     cancel->setFocus();

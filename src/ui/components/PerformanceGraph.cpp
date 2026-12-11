@@ -9,7 +9,7 @@ PerformanceGraph::PerformanceGraph(QWidget *parent) : QWidget(parent)
 {
     setMinimumHeight(166);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    setAccessibleName(tr("Demo CPU and memory usage over the last 60 seconds"));
+    setAccessibleName(tr("Server CPU and memory usage"));
     animation_.setStartValue(0.0);
     animation_.setEndValue(1.0);
     animation_.setDuration(490);
@@ -26,7 +26,7 @@ void PerformanceGraph::setAppearance(const Theme &theme, bool animated)
     update();
 }
 
-void PerformanceGraph::setSamples(const std::deque<DemoServer::Sample> &samples)
+void PerformanceGraph::setSamples(const std::deque<Sample> &samples)
 {
     animation_.stop();
     previous_ = std::move(current_);
@@ -44,6 +44,11 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
     font.setPixelSize(11);
     painter.setFont(font);
     const QRectF plot = QRectF(rect()).adjusted(34, 12, -31, -26);
+    if (current_.empty()) {
+        painter.setPen(theme_.muted);
+        painter.drawText(rect(), Qt::AlignCenter, tr("CPU, RAM, TPS and MSPT are unavailable"));
+        return;
+    }
     if (plot.width() < 10 || current_.size() < 2)
         return;
 
@@ -65,7 +70,7 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
 
     const double amount = animation_.state() == QAbstractAnimation::Running
         ? animation_.currentValue().toDouble() : 1.0;
-    const auto drawSeries = [&](double DemoServer::Sample::*member, double maximum, const QColor &color) {
+    const auto drawSeries = [&](double Sample::*member, double maximum, const QColor &color) {
         QPainterPath line;
         for (std::size_t i = 0; i < current_.size(); ++i) {
             const double reading = amount >= 1.0 ? current_[i].*member
@@ -96,6 +101,6 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
         painter.drawEllipse(line.currentPosition(), 3.0, 3.0);
     };
 
-    drawSeries(&DemoServer::Sample::memory, 4.0, theme_.info);
-    drawSeries(&DemoServer::Sample::cpu, 24.0, theme_.accent);
+    drawSeries(&Sample::memory, 4.0, theme_.info);
+    drawSeries(&Sample::cpu, 24.0, theme_.accent);
 }

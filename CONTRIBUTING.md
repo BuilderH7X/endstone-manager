@@ -6,3 +6,5 @@
 4. Open a pull request with the change, verification steps, and a screenshot or short recording for visible UI changes.
 
 Use C++20 and Qt 6 Widgets. Follow the surrounding code and the repository's EditorConfig settings. Keep server logic independent of widgets. For Endstone integration changes, link to the upstream documentation or source for the APIs you use.
+
+Publish each completed phase as its own GitHub commit after its build and tests pass.

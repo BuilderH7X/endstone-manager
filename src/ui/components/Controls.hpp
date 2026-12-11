@@ -41,8 +41,11 @@ public:
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     QColor color_;
     QVariantAnimation pulse_;
+    bool pulsing_ = false;
 };

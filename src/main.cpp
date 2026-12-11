@@ -4,7 +4,9 @@
 #include <QStyleFactory>
 
 #ifdef ENDSTONE_SMOKE_TEST
-int runPhase1SmokeTest();
+int runPhase1SmokeTest(const QString &fixture);
+int runPhase2Integration(const QString &fixture);
+int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock);
 #endif
 
 int main(int argc, char *argv[])
@@ -17,8 +19,13 @@ int main(int argc, char *argv[])
     application.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 
 #ifdef ENDSTONE_SMOKE_TEST
-    if (application.arguments().contains(QStringLiteral("--smoke-test")))
-        return runPhase1SmokeTest();
+    const auto arguments = application.arguments();
+    if (arguments.value(1) == "--smoke-test")
+        return runPhase1SmokeTest(arguments.value(2));
+    if (arguments.value(1) == "--process-test")
+        return runPhase2Integration(arguments.value(2));
+    if (arguments.value(1) == "--endstone-test")
+        return runEndstoneIntegration(arguments.value(2), arguments.contains("--bundle"), arguments.contains("--bedrock"));
 #endif
 
     MainWindow window;

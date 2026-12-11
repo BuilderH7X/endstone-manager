@@ -1,0 +1,38 @@
+#pragma once
+
+#include "server/ServerProcess.hpp"
+
+#include <QHash>
+
+class ServerManager final : public QObject {
+    Q_OBJECT
+public:
+    explicit ServerManager(QString dataDirectory = {}, QObject *parent = nullptr);
+    QList<ServerProcess *> servers() const { return servers_.values(); }
+    ServerProcess *find(const QString &id) const { return servers_.value(id); }
+    ServerProcess *active() const { return find(activeId_); }
+    void select(const QString &id);
+    QString validateDirectory(const QString &directory, const QString &exceptId = {}) const;
+    QString store(ServerDefinition definition);
+    QString remove(const QString &id);
+    QString error() const { return error_; }
+    bool busy() const;
+    void stopAll();
+    static bool directoryInUse(const QString &directory);
+
+signals:
+    void changed();
+    void activeChanged();
+    void activityChanged();
+    void message(const QString &text);
+    void decisionRequired(ServerProcess *server);
+    void shutdownTimedOut(ServerProcess *server);
+
+private:
+    void attach(ServerDefinition definition);
+    QString write() const;
+    QString launchError(const ServerProcess &server) const;
+    QHash<QString, ServerProcess *> servers_;
+    QString directory_, activeId_, error_;
+    std::unique_ptr<QLockFile> lock_;
+};

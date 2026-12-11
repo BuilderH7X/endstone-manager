@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/DemoServer.hpp"
+#include "server/ServerManager.hpp"
 #include "ui/components/Sidebar.hpp"
 
 #include <QMainWindow>
@@ -15,15 +15,19 @@ class QFrame;
 class QStackedWidget;
 class QToolButton;
 class StatusDot;
+class ServersPage;
+class QCloseEvent;
 
 class MainWindow final : public QMainWindow {
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(QWidget *parent = nullptr, const QString &dataDirectory = {});
+    ~MainWindow() override;
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
     void changeEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     QWidget *makeTitleBar();
@@ -33,13 +37,15 @@ private:
     void applyAppearance();
     void updateStatus();
     void updateMaximizeButton();
-    void confirmForceStop();
+    void confirmForceStop(ServerProcess *server);
+    void confirm(const QString &title, const QString &body, const QString &action,
+                 std::function<void(bool)> decision);
     void showToast(const QString &text);
     QPoint toastPosition() const;
     Qt::Edges resizeEdges(const QPoint &point) const;
 
     QSettings settings_;
-    DemoServer server_;
+    ServerManager manager_;
     bool light_ = settings_.value("appearance/light", false).toBool();
     bool animated_ = settings_.value("appearance/animations", true).toBool();
     Theme theme_ = Theme::make(light_);
@@ -50,6 +56,8 @@ private:
     PageTransition *transition_ = nullptr;
     Dashboard *dashboard_ = nullptr;
     ConsolePanel *console_ = nullptr;
+    ServersPage *serversPage_ = nullptr;
+    bool closePending_ = false, closeConfirmation_ = false;
     std::array<QWidget *, static_cast<int>(Page::Count)> pages_{};
     Page page_ = Page::Dashboard;
     QLabel *logo_;
@@ -58,6 +66,7 @@ private:
     QToolButton *close_;
     StatusDot *statusDot_;
     QLabel *serverStatus_;
+    QLabel *statusName_;
     QFrame *toast_ = nullptr;
     QLabel *toastMessage_;
     QPropertyAnimation toastAnimation_;

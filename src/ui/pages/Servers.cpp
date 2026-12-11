@@ -1,0 +1,466 @@
+#include "ui/pages/Servers.hpp"
+#include "ui/pages/Dashboard.hpp"
+#include "ui/components/Controls.hpp"
+
+#include <QComboBox>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QFrame>
+#include <QFutureWatcher>
+#include <QGraphicsOpacityEffect>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPropertyAnimation>
+#include <QScrollArea>
+#include <QThreadPool>
+#include <QVBoxLayout>
+#include <algorithm>
+
+class ServerCard final : public QFrame {
+public:
+    ServerCard(ServerProcess &server, QWidget *parent) : QFrame(parent), server_(server)
+    {
+        setObjectName("card");
+        setProperty("serverCard", true);
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(15, 12, 15, 12);
+        layout->setSpacing(9);
+        auto *header = new QHBoxLayout;
+        pageIcon_ = label({});
+        header->addWidget(pageIcon_);
+        name_ = label({}, "serverName");
+        name_->setWordWrap(true);
+        header->addWidget(name_, 1);
+        dot_ = new StatusDot;
+        header->addWidget(dot_);
+        status_ = label({}, "caption");
+        header->addWidget(status_);
+        select_ = new ActionButton(tr("Select"));
+        header->addWidget(select_);
+        layout->addLayout(header);
+        metadata_ = label({}, "caption");
+        metadata_->setWordWrap(true);
+        layout->addWidget(metadata_);
+        details_ = label({}, "muted");
+        details_->setWordWrap(true);
+        details_->hide();
+        layout->addWidget(details_);
+        auto *actions = new QHBoxLayout;
+        actions->setSpacing(7);
+        start_ = new ActionButton(tr("Start"), "start", true);
+        stop_ = new ActionButton(tr("Stop"), "stop");
+        restart_ = new ActionButton(tr("Restart"), "restart");
+        auto *folder = new ActionButton(tr("Folder"), "files");
+        auto *console = new ActionButton(tr("Console"), "console");
+        edit_ = new ActionButton(tr("Edit"), "configuration");
+        auto *details = new ActionButton(tr("Details"));
+        auto *more = new ActionButton(tr("More"));
+        buttons_ = {start_, stop_, restart_, folder, console, edit_, details, more, select_};
+        for (auto *button : {start_, stop_, restart_, folder, console, edit_, details})
+            actions->addWidget(button);
+        actions->addStretch();
+        actions->addWidget(more);
+        layout->addLayout(actions);
+        menu_ = new QMenu(this);
+        update_ = menu_->addAction(tr("Update Endstone"));
+        duplicate_ = menu_->addAction(tr("Duplicate configuration"));
+        force_ = menu_->addAction(tr("Force stop"));
+        cancelRetry_ = menu_->addAction(tr("Cancel automatic restart"));
+        menu_->addSeparator();
+        remove_ = menu_->addAction(tr("Remove from manager"));
+        erase_ = menu_->addAction(tr("Permanently delete files…"));
+        connect(select_, &QPushButton::clicked, this, [this] { if (select) select(); });
+        connect(start_, &QPushButton::clicked, &server_, &ServerProcess::start);
+        connect(stop_, &QPushButton::clicked, &server_, &ServerProcess::stop);
+        connect(restart_, &QPushButton::clicked, &server_, &ServerProcess::restart);
+        connect(folder, &QPushButton::clicked, this, [this] {
+            if (!QDesktopServices::openUrl(QUrl::fromLocalFile(server_.definition().directory)) && report)
+                report(tr("Could not open the server folder."));
+        });
+        connect(console, &QPushButton::clicked, this, [this] { if (openConsole) openConsole(); });
+        connect(edit_, &QPushButton::clicked, this, [this] { if (edit) edit(ServerWizard::Mode::Edit); });
+        connect(details, &QPushButton::clicked, this, [this, details] {
+            const bool expand = details_->isHidden();
+            details_->setVisible(expand);
+            details->setText(expand ? tr("Hide details") : tr("Details"));
+            if (expand)
+                fade(details_);
+        });
+        connect(more, &QPushButton::clicked, this, [this, more] {
+            menu_->popup(more->mapToGlobal(QPoint(0, more->height())));
+        });
+        connect(update_, &QAction::triggered, this, [this] { if (edit) edit(ServerWizard::Mode::Update); });
+        connect(duplicate_, &QAction::triggered, this, [this] { if (edit) edit(ServerWizard::Mode::Duplicate); });
+        connect(force_, &QAction::triggered, this, [this] { if (forceStop) forceStop(); });
+        connect(cancelRetry_, &QAction::triggered, &server_, &ServerProcess::cancelRetry);
+        connect(remove_, &QAction::triggered, this, [this] { if (remove) remove(false); });
+        connect(erase_, &QAction::triggered, this, [this] { if (remove) remove(true); });
+        connect(&server_, &ServerProcess::stateChanged, this, &ServerCard::refresh);
+        connect(&server_, &ServerProcess::metadataChanged, this, &ServerCard::refresh);
+        connect(&server_, &ServerProcess::tick, this, &ServerCard::updateStatus);
+    }
+
+    void setAppearance(const Theme &theme, bool animated)
+    {
+        theme_ = theme;
+        animated_ = animated;
+        for (auto *button : buttons_)
+            button->setAppearance(theme, animated);
+        refresh();
+    }
+
+    void setSelected(bool selected)
+    {
+        select_->setText(selected ? tr("Selected") : tr("Select"));
+        select_->setEnabled(!selected);
+    }
+
+    void setCompact(bool compact)
+    {
+        metadata_->setVisible(!compact);
+        if (compact)
+            name_->setToolTip(metadata_->text());
+        else
+            name_->setToolTip({});
+    }
+
+    void fade(QWidget *target)
+    {
+        if (!animated_ || !target->isVisible())
+            return;
+        auto *effect = new QGraphicsOpacityEffect(target);
+        target->setGraphicsEffect(effect);
+        auto *animation = new QPropertyAnimation(effect, "opacity", target);
+        animation->setDuration(200);
+        animation->setStartValue(0.35);
+        animation->setEndValue(1.0);
+        animation->setEasingCurve(QEasingCurve::OutCubic);
+        connect(animation, &QPropertyAnimation::finished, target, [target, effect] {
+            if (target->graphicsEffect() == effect)
+                target->setGraphicsEffect(nullptr);
+        });
+        animation->start(QAbstractAnimation::DeleteWhenStopped);
+    }
+
+    void retire()
+    {
+        removing_ = true;
+        setEnabled(false);
+        disconnect(&server_, nullptr, this, nullptr);
+        if (!animated_ || !isVisible()) {
+            hide();
+            deleteLater();
+            return;
+        }
+        auto *effect = new QGraphicsOpacityEffect(this);
+        setGraphicsEffect(effect);
+        auto *animation = new QPropertyAnimation(effect, "opacity", this);
+        animation->setDuration(150);
+        animation->setStartValue(1.0);
+        animation->setEndValue(0.0);
+        connect(animation, &QPropertyAnimation::finished, this, &QObject::deleteLater);
+        animation->start(QAbstractAnimation::DeleteWhenStopped);
+    }
+
+    void refresh()
+    {
+        const auto &def = server_.definition();
+        name_->setText(def.name);
+        const QPixmap custom(def.icon);
+        const QSize size(24, 24);
+        pageIcon_->setPixmap(custom.isNull() ? interfaceIcon("servers", theme_.accent).pixmap(size, devicePixelRatioF())
+            : custom.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        metadata_->setText(tr("%1    ·    %2    ·    %3")
+            .arg(versionSummary(def), def.addressWithPort(), QDir::toNativeSeparators(def.directory)));
+        QStringList description{def.description, QDir::toNativeSeparators(def.executable), server_.detail()};
+        if (!def.crashHistory.isEmpty())
+            description.append(tr("Recent crashes\n%1").arg(def.crashHistory.sliced(qMax(0, def.crashHistory.size() - 5)).join('\n')));
+        description.removeAll({});
+        details_->setText(description.join('\n'));
+        const bool idle = !server_.busy();
+        start_->setEnabled(server_.canStart());
+        stop_->setEnabled(server_.canStop() || (server_.state() == ServerProcess::State::Error && server_.running()));
+        restart_->setEnabled(server_.canRestart());
+        edit_->setEnabled(idle);
+        update_->setEnabled(idle);
+        duplicate_->setEnabled(idle);
+        force_->setEnabled(server_.running());
+        cancelRetry_->setEnabled(server_.retryPending());
+        remove_->setEnabled(idle);
+        erase_->setEnabled(idle);
+        updateStatus();
+    }
+
+    void updateStatus()
+    {
+        const auto state = server_.state();
+        const auto color = serverStatusColor(state, theme_);
+        status_->setText(state == ServerProcess::State::Online
+            ? tr("%1 · %2").arg(server_.status(), formatUptime(server_.uptime())) : server_.status());
+        status_->setToolTip(server_.detail());
+        status_->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+        dot_->setStatus(color, animated_ && isVisible() && transitionalStatus(state));
+    }
+
+    std::function<void()> select, openConsole, forceStop;
+    std::function<void(ServerWizard::Mode)> edit;
+    std::function<void(bool)> remove;
+    std::function<void(const QString &)> report;
+
+protected:
+    void showEvent(QShowEvent *event) override
+    {
+        QFrame::showEvent(event);
+        if (!removing_)
+            updateStatus();
+    }
+    void hideEvent(QHideEvent *event) override
+    {
+        if (!removing_)
+            dot_->setStatus(serverStatusColor(server_.state(), theme_), false);
+        QFrame::hideEvent(event);
+    }
+
+private:
+    ServerProcess &server_;
+    Theme theme_ = Theme::make(false);
+    bool animated_ = true;
+    bool removing_ = false;
+    QLabel *pageIcon_, *name_, *status_, *metadata_, *details_;
+    StatusDot *dot_;
+    QList<ActionButton *> buttons_;
+    ActionButton *select_, *start_, *stop_, *restart_, *edit_;
+    QMenu *menu_;
+    QAction *update_, *duplicate_, *force_, *cancelRetry_, *remove_, *erase_;
+};
+
+ServersPage::ServersPage(ServerManager &manager, QWidget *parent) : QWidget(parent), manager_(manager)
+{
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(28, 23, 28, 24);
+    layout->setSpacing(14);
+    auto *heading = new QHBoxLayout;
+    heading->addWidget(label(tr("Servers"), "heading"), 1);
+    import_ = new ActionButton(tr("Import server"), "files");
+    create_ = new ActionButton(tr("Create server"), "start", true);
+    import_->setObjectName("importServer");
+    create_->setObjectName("createServer");
+    heading->addWidget(import_);
+    heading->addWidget(create_);
+    layout->addLayout(heading);
+    connect(import_, &QPushButton::clicked, this, [this] { wizard(ServerWizard::Mode::Import); });
+    connect(create_, &QPushButton::clicked, this, [this] { wizard(ServerWizard::Mode::Create); });
+    auto *controls = new QHBoxLayout;
+    search_ = new QLineEdit;
+    search_->setObjectName("serverSearch");
+    search_->setPlaceholderText(tr("Search servers"));
+    search_->setAccessibleName(tr("Search servers"));
+    filter_ = new QComboBox;
+    filter_->setAccessibleName(tr("Server status filter"));
+    filter_->addItems({tr("All statuses"), tr("Online"), tr("Offline"), tr("In progress"), tr("Errors")});
+    sort_ = new QComboBox;
+    sort_->setAccessibleName(tr("Sort servers"));
+    sort_->addItems({tr("Name"), tr("Newest first")});
+    layoutChoice_ = new QComboBox;
+    layoutChoice_->setAccessibleName(tr("Server layout"));
+    layoutChoice_->addItems({tr("Cards"), tr("List")});
+    controls->addWidget(search_, 1);
+    controls->addWidget(filter_);
+    controls->addWidget(sort_);
+    controls->addWidget(layoutChoice_);
+    layout->addLayout(controls);
+    connect(search_, &QLineEdit::textChanged, this, &ServersPage::applyFilters);
+    for (auto *combo : {filter_, sort_, layoutChoice_})
+        connect(combo, &QComboBox::currentIndexChanged, this, &ServersPage::applyFilters);
+
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    content_ = new QWidget;
+    cardsLayout_ = new QVBoxLayout(content_);
+    cardsLayout_->setContentsMargins(0, 0, 4, 0);
+    cardsLayout_->setSpacing(12);
+    empty_ = label({}, "muted");
+    cardsLayout_->addWidget(empty_);
+    cardsLayout_->addStretch();
+    scroll->setWidget(content_);
+    layout->addWidget(scroll, 1);
+    connect(&manager_, &ServerManager::changed, this, &ServersPage::refresh);
+    connect(&manager_, &ServerManager::activeChanged, this, &ServersPage::applyFilters);
+    connect(&manager_, &ServerManager::activityChanged, this, &ServersPage::applyFilters);
+    refresh();
+}
+
+void ServersPage::setAppearance(const Theme &theme, bool animated)
+{
+    theme_ = theme;
+    animated_ = animated;
+    create_->setAppearance(theme, animated);
+    import_->setAppearance(theme, animated);
+    for (auto *card : cards_)
+        card->setAppearance(theme, animated);
+}
+
+bool ServersPage::operationInProgress() const
+{
+    return dialog_ || deleting_;
+}
+
+void ServersPage::refresh()
+{
+    const auto old = cards_.keys();
+    for (const auto &id : old) {
+        if (!manager_.find(id)) {
+            cards_.take(id)->retire();
+        }
+    }
+    QList<ServerCard *> appeared;
+    for (auto *server : manager_.servers()) {
+        const auto id = server->definition().id;
+        if (cards_.contains(id))
+            continue;
+        auto *card = new ServerCard(*server, content_);
+        cards_.insert(id, card);
+        card->setAppearance(theme_, animated_);
+        card->select = [this, id] { manager_.select(id); };
+        card->openConsole = [this, id] {
+            manager_.select(id);
+            if (manager_.active() == manager_.find(id) && openConsole)
+                openConsole();
+        };
+        card->forceStop = [this, server] { if (forceStop) forceStop(server); };
+        card->edit = [this, server](ServerWizard::Mode mode) { wizard(mode, server); };
+        card->remove = [this, server](bool permanent) { remove(server, permanent); };
+        card->report = [this](const QString &text) { report(text); };
+        appeared.append(card);
+    }
+    applyFilters();
+    for (auto *card : appeared)
+        card->fade(card);
+}
+
+void ServersPage::applyFilters()
+{
+    const auto search = search_->text().trimmed();
+    const int filter = filter_->currentIndex();
+    auto servers = manager_.servers();
+    std::ranges::sort(servers, [this](const ServerProcess *left, const ServerProcess *right) {
+        const auto &a = left->definition();
+        const auto &b = right->definition();
+        if (sort_->currentIndex() == 1 && a.created != b.created)
+            return a.created > b.created;
+        return QString::localeAwareCompare(a.name.toCaseFolded(), b.name.toCaseFolded()) < 0;
+    });
+    int row = 0;
+    for (auto *server : servers) {
+        const auto &definition = server->definition();
+        auto *card = cards_.value(definition.id);
+        if (!card)
+            continue;
+        const auto state = server->state();
+        const bool matches = filter == 0 || (filter == 1 && state == ServerProcess::State::Online)
+            || (filter == 2 && state == ServerProcess::State::Offline) || (filter == 3 && transitionalStatus(state))
+            || (filter == 4 && (state == ServerProcess::State::Error || state == ServerProcess::State::Crashed));
+        const bool visible = matches && (definition.name.contains(search, Qt::CaseInsensitive)
+            || definition.directory.contains(search, Qt::CaseInsensitive));
+        card->setVisible(visible);
+        if (!visible)
+            continue;
+        if (cardsLayout_->indexOf(card) != row) {
+            cardsLayout_->removeWidget(card);
+            cardsLayout_->insertWidget(row, card);
+        }
+        card->setSelected(manager_.active() == server);
+        card->setCompact(layoutChoice_->currentIndex() == 1);
+        ++row;
+    }
+    empty_->setText(servers.isEmpty() ? tr("Create a server or import an existing Endstone directory.")
+                                     : tr("No servers match your filters."));
+    empty_->setVisible(row == 0);
+}
+
+void ServersPage::wizard(ServerWizard::Mode mode, ServerProcess *server)
+{
+    if (operationInProgress() || (server && server->busy()))
+        return;
+    auto definition = server ? server->definition() : ServerDefinition{};
+    if (mode == ServerWizard::Mode::Duplicate) {
+        definition.name += tr(" copy");
+        definition.id.clear();
+        definition.lastStarted = {};
+        definition.crashHistory.clear();
+    }
+    auto *dialog = new ServerWizard(manager_, mode, definition, theme_, animated_, this);
+    dialog_ = dialog;
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QDialog::accepted, this, [this] { report(tr("Server configuration saved.")); });
+    dialog->open();
+}
+
+void ServersPage::remove(ServerProcess *server, bool permanent)
+{
+    if (operationInProgress() || server->busy())
+        return;
+    const auto id = server->definition().id;
+    if (!permanent) {
+        const auto error = manager_.remove(id);
+        report(error.isEmpty() ? tr("Server removed from the manager.") : error);
+        return;
+    }
+    const auto directory = server->definition().directory;
+    auto *confirm = new QMessageBox(QMessageBox::Warning, tr("Permanently delete server"),
+        tr("Permanently delete %1 and all worlds, plugins and files in %2?")
+            .arg(server->definition().name, QDir::toNativeSeparators(directory)),
+        QMessageBox::Yes | QMessageBox::Cancel, this);
+    confirm->setTextFormat(Qt::PlainText);
+    confirm->setDefaultButton(QMessageBox::Cancel);
+    confirm->setAttribute(Qt::WA_DeleteOnClose);
+    const QPointer<ServerProcess> guarded(server);
+    connect(confirm, &QMessageBox::finished, this, [this, guarded, id, directory](int result) {
+        if (result != QMessageBox::Yes || !guarded || guarded->busy())
+            return;
+        if (ServerManager::directoryInUse(directory)) {
+            report(tr("Stop the external server before deleting its files."));
+            return;
+        }
+        const auto resolved = canonicalServerPath(directory);
+        const QFileInfo info(directory);
+        if (resolved.isEmpty() || !info.isDir() || info.isSymLink() || serverPathKey(resolved) != serverPathKey(directory)
+            || QDir(resolved).isRoot() || serverPathKey(QDir::homePath()).startsWith(serverPathKey(resolved) + '/')
+            || serverPathKey(QDir::homePath()) == serverPathKey(resolved)) {
+            report(tr("This directory cannot be safely deleted."));
+            return;
+        }
+        deleting_ = true;
+        guarded->setInstalling(true);
+        QThreadPool::globalInstance()->start([this, guarded, id, resolved] {
+            // Moving first keeps a failed rename from partially deleting the live server directory.
+            QDir parent = QFileInfo(resolved).absoluteDir();
+            const QString leaf = QFileInfo(resolved).fileName();
+            const QString staging = QStringLiteral(".endstone-delete-%1").arg(id);
+            const bool moved = !parent.exists(staging) && parent.rename(leaf, staging);
+            const bool deleted = moved && QDir(parent.filePath(staging)).removeRecursively();
+            QMetaObject::invokeMethod(this, [this, guarded, id, moved, deleted, path = parent.filePath(staging)] {
+                deleting_ = false;
+                if (guarded)
+                    guarded->setInstalling(false);
+                if (!moved) {
+                    report(tr("Could not move the server directory for deletion."));
+                    return;
+                }
+                const auto error = manager_.remove(id);
+                report(!error.isEmpty() ? error : (deleted ? tr("Server directory deleted.")
+                    : tr("Partial deletion. Check remaining files in %1.").arg(path)));
+            }, Qt::QueuedConnection);
+        });
+    });
+    confirm->open();
+}
+
+void ServersPage::report(const QString &message)
+{
+    if (notify)
+        notify(message);
+}

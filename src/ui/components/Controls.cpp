@@ -138,11 +138,25 @@ StatusDot::StatusDot(QWidget *parent) : QWidget(parent)
 void StatusDot::setStatus(const QColor &color, bool pulse)
 {
     color_ = color;
-    if (pulse && pulse_.state() != QAbstractAnimation::Running)
+    pulsing_ = pulse;
+    if (pulse && isVisible() && pulse_.state() != QAbstractAnimation::Running)
         pulse_.start();
     else if (!pulse)
         pulse_.stop();
     update();
+}
+
+void StatusDot::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    if (pulsing_)
+        pulse_.start();
+}
+
+void StatusDot::hideEvent(QHideEvent *event)
+{
+    pulse_.stop();
+    QWidget::hideEvent(event);
 }
 
 void StatusDot::paintEvent(QPaintEvent *)

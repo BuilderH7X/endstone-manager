@@ -11,13 +11,27 @@
 #include <QScrollBar>
 #include <QTextBlock>
 #include <QToolButton>
-#include <cmath>
 
 namespace {
 const QStringList metricIconNames{"players", "cpu", "memory", "clock"};
 }
 
-Dashboard::Dashboard(DemoServer &server, QWidget *parent) : QWidget(parent), server_(server)
+QColor serverStatusColor(ServerProcess::State state, const Theme &theme)
+{
+    if (state == ServerProcess::State::Online)
+        return theme.accent;
+    if (state == ServerProcess::State::Error || state == ServerProcess::State::Crashed)
+        return theme.error;
+    return transitionalStatus(state) ? theme.warning : theme.muted;
+}
+
+bool transitionalStatus(ServerProcess::State state)
+{
+    return state == ServerProcess::State::Installing || state == ServerProcess::State::Starting
+        || state == ServerProcess::State::Stopping || state == ServerProcess::State::Restarting;
+}
+
+Dashboard::Dashboard(QWidget *parent) : QWidget(parent)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 23, 28, 22);
@@ -30,9 +44,8 @@ Dashboard::Dashboard(DemoServer &server, QWidget *parent) : QWidget(parent), ser
     headingText->addWidget(label(tr("Minecraft Bedrock · Endstone Server"), "muted"));
     heading->addLayout(headingText);
     heading->addStretch();
-    auto *demo = label(tr("DEMO DATA"), "demoBadge");
-    demo->setToolTip(tr("Metrics, server controls and console output are simulated."));
-    heading->addWidget(demo, 0, Qt::AlignTop);
+    versions_ = label({}, "caption");
+    heading->addWidget(versions_, 0, Qt::AlignTop);
     layout->addLayout(heading);
 
     auto *serverCard = panel("serverCard");
@@ -48,8 +61,11 @@ Dashboard::Dashboard(DemoServer &server, QWidget *parent) : QWidget(parent), ser
     serverLayout->addWidget(tile, 0, 0);
     auto *nameColumn = new QVBoxLayout;
     nameColumn->setSpacing(3);
-    nameColumn->addWidget(label(tr("Local server"), "serverName"));
-    nameColumn->addWidget(label(QStringLiteral("127.0.0.1:19132"), "caption"));
+    name_ = label({}, "serverName");
+    name_->setWordWrap(true);
+    address_ = label({}, "caption");
+    nameColumn->addWidget(name_);
+    nameColumn->addWidget(address_);
     serverLayout->addLayout(nameColumn, 0, 1);
     auto *stateRow = new QHBoxLayout;
     stateRow->setSpacing(5);
@@ -72,9 +88,9 @@ Dashboard::Dashboard(DemoServer &server, QWidget *parent) : QWidget(parent), ser
         actionRow->addWidget(actions_[i]);
     }
     serverLayout->addLayout(actionRow, 0, 3);
-    connect(actions_[0], &QPushButton::clicked, &server_, &DemoServer::start);
-    connect(actions_[1], &QPushButton::clicked, &server_, &DemoServer::stop);
-    connect(actions_[2], &QPushButton::clicked, &server_, &DemoServer::restart);
+    connect(actions_[0], &QPushButton::clicked, this, [this] { if (server_) server_->start(); });
+    connect(actions_[1], &QPushButton::clicked, this, [this] { if (server_) server_->stop(); });
+    connect(actions_[2], &QPushButton::clicked, this, [this] { if (server_) server_->restart(); });
     connect(actions_[3], &QPushButton::clicked, this, [this] {
         if (forceStopRequested)
             forceStopRequested();
@@ -125,7 +141,7 @@ Dashboard::Dashboard(DemoServer &server, QWidget *parent) : QWidget(parent), ser
     auto *performanceTitle = new QVBoxLayout;
     performanceTitle->setSpacing(3);
     performanceTitle->addWidget(label(tr("Server performance"), "section"));
-    performanceTitle->addWidget(label(tr("Last 60 seconds"), "caption"));
+    performanceTitle->addWidget(label(tr("Resource monitoring"), "caption"));
     performanceHeading->addLayout(performanceTitle);
     performanceHeading->addStretch();
     auto *cpuKey = label(tr("●  CPU usage"));
@@ -149,22 +165,26 @@ Dashboard::Dashboard(DemoServer &server, QWidget *parent) : QWidget(parent), ser
             consoleRequested();
     });
     layout->addLayout(consoleHeading);
-    console_ = new ConsolePanel(server_, true);
+    console_ = new ConsolePanel(true);
     layout->addWidget(console_);
 
-    metricsAnimation_.setStartValue(0.0);
-    metricsAnimation_.setEndValue(1.0);
-    metricsAnimation_.setDuration(380);
-    metricsAnimation_.setEasingCurve(QEasingCurve::OutCubic);
-    connect(&metricsAnimation_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
-        const double t = value.toDouble();
-        setResourceValues(std::lerp(previous_.cpu, target_.cpu, t),
-                          std::lerp(previous_.memory, target_.memory, t));
-    });
-    connect(&server_, &DemoServer::stateChanged, this, &Dashboard::updateStatus);
-    connect(&server_, &DemoServer::metricsChanged, this, &Dashboard::updateMetrics);
     updateStatus();
-    updateMetrics();
+}
+
+void Dashboard::setServer(ServerProcess *server)
+{
+    if (server_ != server) {
+        if (server_)
+            disconnect(server_, nullptr, this, nullptr);
+        server_ = server;
+        console_->setServer(server);
+        if (server) {
+            connect(server, &ServerProcess::stateChanged, this, &Dashboard::updateStatus);
+            connect(server, &ServerProcess::tick, this, &Dashboard::updateMetrics);
+            connect(server, &ServerProcess::metadataChanged, this, &Dashboard::updateStatus);
+        }
+    }
+    updateStatus();
 }
 
 void Dashboard::setAppearance(const Theme &theme, bool animated)
@@ -184,56 +204,40 @@ void Dashboard::setAppearance(const Theme &theme, bool animated)
         action->setAppearance(theme, animated);
     graph_->setAppearance(theme, animated);
     console_->setAppearance(theme);
-    if (!animated_) {
-        metricsAnimation_.stop();
-        setResourceValues(target_.cpu, target_.memory);
-    }
     updateStatus();
 }
 
 void Dashboard::updateStatus()
 {
-    const auto state = server_.state();
-    const bool online = state == DemoServer::State::Online;
-    const bool offline = state == DemoServer::State::Offline;
-    const bool changing = !online && !offline;
-    const QColor color = online ? theme_.accent : (offline ? theme_.muted : theme_.warning);
-    dot_->setStatus(color, animated_ && changing);
-    status_->setText(server_.status());
+    const auto state = server_ ? server_->state() : ServerProcess::State::Offline;
+    const QColor color = serverStatusColor(state, theme_);
+    dot_->setStatus(color, animated_ && transitionalStatus(state));
+    status_->setText(server_ ? server_->status() : tr("Offline"));
+    status_->setToolTip(server_ ? server_->detail() : QString{});
     status_->setStyleSheet(QString("color: %1; font-weight:650;").arg(color.name()));
-    actions_[0]->setEnabled(offline);
-    actions_[1]->setEnabled(online);
-    actions_[2]->setEnabled(online);
-    actions_[3]->setEnabled(!offline);
+    actions_[0]->setEnabled(server_ && server_->canStart());
+    actions_[1]->setEnabled(server_ && (server_->canStop() || (state == ServerProcess::State::Error && server_->running())));
+    actions_[2]->setEnabled(server_ && server_->canRestart());
+    actions_[3]->setEnabled(server_ && server_->running());
+    name_->setText(server_ ? server_->definition().name : tr("No server selected"));
+    address_->setText(server_ ? server_->definition().addressWithPort()
+        : tr("Create or import a server in Servers."));
+    versions_->setText(server_ ? versionSummary(server_->definition()) : QString{});
+    const QPixmap custom(server_ ? server_->definition().icon : QString{});
+    const QSize iconSize(24, 24);
+    serverIcon_->setPixmap(custom.isNull() ? interfaceIcon("servers", theme_.accent).pixmap(iconSize, devicePixelRatioF())
+        : custom.scaled(iconSize, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    updateMetrics();
 }
 
 void Dashboard::updateMetrics()
 {
-    const int seconds = server_.uptime();
-    metricValues_[0]->setText(tr("%1 / 20").arg(server_.players()));
-    metricValues_[3]->setText(QStringLiteral("%1:%2:%3").arg(seconds / 3600, 2, 10, QChar('0'))
-        .arg(seconds / 60 % 60, 2, 10, QChar('0')).arg(seconds % 60, 2, 10, QChar('0')));
-    metricsAnimation_.stop();
-    previous_ = displayed_;
-    target_ = server_.state() == DemoServer::State::Online ? server_.samples().back() : DemoServer::Sample{0, 0};
-    if (animated_ && isVisible() && (previous_.cpu != target_.cpu || previous_.memory != target_.memory))
-        metricsAnimation_.start();
-    else
-        setResourceValues(target_.cpu, target_.memory);
-    graph_->setSamples(server_.samples());
+    for (int i = 0; i < 3; ++i)
+        metricValues_[i]->setText(tr("—"));
+    metricValues_[3]->setText(server_ && server_->uptime() > 0 ? formatUptime(server_->uptime()) : tr("—"));
 }
 
-void Dashboard::setResourceValues(double cpu, double memory)
-{
-    displayed_ = {cpu, memory};
-    metricValues_[1]->setText(QString::number(qRound(cpu)) + "%");
-    metricValues_[2]->setText(tr("%1 GB").arg(memory, 0, 'f', 1));
-    meters_[0]->setValue(qRound(cpu * 10));
-    meters_[1]->setValue(qRound(memory * 250));
-}
-
-ConsolePanel::ConsolePanel(DemoServer &server, bool compact, QWidget *parent)
-    : QWidget(parent), server_(server)
+ConsolePanel::ConsolePanel(bool compact, QWidget *parent) : QWidget(parent)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -243,7 +247,7 @@ ConsolePanel::ConsolePanel(DemoServer &server, bool compact, QWidget *parent)
     column->setSpacing(5);
     output_ = new QPlainTextEdit;
     output_->setObjectName("consoleOutput");
-    output_->setAccessibleName(tr("Demo console output"));
+    output_->setAccessibleName(tr("Server console output"));
     output_->setReadOnly(true);
     output_->setLineWrapMode(QPlainTextEdit::NoWrap);
     output_->setMaximumBlockCount(compact ? 60 : 500);
@@ -257,22 +261,37 @@ ConsolePanel::ConsolePanel(DemoServer &server, bool compact, QWidget *parent)
     row->addWidget(label(QStringLiteral("›"), "muted"));
     command_ = new QLineEdit;
     command_->setObjectName("consoleCommand");
-    command_->setAccessibleName(tr("Demo server command"));
+    command_->setAccessibleName(tr("Server command"));
     command_->setMaxLength(512);
     row->addWidget(command_, 1);
-    send_ = iconButton("send", tr("Submit demo command"), theme_.accent);
+    send_ = iconButton("send", tr("Submit server command"), theme_.accent);
     send_->setFixedSize(29, 27);
     row->addWidget(send_);
     column->addLayout(row);
     layout->addWidget(frame);
     const auto submit = [this] {
-        server_.submitCommand(command_->text());
+        if (server_)
+            server_->submitCommand(command_->text());
         command_->clear();
     };
     connect(send_, &QToolButton::clicked, this, submit);
     connect(command_, &QLineEdit::returnPressed, this, submit);
-    connect(&server_, &DemoServer::stateChanged, this, &ConsolePanel::updateInput);
-    connect(&server_, &DemoServer::logAdded, this, [this] { append(server_.logs().back()); });
+    setAppearance(theme_);
+    updateInput();
+}
+
+void ConsolePanel::setServer(ServerProcess *server)
+{
+    if (server_ == server)
+        return;
+    if (server_)
+        disconnect(server_, nullptr, this, nullptr);
+    server_ = server;
+    command_->clear();
+    if (server) {
+        connect(server, &ServerProcess::stateChanged, this, &ConsolePanel::updateInput);
+        connect(server, &ServerProcess::logsChanged, this, &ConsolePanel::flushLogs);
+    }
     setAppearance(theme_);
     updateInput();
 }
@@ -282,14 +301,28 @@ void ConsolePanel::setAppearance(const Theme &theme)
     theme_ = theme;
     send_->setIcon(interfaceIcon("send", theme.accent));
     output_->clear();
-    for (const auto &line : server_.logs())
-        append(line);
+    lastSequence_ = 0;
+    flushLogs();
 }
 
-void ConsolePanel::append(const DemoServer::Log &line)
+void ConsolePanel::flushLogs()
 {
+    if (!server_)
+        return;
     auto *scroll = output_->verticalScrollBar();
     const bool follow = scroll->value() == scroll->maximum();
+    for (const auto &line : server_->logs()) {
+        if (line.sequence > lastSequence_) {
+            append(line);
+            lastSequence_ = line.sequence;
+        }
+    }
+    if (follow)
+        scroll->setValue(scroll->maximum());
+}
+
+void ConsolePanel::append(const ServerProcess::Log &line)
+{
     QTextCursor cursor(output_->document());
     cursor.movePosition(QTextCursor::End);
     if (!output_->document()->isEmpty())
@@ -297,19 +330,17 @@ void ConsolePanel::append(const DemoServer::Log &line)
     QTextCharFormat format;
     format.setForeground(theme_.muted);
     cursor.insertText(QStringLiteral("[%1]  ").arg(line.timestamp), format);
-    format.setForeground(line.level == "WARN" ? theme_.warning
+    format.setForeground(line.level == "ERR" ? theme_.warning
         : (line.level == "CMD" ? theme_.accent : theme_.info));
     cursor.insertText(QStringLiteral("[%1]  ").arg(line.level), format);
     format.setForeground(theme_.text);
     cursor.insertText(line.message, format);
-    if (follow)
-        scroll->setValue(scroll->maximum());
 }
 
 void ConsolePanel::updateInput()
 {
-    const bool online = server_.state() == DemoServer::State::Online;
+    const bool online = server_ && server_->state() == ServerProcess::State::Online;
     command_->setEnabled(online);
     send_->setEnabled(online);
-    command_->setPlaceholderText(online ? tr("Enter a demo server command…") : tr("Demo server is offline"));
+    command_->setPlaceholderText(online ? tr("Enter a server command…") : tr("Commands are available when the server is online"));
 }
