@@ -49,11 +49,21 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     for (const auto &[title, seconds] : {std::pair{tr("Last 60 seconds"), 60}, {tr("Last 5 minutes"), 300},
          {tr("Last 15 minutes"), 900}, {tr("Last hour"), 3600}})
         range_->addItem(title, seconds);
-    layout->addWidget(range_, 0, Qt::AlignLeft);
+    auto *selections = new QHBoxLayout;
+    metric_ = new QComboBox;
+    metric_->setAccessibleName(tr("Primary measured metric"));
+    const QStringList metrics{tr("CPU + RAM"), tr("CPU"), tr("RAM"), tr("Process I/O"), tr("Processes"),
+        tr("TPS"), tr("MSPT"), tr("Players"), tr("Tick usage"), tr("Average ping")};
+    metric_->addItems(metrics);
+    metric_->setCurrentIndex(int(PerformanceGraph::Metric::Tps));
+    selections->addWidget(metric_);
+    selections->addWidget(range_);
+    selections->addStretch();
+    layout->addLayout(selections);
     auto *graphs = new QHBoxLayout;
     for (auto **target : {&tps_, &mspt_}) {
         auto *column = new QVBoxLayout;
-        column->addWidget(label(target == &tps_ ? tr("Ticks per second") : tr("Milliseconds per tick"), "section"));
+        column->addWidget(label(target == &tps_ ? tr("Selected metric") : tr("Milliseconds per tick"), "section"));
         *target = new PerformanceGraph;
         column->addWidget(*target);
         graphs->addLayout(column, 1);
@@ -91,6 +101,7 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     connect(after, &QPushButton::clicked, this, [this] { capture(false); });
     connect(save, &QPushButton::clicked, this, &ServerPerformance::exportReport);
     connect(range_, &QComboBox::currentIndexChanged, this, &ServerPerformance::refresh);
+    connect(metric_, &QComboBox::currentIndexChanged, this, &ServerPerformance::refresh);
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
         if (isVisible()) { refresh(); refreshTimeline(); }
     });
@@ -163,7 +174,11 @@ void ServerPerformance::refresh()
     const auto &history = data ? data->gameplayHistory : empty;
     const auto now = monitor_.now();
     const auto seconds = range_->currentData().toInt();
-    tps_->setSamples(history, now, seconds, 5000, PerformanceGraph::Metric::Tps, false, false);
+    const auto chosen = static_cast<PerformanceGraph::Metric>(metric_->currentIndex());
+    const auto gameplay = chosen >= PerformanceGraph::Metric::Tps;
+    const auto &preferences = monitor_.preferences();
+    tps_->setSamples(gameplay ? history : (data ? data->history : empty), now, seconds, gameplay ? 5000 : preferences.interval,
+                     chosen, preferences.coreCpu, preferences.privateMemory);
     mspt_->setSamples(history, now, seconds, 5000, PerformanceGraph::Metric::Mspt, false, false);
     if (!server) { summary_->setText(tr("Select a managed server.")); return; }
     const auto *latest = history.empty() ? nullptr : &history.back();

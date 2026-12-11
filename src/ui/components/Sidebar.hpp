@@ -9,6 +9,7 @@
 
 class QLabel;
 class QToolButton;
+class ArtworkBackdrop;
 
 enum class Page { Dashboard, Console, Servers, Players, Plugins, Addons, Performance, Configuration,
                   Worlds, Files, Backups, Scheduler, Settings, Count };
@@ -24,17 +25,20 @@ public:
     void setAppearance(const Theme &theme, bool animated);
     void setServerStatus(const QString &name, const QString &status);
     std::function<void(Page)> pageRequested;
+    std::function<void(const QPoint &)> serverRequested;
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
     QWidget *contents_;
+    ArtworkBackdrop *artwork_;
     QWidget *indicator_;
     QLabel *serverIcon_;
     QLabel *serverStatus_;
     QLabel *serverName_;
     QToolButton *toggle_;
+    QToolButton *switcher_;
     std::array<QToolButton *, static_cast<int>(Page::Count)> buttons_{};
     QPropertyAnimation widthAnimation_;
     QPropertyAnimation indicatorAnimation_;

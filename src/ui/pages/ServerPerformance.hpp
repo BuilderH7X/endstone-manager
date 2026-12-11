@@ -33,7 +33,7 @@ private:
     PerformanceGraph *tps_, *mspt_;
     PerformanceGraph *beforeGraph_, *afterGraph_;
     QLabel *summary_, *comparison_;
-    QComboBox *range_;
+    QComboBox *range_, *metric_;
     QLineEdit *workload_;
     QListWidget *timeline_;
     QHash<QString, QStringList> liveEvents_;

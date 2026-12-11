@@ -1,5 +1,13 @@
 # Endstone Manager
 
+## Quick server setup
+
+1. Open **Servers → Create server**. Keep the suggested name and folder or choose your own.
+2. Click **Download and set up**. The app verifies and installs portable x86-64 CPython in its own runtime directory, creates an isolated environment, and installs Endstone 0.11.16 and its Python dependencies. Windows users can opt in to the official companion for live telemetry.
+3. Click **Finish setup and start**. Approve the official Bedrock Dedicated Server download when Endstone prompts. Download and startup progress appear in the console.
+
+Use **Advanced setup** for a different release, Python installation, launcher, or server configuration. Use **Import server** to register an existing instance. The portable runtime uses the operating system's `tar` and checksum-pinned packages from [Python Build Standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261124).
+
 Endstone Manager is a native C++20 and Qt 6 Widgets desktop app for managing local Minecraft Bedrock servers powered by Endstone. The initial target is 64-bit Windows 10 and Windows 11.
 
 ## Phase 2 server management
@@ -107,6 +115,16 @@ The archive reader stages extraction away from the server, checks traversal, rep
 The preview targets Ubuntu 24.04 x86-64. Extract the Linux archive into a directory and run `./launch.sh`. The package bundles Qt and uses the system display libraries. It supports local Endstone launcher processes, console and configuration, Bedrock add-on files, platform-matched Python wheels and Linux ELF plugin packages. Process monitoring uses Linux process groups and `/proc`. The authenticated gameplay companion and official Windows bundle are available on Windows. Equivalent Linux gameplay telemetry is unavailable in the first preview.
 
 To build on Linux with a Qt 6.8.3 development kit, set `CMAKE_PREFIX_PATH` to the Qt directory. Run `cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release`, `cmake --build build/linux`, and `ctest --test-dir build/linux -E '^phase4-monitoring$' --output-on-failure`. The Windows-specific Job Object fixture remains in the Windows suite. The next public Linux release is planned for the completion of the project’s phases.
+
+## Phase 7 workspace and visual design
+
+The Dashboard groups the server controls, six measured metrics, performance charts, health, activity, and console around an original voxel banner. The sidebar can switch the selected server. Settings controls artwork, accents, gradients, and reduced motion. Low-resource mode disables decorative artwork and animation. See [artwork attribution](resources/artwork/ATTRIBUTION.md) and the [visual verification guide](docs/phase7.md).
+
+**Files** browses ordinary files under the selected server root. The table filters and sorts directory entries, and the preview handles bounded text, raster images, restricted SVG, and ZIP indexes. Select one or more files and open **Actions** to copy, move, rename, export, compress, extract, or remove them. Mutations require an offline server. The Files page excludes runtime binaries, credentials, and world databases. Use **Configuration**, **Plugins**, **Add-ons**, or **Worlds** for their managed data.
+
+**Worlds** discovers generated Bedrock worlds by their saved world structure. Configure a new world and start Bedrock to generate its data. Existing worlds can be imported from a directory, ZIP, or MCWORLD, then duplicated, activated, exported, or restored from a safety snapshot. Exports include world-local pack files. The export review identifies referenced packs supplied by the server separately. Destructive changes use the offline recovery journal. Automated backup schedules and retention are outside this phase.
+
+The desktop test `phase7-workspace` uses temporary directories for Unicode filenames, a 1,800-file listing, editor validation, cancellation, world archive round trips, snapshots, and the native layouts. The opt-in test `endstone-quick-setup` downloads the pinned portable runtime and starts a real Bedrock session using online authentication.
 
 ## Build on Windows
 

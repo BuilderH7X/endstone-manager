@@ -2,6 +2,7 @@
 #include "players/PlayerRecords.hpp"
 #include "server/ServerManager.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/Artwork.hpp"
 
 #include <QAbstractTableModel>
 #include <QApplication>
@@ -159,6 +160,9 @@ PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool pl
     table_->setModel(proxy_);
     table_->setSortingEnabled(true);
     layout->addWidget(table_, 1);
+    empty_ = label({});
+    empty_->hide();
+    layout->addWidget(empty_);
     details_ = label({}, "caption");
     details_->setWordWrap(true);
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -251,6 +255,7 @@ void PlayersPage::refresh()
         }
     } else summary_->setText(tr("Select a managed server"));
     model_->replace(tab, entries);
+    emptyArtwork(empty_, server_ && !server_->companion().supports("players") ? "companion" : "players", entries.isEmpty());
     refreshDetails();
 }
 

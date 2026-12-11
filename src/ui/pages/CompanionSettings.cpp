@@ -1,4 +1,5 @@
 #include "ui/pages/CompanionSettings.hpp"
+#include "content/ContentTransaction.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "server/ServerProcess.hpp"
 
@@ -8,16 +9,22 @@
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QPointer>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QTemporaryDir>
+#include <QTimer>
 
 namespace {
 const auto tr = [](const char *value) { return QCoreApplication::translate("CompanionSettings", value); };
@@ -83,6 +90,52 @@ bool editCompanionSettings(QWidget *parent)
     return true;
 }
 
+QString downloadOfficialCompanion(ServerProcess &server, QWidget *parent)
+{
+#ifndef Q_OS_WIN
+    Q_UNUSED(server);
+    Q_UNUSED(parent);
+    return tr("The native companion currently supports Windows.");
+#else
+    constexpr qint64 size = 610816;
+    constexpr char sha256[] = "00471f0ac65db43d5c81296b4f6d4d44fdc58064c541dcb3790203756924c50f";
+    const QPointer<ServerProcess> selected(&server);
+    QNetworkAccessManager network;
+    QNetworkRequest request(QUrl("https://github.com/BuilderH7X/endstone-manager/releases/download/v0.6.0-preview.1/endstone_manager_bridge.dll"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, "EndstoneManager");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setTransferTimeout(35000);
+    auto *reply = network.get(request);
+    QProgressDialog progress(tr("Downloading verified companion…"), tr("Cancel"), 0, int(size), parent);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(100);
+    QEventLoop loop;
+    QByteArray bytes;
+    const auto receive = [&] {
+        bytes.append(reply->read(size + 1 - bytes.size()));
+        if (bytes.size() > size && reply->isRunning()) reply->abort();
+    };
+    QObject::connect(&progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    QObject::connect(reply, &QNetworkReply::downloadProgress, &progress, [&](qint64 received, qint64) {
+        progress.setValue(int(qMin(received, size - 1)));
+    });
+    QObject::connect(reply, &QIODevice::readyRead, &loop, receive);
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
+    timeout.start(120000);
+    if (!reply->isFinished()) loop.exec();
+    receive();
+    if (!selected || reply->error() != QNetworkReply::NoError || bytes.size() != size)
+        return tr("Could not download the companion: %1").arg(reply->errorString());
+    QTemporaryDir stage;
+    if (!stage.isValid() || !content::saveBytes(stage.filePath(companionFileName), bytes))
+        return tr("Could not stage the downloaded companion.");
+    return installCompanion(*selected, stage.filePath(companionFileName), QByteArray(sha256));
+#endif
+}
+
 void manageCompanion(ServerProcess &server, QWidget *parent)
 {
     const QPointer<ServerProcess> selected(&server);
@@ -95,6 +148,10 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
         QMessageBox::Close, parent);
     window.setTextFormat(Qt::PlainText);
     auto *install = window.addButton(installed ? tr("Update DLL…") : tr("Install DLL…"), QMessageBox::ActionRole);
+#ifdef Q_OS_WIN
+    auto *download = window.addButton(tr("Download official DLL…"), QMessageBox::ActionRole);
+    download->setEnabled(!server.busy() && def.endstone == QLatin1String(companionSdk));
+#endif
     auto *remove = window.addButton(tr("Remove DLL"), QMessageBox::DestructiveRole);
     auto *toggle = window.addButton(enabled ? tr("Disable connection") : tr("Enable connection"), QMessageBox::ActionRole);
     auto *directory = window.addButton(tr("Open plugins folder"), QMessageBox::ActionRole);
@@ -114,6 +171,13 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
         QMessageBox::information(parent, tr("Companion"), tr("The connection preference applies on the next launch."));
         return;
     }
+#ifdef Q_OS_WIN
+    if (window.clickedButton() == download) {
+        if (QMessageBox::question(parent, tr("Install Windows companion"),
+            tr("Download the official release artifact and allow it to run with %1?").arg(def.name)) != QMessageBox::Yes || !selected) return;
+        result = downloadOfficialCompanion(*selected, parent);
+    } else
+#endif
     if (window.clickedButton() == install) {
         const auto path = QFileDialog::getOpenFileName(parent, tr("Select a trusted companion build"),
                                                       {}, tr("Endstone manager bridge (%1)").arg(companionFileName));

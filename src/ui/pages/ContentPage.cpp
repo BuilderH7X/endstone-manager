@@ -4,6 +4,7 @@
 #include "server/ServerManager.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/Artwork.hpp"
 
 #include <QComboBox>
 #include <QDialog>
@@ -243,6 +244,9 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     table_->verticalHeader()->hide();
     table_->setModel(proxy_);
     layout->addWidget(table_, 1);
+    empty_ = label({});
+    empty_->hide();
+    layout->addWidget(empty_);
     detail_ = new QPlainTextEdit;
     detail_->setReadOnly(true);
     detail_->setMaximumHeight(155);
@@ -280,6 +284,15 @@ void ContentPage::showEvent(QShowEvent *event)
     refresh();
 }
 
+void ContentPage::selectWorld(const QString &world)
+{
+    preferredWorld_ = world;
+    if (const int index = world_->findText(world); index >= 0) {
+        world_->setCurrentIndex(index);
+        preferredWorld_.clear();
+    }
+}
+
 void ContentPage::setBusy(bool busy, const QString &status)
 {
     busy_ = busy;
@@ -314,7 +327,8 @@ void ContentPage::refresh()
         addons_ = result.packs;
         plugins_ = result.plugins;
         worlds_ = result.worlds;
-        const auto selectedWorld = world_->currentText();
+        const auto selectedWorld = preferredWorld_.isEmpty() ? world_->currentText() : preferredWorld_;
+        preferredWorld_.clear();
         const QSignalBlocker blocking(world_);
         world_->clear();
         world_->addItems(worlds_);
@@ -365,6 +379,7 @@ void ContentPage::updateTable()
     if (!currentName.isEmpty())
         for (int row = 0; row < proxy_->rowCount(); ++row)
             if (proxy_->index(row, 0).data().toString() == currentName) { table_->selectRow(row); break; }
+    emptyArtwork(empty_, packs_ ? "addons" : "plugins", model_->rowCount() == 0);
     details();
 }
 

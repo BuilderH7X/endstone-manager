@@ -40,6 +40,7 @@ private:
     QWidget *content_;
     QVBoxLayout *cardsLayout_;
     QLabel *empty_;
+    QLabel *emptyArt_;
     ActionButton *create_, *import_;
     QHash<QString, ServerCard *> cards_;
 };

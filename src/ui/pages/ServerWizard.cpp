@@ -20,6 +20,7 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QStackedWidget>
 #include <QVariantAnimation>
 #include <QVBoxLayout>
@@ -118,6 +119,36 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     detected_ = label({}, "muted");
     detected_->setWordWrap(true);
     info->addRow(detected_);
+    if (mode_ == Mode::Create) {
+        info->setRowVisible(description_, false);
+        const auto suggested = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath("Endstone Servers");
+        name_->setText(tr("Bedrock Server"));
+        for (int i = 1; i <= 50; ++i) {
+            const auto serverName = i == 1 ? tr("Bedrock Server") : tr("Bedrock Server %1").arg(i);
+            const auto path = QDir(suggested).filePath(serverName);
+            if (QFileInfo::exists(path) || !manager_.validateDirectory(path).isEmpty()) continue;
+            name_->setText(serverName);
+            directory_->setText(QDir::toNativeSeparators(path));
+            break;
+        }
+        QSet<int> occupied;
+        for (const auto *server : manager_.servers()) {
+            occupied.insert(server->definition().port);
+            occupied.insert(server->definition().ipv6Port);
+        }
+        while (definition_.port < 65533 && (occupied.contains(definition_.port) || occupied.contains(definition_.ipv6Port))) {
+            definition_.port += 2;
+            definition_.ipv6Port += 2;
+        }
+        auto *notice = label(tr("Setup downloads portable Python and Endstone. Finish setup and start to fetch Bedrock Dedicated Server inside the app."), "muted");
+        notice->setWordWrap(true);
+        info->addRow(notice);
+#ifdef Q_OS_WIN
+        quickCompanion_ = new QCheckBox(tr("Also download the Windows companion for live telemetry"));
+        quickCompanion_->setToolTip(tr("Approve installation of the official Endstone Manager plugin."));
+        info->addRow(quickCompanion_);
+#endif
+    }
     if (mode_ == Mode::Import)
         connect(directory_, &QLineEdit::textChanged, this, &ServerWizard::inspectDirectory);
 
@@ -138,8 +169,8 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     releaseNote_ = label({}, "caption");
     releaseNote_->setWordWrap(true);
     version->addRow(releaseNote_);
-    const auto pythons = ServerInstaller::pythonCandidates();
-    python_ = pathField(version, tr("64-bit Python"), definition_.runtime.isEmpty() ? pythons.value(0) : definition_.runtime, false);
+    python_ = pathField(version, tr("64-bit Python"), definition_.runtime, false);
+    python_->setPlaceholderText(tr("Leave empty to download portable Python"));
     const auto detected = ServerInstaller::endstoneCandidates(definition_.directory);
     executable_ = pathField(version, tr("Launch executable"), definition_.executable.isEmpty() ? detected.value(0) : definition_.executable, false);
     executable_->setObjectName("wizardExecutable");
@@ -266,16 +297,20 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     back_ = new ActionButton(tr("Back"));
     next_ = new ActionButton(tr("Next"), {}, true);
     next_->setObjectName("wizardNext");
+    quickInstall_ = new ActionButton(tr("Download and set up"), "start", true);
+    quickInstall_->setObjectName("wizardQuickInstall");
     actions->addWidget(cancel_);
     actions->addStretch();
     actions->addWidget(back_);
     actions->addWidget(next_);
+    actions->addWidget(quickInstall_);
     layout->addLayout(actions);
-    for (auto *button : {cancel_, back_, next_, folder_, start_, companion})
+    for (auto *button : {cancel_, back_, next_, folder_, start_, companion, quickInstall_})
         button->setAppearance(theme_, animated_);
     connect(cancel_, &QPushButton::clicked, this, &ServerWizard::reject);
-    connect(back_, &QPushButton::clicked, this, [this] { changeStep(qMax(0, steps_->currentIndex() - 1)); });
-    connect(next_, &QPushButton::clicked, this, &ServerWizard::advance);
+    connect(back_, &QPushButton::clicked, this, [this] { changeStep(quick_ ? 0 : qMax(0, steps_->currentIndex() - 1)); });
+    connect(next_, &QPushButton::clicked, this, [this] { if (steps_->currentIndex() == 0) quick_ = false; advance(); });
+    connect(quickInstall_, &QPushButton::clicked, this, [this] { quick_ = true; advance(); });
     auto *progressMotion = new QVariantAnimation(this);
     progressMotion->setDuration(170);
     progressMotion->setEasingCurve(QEasingCurve::OutCubic);
@@ -320,6 +355,16 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
             if (!minecraft.isEmpty())
                 definition_.minecraft = minecraft;
             definition_.runtime = method_->currentIndex() == 2 ? QString{} : QDir::fromNativeSeparators(python_->text().trimmed());
+            if (quick_ || (method_->currentIndex() != 2 && definition_.runtime.isEmpty())) {
+                auto base = QFileInfo(exe).absoluteDir();
+                base.cdUp();
+                base.cdUp();
+#ifdef Q_OS_WIN
+                definition_.runtime = base.filePath("python/python.exe");
+#else
+                definition_.runtime = base.filePath("python/bin/python3");
+#endif
+            }
             save(definition_);
         });
     changeStep(0);
@@ -391,11 +436,17 @@ void ServerWizard::changeStep(int index)
     transition_->finish();
     steps_->setCurrentIndex(index);
     stepLabel_->setText(tr("Step %1 of 5 · %2").arg(index + 1).arg(titles[index]));
+    const bool create = mode_ == Mode::Create;
+    if (create && (quick_ || index == 0))
+        stepLabel_->setText(index == 0 ? tr("Choose a name and folder") : titles[index]);
     message_->clear();
     back_->setVisible(index > 0 && index < 4);
     back_->setEnabled(index < 3);
     next_->setVisible(index != 3);
-    next_->setText(index == 4 ? tr("Return to servers") : (index == 2 ? tr("Apply") : tr("Next")));
+    next_->setText(index == 4 ? tr("Return to servers") : (index == 2 ? tr("Apply")
+        : (index == 0 && create ? tr("Advanced setup") : tr("Next"))));
+    quickInstall_->setVisible(create && index == 0);
+    if (create && index == 0) quickInstall_->setDefault(true);
     cancel_->setVisible(index < 4);
     if (animated_ && isVisible() && before != index)
         transition_->play(steps_->grab(), theme_.card, index > before ? 1 : -1);
@@ -442,6 +493,11 @@ void ServerWizard::advance()
             inspectDirectory();
         if (executable_->text().isEmpty())
             executable_->setText(ServerInstaller::endstoneCandidates(path).value(0));
+        if (quick_) {
+            changeStep(3);
+            install();
+            return;
+        }
     } else if (step == 1) {
         if (method_->currentIndex() == 2) {
             const QFileInfo file(executable_->text().trimmed());
@@ -449,9 +505,9 @@ void ServerWizard::advance()
                 message_->setText(tr("Select an existing launch executable."));
                 return;
             }
-        } else if (!QFileInfo(python_->text().trimmed()).isFile() || release_->currentIndex() < 0
+        } else if ((!python_->text().trimmed().isEmpty() && !QFileInfo(python_->text().trimmed()).isFile()) || release_->currentIndex() < 0
                    || (method_->currentIndex() == 1 && installer_.releases().value(release_->currentData().toInt()).bundle.isEmpty())) {
-            message_->setText(tr("Select a compatible Python executable and an available release."));
+            message_->setText(tr("Choose an available release and a valid Python executable, or leave Python empty."));
             return;
         }
     } else if (step == 2) {
@@ -494,6 +550,11 @@ void ServerWizard::install()
     log_->clear();
     installationOutput_.clear();
     progress_->setValue(0);
+    if (quick_) {
+        method_->setCurrentIndex(0);
+        installer_.install(ServerInstaller::Method::Pip, ServerInstaller::recommendedRelease(), {});
+        return;
+    }
     if (mode_ == Mode::Edit || mode_ == Mode::Import || mode_ == Mode::Duplicate
         || (method_->currentIndex() == 2 && !readArguments(arguments_).isEmpty())) {
         const auto previousExecutable = definition_.executable;
@@ -562,6 +623,16 @@ void ServerWizard::save(ServerDefinition definition)
     definition_ = std::move(definition);
     complete_->setText(tr("%1\n%2\n%3\n%4").arg(definition_.name, versionSummary(definition_),
         definition_.addressWithPort(), QDir::toNativeSeparators(definition_.directory)));
+    if (quick_) {
+        complete_->setText(complete_->text() + "\n\n" + tr("Finish setup and start. Endstone will offer to download Bedrock Dedicated Server when needed."));
+        start_->setText(tr("Finish setup and start"));
+        if (quickCompanion_ && quickCompanion_->isChecked()) {
+            if (auto *server = manager_.find(savedId_)) {
+                const auto result = downloadOfficialCompanion(*server, this);
+                complete_->setText(complete_->text() + "\n" + (result.isEmpty() ? tr("Windows companion verified and installed.") : result));
+            }
+        }
+    }
     completing_ = true;
     changeStep(4);
 }

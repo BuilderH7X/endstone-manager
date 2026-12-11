@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStringDecoder>
 #include <miniz.h>
 
@@ -118,7 +119,8 @@ QString extract(const QString &source, const QString &destination, const QString
     if (const auto error = inspect(archive, entries, limits, budget); !error.isEmpty()) return error;
     for (const auto &entry : entries) {
         if (cancel && cancel->load()) return QStringLiteral("Archive extraction cancelled.");
-        if (forbiddenPackFile(entry.name)) return QStringLiteral("Executable content is not permitted in a Bedrock pack: %1").arg(entry.name);
+        if (!nestedRoot.isEmpty() && forbiddenPackFile(entry.name))
+            return QStringLiteral("Executable content is not permitted in a Bedrock pack: %1").arg(entry.name);
         const auto path = QDir(destination).filePath(entry.name);
         if (!pathWithoutLinks(destination, entry.name)) return QStringLiteral("Unsafe extraction destination.");
         if (entry.directory) {
@@ -142,7 +144,7 @@ QString extract(const QString &source, const QString &destination, const QString
             return QStringLiteral("Archive entry failed size, CRC, or write verification: %1").arg(entry.name);
         output.close();
         const auto suffix = QFileInfo(path).suffix().toLower();
-        if (suffix == "mcaddon" || suffix == "mcpack") {
+        if (!nestedRoot.isEmpty() && (suffix == "mcaddon" || suffix == "mcpack")) {
             if (depth >= limits.nesting) return QStringLiteral("Nested Bedrock archive limit exceeded.");
             const auto target = QDir(nestedRoot).filePath(QString::number(budget.entries));
             if (!QDir().mkdir(target)) return QStringLiteral("Could not prepare nested extraction.");
@@ -165,6 +167,22 @@ bool safeRelativePath(const QString &path)
             || reserved.match(part).hasMatch()) return false;
         for (const auto ch : part)
             if (ch.unicode() < 32 || QStringView(u"<>:\"|?*").contains(ch)) return false;
+    }
+    return true;
+}
+
+bool ordinaryFilePath(const QString &path)
+{
+    if (!safeRelativePath(path)) return false;
+    const auto parts = path.toLower().split('/');
+    const auto top = parts.front();
+    if (top == "worlds" || top == "server.properties" || top == "plugins" || top == "behavior_packs" || top == "resource_packs")
+        return false;
+    static const QRegularExpression sensitive("(^|[_.-])(auth|secrets?|tokens?|credentials?|private|passwords?|permissions|allowlist|whitelist)([_.-]|$)");
+    for (const auto &part : parts) {
+        if (part.startsWith('.') || forbiddenPackFile(part) || sensitive.match(part).hasMatch()) return false;
+        const auto suffix = QFileInfo(part).suffix();
+        if (suffix == "so" || suffix == "pem" || suffix == "key" || suffix == "db" || suffix == "ldb") return false;
     }
     return true;
 }
@@ -220,6 +238,79 @@ QString extractPacks(const QString &archive, const QString &staging, const Archi
         return QStringLiteral("Could not create empty archive staging directories.");
     Budget budget;
     return extract(archive, archiveRoot, nestedRoot, 0, limits, budget, cancel);
+}
+
+QString extractZip(const QString &archive, const QString &directory, const ArchiveLimits &limits, const std::atomic_bool *cancel)
+{
+    if (!QFileInfo(directory).isDir() || link(QFileInfo(directory))
+        || !QDir(directory).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty())
+        return QStringLiteral("ZIP extraction requires an empty staging directory.");
+    Budget budget;
+    return extract(archive, directory, {}, 0, limits, budget, cancel);
+}
+
+QStringList zipContents(const QString &source, QString &error, const ArchiveLimits &limits)
+{
+    Archive archive;
+    if (!archive.open(source)) { error = QStringLiteral("Invalid ZIP archive."); return {}; }
+    QList<Entry> entries;
+    Budget budget;
+    error = inspect(archive, entries, limits, budget);
+    QStringList result;
+    if (error.isEmpty())
+        for (const auto &entry : entries) result.append(entry.directory ? entry.name + '/' : entry.name);
+    return result;
+}
+
+QString writeZip(const QString &output, const QString &root, const QStringList &paths, const std::atomic_bool *cancel)
+{
+    if (QFileInfo::exists(output) || QFileInfo(output).isSymLink())
+        return QStringLiteral("The archive destination already exists.");
+    QFile target(output);
+    if (!target.open(QIODevice::ReadWrite | QIODevice::NewOnly)) return target.errorString();
+    mz_zip_archive zip{};
+    zip.m_pIO_opaque = &target;
+    zip.m_pWrite = [](void *context, mz_uint64 offset, const void *data, size_t bytes) -> size_t {
+        auto &file = *static_cast<QFile *>(context);
+        if (!file.seek(qint64(offset))) return 0;
+        return size_t(qMax<qint64>(0, file.write(static_cast<const char *>(data), qint64(bytes))));
+    };
+    const bool initialized = mz_zip_writer_init_v2(&zip, 0, MZ_ZIP_FLAG_WRITE_ZIP64);
+    int entries = 0;
+    const auto add = [&](auto &&self, const QString &relative, int depth) -> bool {
+        if (++entries > 250000 || depth > 32 || (cancel && cancel->load()) || !pathWithoutLinks(root, relative)) return false;
+        const QFileInfo info(QDir(root).filePath(relative));
+        auto name = relative.toUtf8();
+        if (info.isDir()) {
+            name += '/';
+            if (!mz_zip_writer_add_mem(&zip, name.constData(), nullptr, 0, 0)) return false;
+            const auto children = QDir(info.absoluteFilePath()).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+            for (const auto &child : children)
+                if (!self(self, relative + '/' + child, depth + 1)) return false;
+            return true;
+        }
+        QFile file(info.absoluteFilePath());
+        if (!info.isFile() || !file.open(QIODevice::ReadOnly)) return false;
+        struct Input { QFile &file; const std::atomic_bool *cancel; bool failed = false; };
+        Input input{file, cancel};
+        const bool added = mz_zip_writer_add_read_buf_callback(&zip, name.constData(),
+            [](void *context, mz_uint64 offset, void *buffer, size_t bytes) -> size_t {
+                auto &input = *static_cast<Input *>(context);
+                if ((input.cancel && input.cancel->load()) || !input.file.seek(qint64(offset))) { input.failed = true; return 0; }
+                const auto count = input.file.read(static_cast<char *>(buffer), qint64(bytes));
+                if (count < 0) input.failed = true;
+                return size_t(qMax<qint64>(0, count));
+            }, &input, mz_uint64(info.size()), nullptr, nullptr, 0, MZ_DEFAULT_COMPRESSION, nullptr, 0, nullptr, 0);
+        return added && !input.failed && QFileInfo(file.fileName()).size() == info.size();
+    };
+    bool ok = initialized && !paths.isEmpty();
+    for (const auto &path : paths) if (ok) ok = add(add, path, 0);
+    ok = ok && mz_zip_writer_finalize_archive(&zip) && target.flush();
+    if (initialized) mz_zip_writer_end(&zip);
+    target.close();
+    if (ok) return {};
+    target.remove();
+    return QStringLiteral("Archive creation failed because of cancellation, an unsafe path, or an I/O error.");
 }
 
 QByteArray wheelMetadata(const QString &name, QString &error)

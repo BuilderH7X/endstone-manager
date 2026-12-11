@@ -1,4 +1,5 @@
 #include "ui/components/PerformanceGraph.hpp"
+#include "ui/components/Artwork.hpp"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -55,6 +56,8 @@ void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qin
         case Metric::Mspt: return sample.gameplay
             ? std::array{sample.gameplay->mspt, sample.gameplay->averageMspt} : std::array<std::optional<double>, 2>{};
         case Metric::Players: return {sample.gameplay ? sample.gameplay->players : std::nullopt, std::nullopt};
+        case Metric::TickUsage: return {sample.gameplay ? sample.gameplay->tickUsage : std::nullopt, std::nullopt};
+        case Metric::Ping: return {sample.gameplay ? sample.gameplay->ping : std::nullopt, std::nullopt};
         }
         return {};
     };
@@ -124,6 +127,7 @@ QString PerformanceGraph::axisLabel(int axis, std::optional<double> value) const
     if (metric_ == Metric::Processes || metric_ == Metric::Players) return QString::number(*value, 'f', 0);
     if (metric_ == Metric::Tps) return tr("%1 TPS").arg(*value, 0, 'f', 1);
     if (metric_ == Metric::Mspt) return tr("%1 ms").arg(*value, 0, 'f', 1);
+    if (metric_ == Metric::Ping) return tr("%1 ms").arg(*value, 0, 'f', 1);
     return formatPercent(value);
 }
 
@@ -132,6 +136,8 @@ QString PerformanceGraph::seriesName(int axis) const
     if (metric_ == Metric::Io) return axis == 0 ? tr("Read") : tr("Write");
     if (metric_ == Metric::Processes) return tr("Processes");
     if (metric_ == Metric::Players) return tr("Online players");
+    if (metric_ == Metric::TickUsage) return tr("Tick usage");
+    if (metric_ == Metric::Ping) return tr("Average ping");
     if (metric_ == Metric::Tps) return axis == 0 ? tr("TPS") : tr("Endstone average");
     if (metric_ == Metric::Mspt) return axis == 0 ? tr("MSPT") : tr("Endstone average");
     if (axis == 0) return tr("CPU");
@@ -147,7 +153,11 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
     if (area.width() <= 10 || area.height() <= 10) return;
     p.setPen(theme_.muted);
     if (!stats_[0].count && !stats_[1].count) {
-        p.drawText(rect(), Qt::AlignCenter, tr("No measurements in this range"));
+        const auto art = theme_.artwork ? bundledArtwork(":/artwork/empty_performance.png", {72, 72}, devicePixelRatioF()) : QPixmap{};
+        if (!art.isNull() && height() >= 175) {
+            p.drawPixmap(QPointF((width() - art.deviceIndependentSize().width()) / 2, height() / 2.0 - 62), art);
+            p.drawText(rect().adjusted(0, 50, 0, 0), Qt::AlignCenter, tr("No measurements in this range"));
+        } else p.drawText(rect(), Qt::AlignCenter, tr("No measurements in this range"));
         return;
     }
     const bool running = animation_.state() == QAbstractAnimation::Running;
@@ -182,15 +192,32 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
     if (running && previousNow_ == now_) p.setOpacity(0.25 + 0.75 * t);
     const QColor series[]{theme_.accent, theme_.info};
     for (std::size_t s = 0; s < 2; ++s) {
-        QPainterPath path;
+        QPainterPath path, fill;
         bool connected = false, havePoint = false;
-        QPointF latest;
+        QPointF latest, first;
+        const auto closeFill = [&] {
+            if (!connected) return;
+            fill.lineTo(latest.x(), area.bottom());
+            fill.lineTo(first.x(), area.bottom());
+            fill.closeSubpath();
+        };
         for (const auto &point : points_) {
-            if (!point.values[s]) { connected = false; continue; }
+            if (!point.values[s]) { closeFill(); connected = false; continue; }
+            if (point.gap) { closeFill(); connected = false; }
             latest = QPointF(x(point.ms), area.bottom() - area.height() * *point.values[s] / scale_[s]);
-            if (connected && !point.gap) path.lineTo(latest);
-            else path.moveTo(latest);
+            if (connected) { path.lineTo(latest); fill.lineTo(latest); }
+            else { path.moveTo(latest); fill.moveTo(latest); first = latest; }
             connected = havePoint = true;
+        }
+        closeFill();
+        if (theme_.gradients) {
+            auto color = series[s];
+            color.setAlpha(65);
+            QLinearGradient gradient(area.topLeft(), area.bottomLeft());
+            gradient.setColorAt(0, color);
+            color.setAlpha(5);
+            gradient.setColorAt(1, color);
+            p.fillPath(fill, gradient);
         }
         p.setPen(QPen(series[s], 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.drawPath(path);
@@ -232,7 +259,7 @@ void PerformanceGraph::mouseMoveEvent(QMouseEvent *event)
     hover_ = static_cast<int>(it - points_.begin());
     QStringList values;
     for (int axis = 0; axis < 2; ++axis) {
-        if ((axis == 1 && (metric_ == Metric::Cpu || metric_ == Metric::Processes || metric_ == Metric::Players))
+        if ((axis == 1 && (metric_ == Metric::Cpu || metric_ == Metric::Processes || metric_ >= Metric::Players))
             || (axis == 0 && metric_ == Metric::Memory)) continue;
         auto value = axisLabel(axis, it->values[axis]);
         if (it->values[axis]) {

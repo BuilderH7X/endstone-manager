@@ -1,6 +1,7 @@
 #include "platform/WindowsResources.hpp"
 
 #include <QDir>
+#include <algorithm>
 #include <filesystem>
 #include <vector>
 #ifdef Q_OS_LINUX
@@ -213,7 +214,21 @@ DiskUsage scanServerStorage(const QString &directory, const QString &logDirector
         return fs::is_symlink(item, error);
 #endif
     };
-    const auto scan = [&](auto &&self, const fs::path &root, unsigned depth) -> std::optional<quint64> {
+    const auto name = [](const fs::path &item) {
+#ifdef Q_OS_WIN
+        return QString::fromStdWString(item.filename().wstring());
+#else
+        return QString::fromStdString(item.filename().string());
+#endif
+    };
+    const auto rank = [&](const QString &item, quint64 bytes) {
+        const auto at = std::lower_bound(result.largest.begin(), result.largest.end(), bytes,
+            [](const auto &entry, quint64 size) { return entry.second > size; });
+        if (at == result.largest.end() && result.largest.size() == 8) return;
+        result.largest.insert(at, {item, bytes});
+        if (result.largest.size() > 8) result.largest.removeLast();
+    };
+    const auto scan = [&](auto &&self, const fs::path &root, unsigned depth, bool report) -> std::optional<quint64> {
         if (cancel.load(std::memory_order_relaxed)) return {};
         if (depth > 128 || reparse(root)) { result.partial = true; return {}; }
         std::error_code error;
@@ -233,12 +248,26 @@ DiskUsage scanServerStorage(const QString &directory, const QString &logDirector
             if (reparse(entry.path())) continue;
             std::error_code entryError;
             const auto type = entry.symlink_status(entryError).type();
+            quint64 itemSize = 0;
             if (type == fs::file_type::directory) {
-                const auto child = self(self, entry.path(), depth + 1);
-                if (child) size += *child;
+                const auto child = self(self, entry.path(), depth + 1, report);
+                if (child) itemSize = *child;
             } else if (type == fs::file_type::regular) {
                 const auto length = entry.file_size(entryError);
-                if (!entryError) size += length;
+                if (!entryError) itemSize = length;
+            }
+            size += itemSize;
+            if (report && depth == 0) {
+                const auto item = name(entry.path());
+                rank(item, itemSize);
+                const auto key = item.toLower();
+                if (key == "worlds") result.worlds = itemSize;
+                else if (key == "plugins") result.plugins = itemSize;
+                else if (key == "behavior_packs") result.behaviorPacks = itemSize;
+                else if (key == "resource_packs") result.resourcePacks = itemSize;
+                else if (key == "backups" || key == ".endstone-manager-content")
+                    result.backups = result.backups.value_or(0) + itemSize;
+                else result.other = result.other.value_or(0) + itemSize;
             }
             if (entryError) result.partial = true;
         }
@@ -248,10 +277,9 @@ DiskUsage scanServerStorage(const QString &directory, const QString &logDirector
     const auto root = path(directory);
     std::error_code error;
     if (!reparse(root) && fs::is_directory(root, error)) {
-        result.total = scan(scan, root, 0);
-        result.worlds = scan(scan, root / "worlds", 0);
-        result.plugins = scan(scan, root / "plugins", 0);
-        result.logs = scan(scan, path(logDirectory), 0);
+        result.worlds = result.plugins = result.behaviorPacks = result.resourcePacks = result.backups = result.other = 0;
+        result.total = scan(scan, root, 0, true);
+        if (!logDirectory.isEmpty()) result.logs = scan(scan, path(logDirectory), 0, false);
     } else result.partial = true;
 #ifdef Q_OS_WIN
     ULARGE_INTEGER available{}, capacity{};

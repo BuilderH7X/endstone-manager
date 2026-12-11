@@ -1,6 +1,7 @@
 #include "ui/MainWindow.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/Artwork.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/pages/MonitoringSettings.hpp"
 #include "ui/pages/CompanionSettings.hpp"
@@ -12,6 +13,8 @@
 #include "ui/pages/ContentPage.hpp"
 #include "ui/pages/ConfigurationPage.hpp"
 #include "ui/pages/ServerPerformance.hpp"
+#include "ui/pages/Files.hpp"
+#include "ui/pages/Worlds.hpp"
 
 #include <QDialog>
 #include <QCloseEvent>
@@ -19,6 +22,7 @@
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QParallelAnimationGroup>
 #include <QScrollArea>
@@ -35,8 +39,7 @@ const char *pageDescriptions[] = {
     QT_TR_NOOP("View and manage connected players. Planned for Phase 5."),
     QT_TR_NOOP("Install and configure Endstone plugins. Planned for Phase 6."),
     "", "", "",
-    QT_TR_NOOP("Manage and transfer Bedrock worlds. Planned for Phase 7."),
-    QT_TR_NOOP("Browse and edit server files. Planned for Phase 7."),
+    "", "",
     QT_TR_NOOP("Create and restore server backups. Planned for Phase 8."),
     QT_TR_NOOP("Automate server commands, restarts and backups. Planned for Phase 8."), ""
 };
@@ -65,6 +68,17 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     workspace->setSpacing(0);
     sidebar_ = new Sidebar;
     sidebar_->pageRequested = [this](Page page) { navigate(page); };
+    sidebar_->serverRequested = [this](const QPoint &where) {
+        QMenu menu;
+        for (const auto *server : manager_.servers()) {
+            const auto def = server->definition();
+            auto *item = menu.addAction(def.name + "  ·  " + server->status(), this, [this, id = def.id] { manager_.select(id); });
+            item->setCheckable(true);
+            item->setChecked(server == manager_.active());
+        }
+        if (menu.isEmpty()) menu.addAction(tr("Manage servers"), this, [this] { navigate(Page::Servers); });
+        menu.exec(where);
+    };
     workspace->addWidget(sidebar_);
     auto *pageHost = new QWidget;
     pageHost->setObjectName("pageHost");
@@ -95,6 +109,9 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
         dashboard_->setServer(manager_.active());
         updateStatus();
+    });
+    connect(&manager_, &ServerManager::gameplayChanged, this, [this](const ServerProcess *server) {
+        if (server == manager_.active()) updateStatus();
     });
     connect(&manager_, &ServerManager::activityChanged, this, [this] {
         updateStatus();
@@ -200,7 +217,7 @@ QWidget *MainWindow::makePage(Page page)
         serversPage_->openConsole = [this] { navigate(Page::Console); };
         serversPage_->notify = [this](const QString &text) { showToast(text); };
         serversPage_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
-        serversPage_->setAppearance(theme_, animated_);
+        serversPage_->setAppearance(theme_, animationsEnabled());
         return serversPage_;
     }
     if (page == Page::Settings) {
@@ -215,7 +232,8 @@ QWidget *MainWindow::makePage(Page page)
             applyAppearance();
             showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
         }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
-            [this] { if (editCompanionSettings(this)) showToast(tr("Companion settings saved")); });
+            [this] { if (editCompanionSettings(this)) showToast(tr("Companion settings saved")); },
+            [this] { applyAppearance(); });
     }
     if (page == Page::Dashboard) {
         auto *scroll = new QScrollArea;
@@ -240,24 +258,34 @@ QWidget *MainWindow::makePage(Page page)
         console_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
         console_->openSettings = [this] { consoleSettings(); };
         console_->fullScreen = [this] { toggleConsoleFullScreen(); };
-        console_->setAppearance(theme_, animated_);
+        console_->setAppearance(theme_, animationsEnabled());
         return console_;
     }
     if (page == Page::Players) {
         auto *players = new PlayersPage(manager_, playerRecords_);
-        players->setAppearance(theme_, animated_);
+        players->setAppearance(theme_, animationsEnabled());
         return players;
     }
     if (page == Page::Configuration)
         return new ConfigurationPage(manager_);
+    if (page == Page::Files)
+        return new FilesPage(manager_, monitoring_);
+    if (page == Page::Worlds) {
+        auto *worlds = new WorldsPage(manager_);
+        worlds->managePacks = [this](const QString &world) {
+            navigate(Page::Addons);
+            static_cast<ContentPage *>(pages_[static_cast<int>(Page::Addons)])->selectWorld(world);
+        };
+        return worlds;
+    }
     if (page == Page::Performance) {
         auto *page = new ServerPerformance(manager_, monitoring_);
-        page->setAppearance(theme_, animated_);
+        page->setAppearance(theme_, animationsEnabled());
         return page;
     }
     if (page == Page::Plugins || page == Page::Addons) {
         auto *content = new ContentPage(manager_, page == Page::Addons);
-        content->setAppearance(theme_, animated_);
+        content->setAppearance(theme_, animationsEnabled());
         content->openPerformance = [this] { navigate(Page::Performance); };
         content->editPluginConfig = [this] {
             navigate(Page::Configuration);
@@ -270,6 +298,11 @@ QWidget *MainWindow::makePage(Page page)
     layout->setContentsMargins(28, 23, 28, 24);
     layout->setSpacing(14);
     layout->addWidget(label(pageTitle(page), "heading"));
+    if (page == Page::Backups) {
+        auto *art = label({});
+        layout->addWidget(art);
+        emptyArtwork(art, "backups", true);
+    }
         auto *card = panel();
         auto *cardLayout = new QHBoxLayout(card);
         cardLayout->setContentsMargins(17, 16, 17, 16);
@@ -298,7 +331,7 @@ void MainWindow::navigate(Page page)
     page_ = page;
     stack_->setCurrentWidget(selected);
     sidebar_->select(page);
-    if (animated_ && isVisible())
+    if (animationsEnabled() && isVisible())
         transition_->play(stack_->grab(), theme_.background, direction);
 }
 
@@ -306,26 +339,35 @@ void MainWindow::applyAppearance()
 {
     transition_->finish();
     theme_ = Theme::make(light_);
+    theme_.gradients = settings_.value("appearance/gradients", true).toBool()
+        && !settings_.value("appearance/lowResource", false).toBool();
+    theme_.artwork = settings_.value("appearance/artwork", true).toBool()
+        && !settings_.value("appearance/lowResource", false).toBool();
+    const auto accent = settings_.value("appearance/accent").toString();
+    if (accent == "blue" || accent == "purple") {
+        theme_.accent = accent == "blue" ? theme_.info : QColor(light_ ? "#6940A0" : "#A994F5");
+        theme_.hoverAccent = theme_.accent.lighter(112);
+    }
     theme_.apply(this);
-    logo_->setPixmap(interfaceIcon("logo", theme_.accent).pixmap(QSize(21, 21), devicePixelRatioF()));
-    setWindowIcon(interfaceIcon("logo", theme_.accent));
+    setWindowIcon(QIcon(":/icons/app_logo.svg"));
+    logo_->setPixmap(windowIcon().pixmap(QSize(24, 24), devicePixelRatioF()));
     minimize_->setIcon(interfaceIcon("minimize", theme_.muted));
     close_->setIcon(interfaceIcon("close", theme_.muted));
     updateMaximizeButton();
-    sidebar_->setAppearance(theme_, animated_);
-    dashboard_->setAppearance(theme_, animated_);
+    sidebar_->setAppearance(theme_, animationsEnabled());
+    dashboard_->setAppearance(theme_, animationsEnabled());
     if (console_)
-        console_->setAppearance(theme_, animated_);
+        console_->setAppearance(theme_, animationsEnabled());
     if (serversPage_)
-        serversPage_->setAppearance(theme_, animated_);
+        serversPage_->setAppearance(theme_, animationsEnabled());
     for (const auto page : {Page::Players, Page::Plugins})
         if (auto *players = dynamic_cast<PlayersPage *>(pages_[static_cast<int>(page)]))
-            players->setAppearance(theme_, animated_);
+            players->setAppearance(theme_, animationsEnabled());
     for (const auto page : {Page::Plugins, Page::Addons})
         if (auto *content = dynamic_cast<ContentPage *>(pages_[static_cast<int>(page)]))
-            content->setAppearance(theme_, animated_);
+            content->setAppearance(theme_, animationsEnabled());
     if (auto *performance = dynamic_cast<ServerPerformance *>(pages_[static_cast<int>(Page::Performance)]))
-        performance->setAppearance(theme_, animated_);
+        performance->setAppearance(theme_, animationsEnabled());
     updateStatus();
 }
 
@@ -368,10 +410,14 @@ void MainWindow::updateStatus()
     const auto *server = manager_.active();
     const auto state = server ? server->state() : ServerProcess::State::Offline;
     const auto status = server ? server->status() : tr("Offline");
-    statusDot_->setStatus(serverStatusColor(state, theme_), transitionalStatus(state) && animated_);
+    statusDot_->setStatus(serverStatusColor(state, theme_), transitionalStatus(state) && animationsEnabled());
     serverStatus_->setText(status);
     statusName_->setText(server ? QStringLiteral("·  ") + server->definition().name : QString{});
-    sidebar_->setServerStatus(server ? server->definition().name : tr("No server selected"), status);
+    const auto *measurements = server ? monitoring_.data(server->definition().id) : nullptr;
+    const auto *gameplay = measurements && !measurements->gameplayHistory.empty() ? measurements->gameplayHistory.back().gameplay.get() : nullptr;
+    const auto sidebarStatus = gameplay && gameplay->players && state == ServerProcess::State::Online
+        ? tr("%1 · %2 players").arg(status).arg(*gameplay->players, 0, 'f', 0) : status;
+    sidebar_->setServerStatus(server ? server->definition().name : tr("No server selected"), sidebarStatus);
 }
 
 void MainWindow::updateMaximizeButton()
@@ -396,6 +442,13 @@ void MainWindow::confirmForceStop(ServerProcess *server)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    const auto *files = static_cast<FilesPage *>(pages_[static_cast<int>(Page::Files)]);
+    const auto *worlds = static_cast<WorldsPage *>(pages_[static_cast<int>(Page::Worlds)]);
+    if ((files && files->busy()) || (worlds && worlds->busy())) {
+        event->ignore();
+        showToast(tr("Finish or cancel the file or world operation before closing."));
+        return;
+    }
     if (serversPage_ && serversPage_->operationInProgress()) {
         event->ignore();
         showToast(tr("Finish or cancel the server operation before closing."));
@@ -442,8 +495,8 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
     cancel->setObjectName("cancelForceStop");
     auto *confirm = new ActionButton(action, {}, true);
     confirm->setObjectName("confirmForceStop");
-    cancel->setAppearance(theme_, animated_);
-    confirm->setAppearance(theme_, animated_);
+    cancel->setAppearance(theme_, animationsEnabled());
+    confirm->setAppearance(theme_, animationsEnabled());
     actions->addStretch();
     actions->addWidget(cancel);
     actions->addWidget(confirm);
@@ -456,7 +509,7 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
     dialog->open();
     cancel->setFocus();
     cancel->setDefault(true);
-    if (animated_) {
+    if (animationsEnabled()) {
         const QPoint center = dialog->pos();
         auto *opacity = new QGraphicsOpacityEffect(dialog);
         dialog->setGraphicsEffect(opacity);
@@ -488,10 +541,10 @@ void MainWindow::showToast(const QString &text)
     toastMessage_->setText(text);
     toast_->adjustSize();
     const QPoint target = toastPosition();
-    toast_->move(animated_ ? target + QPoint(0, 13) : target);
+    toast_->move(animationsEnabled() ? target + QPoint(0, 13) : target);
     toast_->raise();
     toast_->show();
-    if (animated_) {
+    if (animationsEnabled()) {
         toastAnimation_.setStartValue(toast_->pos());
         toastAnimation_.setEndValue(target);
         toastAnimation_.start();

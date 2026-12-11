@@ -2,13 +2,16 @@
 #include "ui/components/Controls.hpp"
 
 #include <QComboBox>
+#include <QCheckBox>
 #include <QFrame>
 #include <QLabel>
+#include <QSettings>
 #include <QVBoxLayout>
 
 SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)> themeChanged,
                            std::function<void(bool)> animationsChanged, std::function<void()> consoleSettings,
                            std::function<void()> resourceSettings, std::function<void()> companionSettings,
+                           std::function<void()> visualChanged,
                            QWidget *parent) : QWidget(parent)
 {
     auto *layout = new QVBoxLayout(this);
@@ -47,6 +50,39 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     motionRow->addStretch();
     motionRow->addWidget(motion);
     column->addLayout(motionRow);
+    auto *accentRow = new QHBoxLayout;
+    accentRow->addWidget(label(tr("Accent color")));
+    accentRow->addStretch();
+    auto *accent = new QComboBox;
+    accent->setAccessibleName(tr("Accent color"));
+    accent->addItem(tr("Green"), "green");
+    accent->addItem(tr("Blue"), "blue");
+    accent->addItem(tr("Purple"), "purple");
+    accent->setCurrentIndex(qMax(0, accent->findData(QSettings().value("appearance/accent"))));
+    accentRow->addWidget(accent);
+    column->addLayout(accentRow);
+    connect(accent, &QComboBox::currentIndexChanged, this, [accent, visualChanged] {
+        QSettings().setValue("appearance/accent", accent->currentData());
+        visualChanged();
+    });
+    auto *effects = new QGridLayout;
+    int i = 0;
+    const auto check = [this, effects, &i, visualChanged](const QString &text, const QString &key, bool enabled) {
+        auto *option = new QCheckBox(text);
+        option->setChecked(QSettings().value(key, enabled).toBool());
+        effects->addWidget(option, i / 2, i % 2);
+        ++i;
+        connect(option, &QCheckBox::toggled, this, [key, visualChanged](bool value) {
+            QSettings().setValue(key, value);
+            visualChanged();
+        });
+    };
+    check(tr("Artwork"), "appearance/artwork", true);
+    check(tr("Dashboard banner"), "appearance/banner", true);
+    check(tr("Sidebar background"), "appearance/sidebarArtwork", true);
+    check(tr("Gradients"), "appearance/gradients", true);
+    check(tr("Low-resource mode"), "appearance/lowResource", false);
+    column->addLayout(effects);
     layout->addWidget(card);
     auto *console = new ActionButton(tr("Console settings"), "console");
     console->setAppearance(Theme::make(light), animations);

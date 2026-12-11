@@ -5,7 +5,18 @@ QWidget#sidebar { background: @SIDEBAR@; border-right: 1px solid @BORDER@; }
 QWidget#statusBar { background: @SIDEBAR@; border-top: 1px solid @BORDER@; }
 QFrame#card { background: @CARD@; border: 1px solid @BORDER@; border-radius: 12px; }
 QFrame#serverCard { background: @INSET@; border: 1px solid @BORDER@; border-radius: 13px; }
+QFrame#serverCard[online="true"] {
+    border-color: @ACCENT@;
+    background: @ONLINE_BACKGROUND@;
+}
+QFrame#metricCard {
+    background: @METRIC_BACKGROUND@;
+    border: 1px solid @BORDER@;
+    border-radius: 11px;
+}
+QFrame#metricCard:hover { border-color: @ACCENT@; }
 QFrame#consoleCard { background: @CONSOLE@; border: 1px solid @BORDER@; border-radius: 12px; }
+QPlainTextEdit#consoleOutput { background: @CONSOLE@; border: 0; }
 QListView#consoleOutput { background: @CONSOLE@; border: 0; outline: 0; }
 QLineEdit#consoleSearch { background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; padding: 5px 8px; }
 QLineEdit#consoleSearch:focus { border-color: @ACCENT@; }
@@ -13,6 +24,7 @@ QFrame#serverMark, QFrame#iconTile { background: @SELECTION@; border-radius: 8px
 QFrame#rule { background: @BORDER@; }
 QLabel#brand { font-size: 14px; font-weight: 700; }
 QLabel#heading { font-size: 32px; font-weight: 700; }
+QLabel#heroSubtitle { color: @MUTED@; font-size: 14px; }
 QLabel#serverName { font-size: 20px; font-weight: 700; }
 QLabel#section { font-size: 16px; font-weight: 650; }
 QLabel#metric { font-size: 28px; font-weight: 700; }
@@ -71,3 +83,22 @@ QMenu::item { padding: 6px 14px; border-radius: 4px; }
 QMenu::item:selected { background: @SELECTION@; }
 QMenu::item:disabled { color: @MUTED@; }
 QFrame#toast { background: @CARD@; border: 1px solid @BORDER@; border-radius: 8px; }
+QPushButton {
+    padding: 5px 9px;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    background: @INSET@;
+}
+QPushButton:hover, QPushButton:focus { border-color: @ACCENT@; background: @HOVER@; }
+QPushButton:disabled { color: @MUTED@; }
+QTreeView, QTableView, QListWidget {
+    background: @INSET@;
+    alternate-background-color: @CARD@;
+    selection-background-color: @SELECTION@;
+    selection-color: @TEXT@;
+    border: 1px solid @BORDER@;
+    border-radius: 8px;
+    gridline-color: @BORDER@;
+}
+QHeaderView::section { background: @CARD@; padding: 7px; border: 0; border-bottom: 1px solid @BORDER@; }
+QLineEdit#filePath { background: @INSET@; border: 1px solid @BORDER@; border-radius: 6px; padding: 5px 8px; }

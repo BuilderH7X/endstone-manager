@@ -26,6 +26,7 @@ public:
     void cancel();
     static QStringList pythonCandidates();
     static QStringList endstoneCandidates(const QString &directory);
+    static Release recommendedRelease();
 
 signals:
     void releasesReady(const QString &error);
@@ -35,10 +36,11 @@ signals:
                   const QString &version, const QString &minecraft);
 
 private:
-    enum class Step { Idle, Runtime, Download, Extract, Environment, Package, Verify, VerifyOptions };
+    enum class Step { Idle, Runtime, Download, Extract, RuntimeExtract, Environment, Package, Verify, VerifyOptions };
+    void verifyRuntime();
     void beginProcess(Step step, const QString &program, const QStringList &arguments);
     void processFinished(int code, QProcess::ExitStatus status);
-    void beginDownload();
+    void beginDownload(bool portablePython = false);
     void downloadData();
     void finish(const QString &error);
     void createEnvironment();
@@ -60,5 +62,8 @@ private:
     QString dataDirectory_;
     QByteArray output_;
     qint64 received_ = 0;
+    qint64 downloadSize_ = 0;
+    QByteArray downloadDigest_;
+    bool downloadingPython_ = false;
     bool cancelled_ = false;
 };

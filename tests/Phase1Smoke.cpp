@@ -88,6 +88,11 @@ int runPhase1SmokeTest(const QString &fixture)
             auto *dialog = window.findChild<QDialog *>();
             if (!dialog || !dialog->isVisible())
                 return false;
+            if (QString::fromLatin1(action) == "createServer") {
+                auto *quick = dialog->findChild<QPushButton *>("wizardQuickInstall");
+                if (!quick || !quick->isVisible() || quick->text() != "Download and set up")
+                    return false;
+            }
             if (capture && !dialog->grab().save(screenshots.filePath(QString::fromLatin1(action) + ".png")))
                 return false;
             auto *next = dialog->findChild<QPushButton *>("wizardNext");
@@ -148,6 +153,8 @@ int runPhase1SmokeTest(const QString &fixture)
         start->click();
         if (status->text() != "Starting" || !waitFor([=] { return status->text() == "Online"; }))
             return fail("start did not transition to online");
+        if (capture && !window.grab().save(screenshots.filePath("phase7-online-fixture.png")))
+            return fail("online fixture screenshot failed");
         restart->click();
         if (status->text() != "Restarting" || !waitFor([=] { return stop->isEnabled() && status->text() == "Online"; })) {
             std::fprintf(stderr, "State at restart check: %s (%s)\n",

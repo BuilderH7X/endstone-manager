@@ -40,7 +40,7 @@ std::unique_ptr<QLockFile> offlineLock(const QString &root)
 bool permitted(const QString &path)
 {
     const auto top = path.section('/', 0, 0);
-    return path == "server.properties" || (path.contains('/') &&
+    return ordinaryFilePath(path) || path == "server.properties" || (path.contains('/') &&
         (top == "worlds" || top == "plugins" || top == "behavior_packs" || top == "resource_packs" || top == store));
 }
 

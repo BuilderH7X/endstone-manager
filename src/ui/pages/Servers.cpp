@@ -3,6 +3,7 @@
 #include "ui/pages/CompanionSettings.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/Artwork.hpp"
 
 #include <QComboBox>
 #include <QDesktopServices>
@@ -185,10 +186,10 @@ public:
     {
         const auto &def = server_.definition();
         name_->setText(def.name);
-        const QPixmap custom(def.icon);
-        const QSize size(24, 24);
-        pageIcon_->setPixmap(custom.isNull() ? interfaceIcon("servers", theme_.accent).pixmap(size, devicePixelRatioF())
-            : custom.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        const QSize size(30, 30);
+        auto icon = def.icon.isEmpty() ? QPixmap{} : bundledArtwork(def.icon, size, devicePixelRatioF());
+        if (icon.isNull()) icon = bundledArtwork(":/artwork/server_default.png", size, devicePixelRatioF());
+        pageIcon_->setPixmap(icon.isNull() ? interfaceIcon("servers", theme_.accent).pixmap(size, devicePixelRatioF()) : icon);
         metadata_->setText(tr("%1    ·    %2    ·    %3")
             .arg(versionSummary(def), def.addressWithPort(), QDir::toNativeSeparators(def.directory)));
         QStringList description{def.description, QDir::toNativeSeparators(def.executable), server_.detail()};
@@ -326,6 +327,8 @@ ServersPage::ServersPage(ServerManager &manager, MonitoringService &monitor, QWi
     cardsLayout_->setContentsMargins(0, 0, 4, 0);
     cardsLayout_->setSpacing(12);
     empty_ = label({}, "muted");
+    emptyArt_ = label({});
+    cardsLayout_->addWidget(emptyArt_);
     cardsLayout_->addWidget(empty_);
     cardsLayout_->addStretch();
     scroll->setWidget(content_);
@@ -422,6 +425,7 @@ void ServersPage::applyFilters()
     empty_->setText(servers.isEmpty() ? tr("Create a server or import an existing Endstone directory.")
                                      : tr("No servers match your filters."));
     empty_->setVisible(row == 0);
+    emptyArtwork(emptyArt_, "servers", servers.isEmpty());
 }
 
 void ServersPage::wizard(ServerWizard::Mode mode, ServerProcess *server)

@@ -7,6 +7,7 @@
 #include <QDialog>
 
 class QComboBox;
+class QCheckBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
@@ -38,6 +39,7 @@ private:
     Theme theme_;
     bool animated_;
     bool completing_ = false;
+    bool quick_ = false;
     QString savedId_;
     QStringList installationOutput_;
     ServerInstaller installer_;
@@ -48,7 +50,8 @@ private:
     QPlainTextEdit *arguments_, *environment_, *log_;
     QComboBox *method_, *release_;
     QProgressBar *progress_;
-    ActionButton *back_, *next_, *cancel_, *start_, *folder_;
+    QCheckBox *quickCompanion_ = nullptr;
+    ActionButton *back_, *next_, *cancel_, *start_, *folder_, *quickInstall_;
     QMap<QString, QWidget *> properties_;
     QMap<QString, QWidget *> settings_;
 };

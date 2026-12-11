@@ -39,6 +39,7 @@ private:
     void applyAppearance();
     void updateStatus();
     void updateMaximizeButton();
+    bool animationsEnabled() const { return animated_ && !settings_.value("appearance/lowResource", false).toBool(); }
     void confirmForceStop(ServerProcess *server);
     void consoleSettings();
     void resourceSettings(const QString &serverId = {});

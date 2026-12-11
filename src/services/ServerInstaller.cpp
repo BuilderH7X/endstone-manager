@@ -14,6 +14,17 @@
 #include <algorithm>
 
 namespace {
+const QString portableName =
+#ifdef Q_OS_WIN
+    QStringLiteral("cpython-3.13.18%2B20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz");
+constexpr qint64 portableSize = 22380134;
+constexpr char portableDigest[] = "a455077dd29dd8637b3ab6d745fc0a210d3504a0dd6bd31195ce1e11a81ec9ae";
+#else
+    QStringLiteral("cpython-3.13.18%2B20261124-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz");
+constexpr qint64 portableSize = 35634173;
+constexpr char portableDigest[] = "b56ceb4fc1d8f0c49b7bd4dc91cd176bad7b86a88b9fc509bae6b10b3ee36692";
+#endif
+
 QNetworkRequest officialRequest(const QUrl &url)
 {
     QNetworkRequest request(url);
@@ -55,6 +66,7 @@ ServerInstaller::ServerInstaller(QObject *parent, QString dataDirectory)
         process_.kill();
     });
     process_.setProcessChannelMode(QProcess::MergedChannels);
+    connect(&process_, &QProcess::started, this, [this] { tree_.started(process_.processId()); });
     connect(&process_, &QProcess::readyReadStandardOutput, this, [this] {
         const auto bytes = process_.readAllStandardOutput();
         output_.append(bytes);
@@ -74,6 +86,11 @@ ServerInstaller::ServerInstaller(QObject *parent, QString dataDirectory)
         if (error == QProcess::FailedToStart)
             finish(tr("Unable to run installer command: %1").arg(process_.errorString()));
     });
+}
+
+ServerInstaller::Release ServerInstaller::recommendedRelease()
+{
+    return {QStringLiteral("0.11.16"), QStringLiteral("26.65"), {}, {}, 0};
 }
 
 ServerInstaller::~ServerInstaller()
@@ -192,8 +209,8 @@ void ServerInstaller::install(Method method, const Release &release, QString pyt
         emit progress(80, tr("Verifying existing Endstone installation"));
         return beginProcess(Step::Verify, existing_, {"--version"});
     }
-    if (!QFileInfo(python_).isAbsolute() || !QFileInfo(python_).isFile()
-        || python_.contains("/WindowsApps/", Qt::CaseInsensitive))
+    if (!python_.isEmpty() && (!QFileInfo(python_).isAbsolute() || !QFileInfo(python_).isFile()
+        || python_.contains("/WindowsApps/", Qt::CaseInsensitive)))
         return finish(tr("Select a regular 64-bit Python 3.11 or newer installation."));
     if (method_ == Method::Bundle && (release_.bundle.isEmpty() || release_.digest.size() != 32
         || release_.bytes <= 0 || release_.bytes > 268435456))
@@ -209,7 +226,13 @@ void ServerInstaller::install(Method method, const Release &release, QString pyt
     stage_ = std::make_unique<QTemporaryDir>(QDir(root).filePath("endstone-XXXXXX"));
     if (!stage_->isValid())
         return finish(tr("Could not create a staging directory."));
-    emit progress(8, tr("Checking Python compatibility"));
+    if (python_.isEmpty()) return beginDownload(true);
+    verifyRuntime();
+}
+
+void ServerInstaller::verifyRuntime()
+{
+    emit progress(qMax(8, downloadingPython_ ? 35 : 8), tr("Checking Python compatibility"));
     beginProcess(Step::Runtime, python_, {"-I", "-B", "-c",
         "import platform,struct,sys; sys.exit(0 if sys.version_info >= (3,11) and struct.calcsize('P') == 8 and platform.machine().lower() in ('amd64','x86_64') else 1)"});
 }
@@ -248,6 +271,15 @@ void ServerInstaller::processFinished(int code, QProcess::ExitStatus status)
             : tr("Installation command exited with code %1. Review the installation log.").arg(code));
 
     switch (step_) {
+    case Step::RuntimeExtract:
+#ifdef Q_OS_WIN
+        python_ = QDir(stage_->path()).filePath("python/python.exe");
+#else
+        python_ = QDir(stage_->path()).filePath("python/bin/python3");
+#endif
+        if (!QFileInfo(python_).isFile()) return finish(tr("The verified Python archive did not contain its launcher."));
+        if (!archive_.remove()) return finish(tr("Could not clean up the Python download."));
+        return verifyRuntime();
     case Step::Runtime:
         if (method_ == Method::Bundle)
             return beginDownload();
@@ -287,16 +319,21 @@ void ServerInstaller::processFinished(int code, QProcess::ExitStatus status)
     }
 }
 
-void ServerInstaller::beginDownload()
+void ServerInstaller::beginDownload(bool portablePython)
 {
-    archive_.setFileName(QDir(stage_->path()).filePath("release.zip"));
+    downloadingPython_ = portablePython;
+    downloadSize_ = portablePython ? portableSize : release_.bytes;
+    downloadDigest_ = portablePython ? QByteArray::fromHex(portableDigest) : release_.digest;
+    const auto url = portablePython ? QUrl("https://github.com/astral-sh/python-build-standalone/releases/download/20261124/" + portableName)
+                                    : release_.bundle;
+    archive_.setFileName(QDir(stage_->path()).filePath(portablePython ? "runtime.tar.gz" : "release.zip"));
     if (!archive_.open(QIODevice::WriteOnly))
         return finish(archive_.errorString());
     hash_.reset();
     received_ = 0;
     step_ = Step::Download;
-    emit progress(12, tr("Downloading the official Windows bundle"));
-    auto *reply = network_.get(officialRequest(release_.bundle));
+    emit progress(portablePython ? 3 : 12, portablePython ? tr("Downloading portable Python") : tr("Downloading the official Windows bundle"));
+    auto *reply = network_.get(officialRequest(url));
     reply_ = reply;
     connect(reply, &QNetworkReply::readyRead, this, &ServerInstaller::downloadData);
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
@@ -307,9 +344,19 @@ void ServerInstaller::beginDownload()
         if (cancelled_ || !failure_.isEmpty())
             return finish(failure_);
         if (reply->error() != QNetworkReply::NoError)
-            return finish(tr("Bundle download failed: %1").arg(reply->errorString()));
-        if (received_ != release_.bytes || hash_.result() != release_.digest)
-            return finish(tr("Bundle size or SHA-256 verification failed."));
+            return finish(tr("Download failed: %1").arg(reply->errorString()));
+        if (received_ != downloadSize_ || hash_.result() != downloadDigest_)
+            return finish(tr("Download size or SHA-256 verification failed."));
+        if (downloadingPython_) {
+            emit progress(31, tr("Extracting verified portable Python"));
+#ifdef Q_OS_WIN
+            const auto tar = QDir(qEnvironmentVariable("SystemRoot", "C:/Windows")).filePath("System32/tar.exe");
+#else
+            const auto tar = QStringLiteral("/usr/bin/tar");
+#endif
+            if (!QFileInfo(tar).isFile()) return finish(tr("The system tar executable was not found."));
+            return beginProcess(Step::RuntimeExtract, tar, {"-xf", archive_.fileName(), "-C", stage_->path()});
+        }
         emit progress(40, tr("Validating the archive and extracting the Endstone wheel"));
         const auto shell = QStandardPaths::findExecutable("powershell.exe");
         return beginProcess(Step::Extract, shell, {"-NoProfile", "-NonInteractive", "-Command", extractBundle});
@@ -322,14 +369,15 @@ void ServerInstaller::downloadData()
         return;
     const auto bytes = reply_->readAll();
     received_ += bytes.size();
-    if (received_ > release_.bytes || archive_.write(bytes) != bytes.size()) {
-        failure_ = tr("The bundle exceeded its expected size or could not be written.");
+    if (received_ > downloadSize_ || archive_.write(bytes) != bytes.size()) {
+        failure_ = tr("The download exceeded its expected size or could not be written.");
         if (reply_->isRunning())
             reply_->abort();
         return;
     }
     hash_.addData(bytes);
-    emit progress(12 + (27 * received_) / release_.bytes, tr("Downloading the official Windows bundle"));
+    emit progress((downloadingPython_ ? 3 : 12) + (27 * received_) / downloadSize_,
+        downloadingPython_ ? tr("Downloading portable Python") : tr("Downloading the official Windows bundle"));
 }
 
 void ServerInstaller::createEnvironment()
@@ -381,6 +429,7 @@ void ServerInstaller::finish(const QString &error)
             archive_.remove();
     }
     stage_.reset();
+    downloadingPython_ = false;
     archive_.setFileName({});
     if (success)
         emit progress(100, tr("Endstone verified"));

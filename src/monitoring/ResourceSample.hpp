@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QList>
 #include <QString>
 #include <memory>
 #include <optional>
@@ -33,6 +34,8 @@ struct ResourceSample {
 
 struct DiskUsage {
     std::optional<quint64> total, worlds, plugins, logs, available, capacity;
+    std::optional<quint64> behaviorPacks, resourcePacks, backups, other;
+    QList<QPair<QString, quint64>> largest;
     QDateTime time;
     bool partial = false;
 };

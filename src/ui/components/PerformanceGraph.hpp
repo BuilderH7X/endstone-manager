@@ -10,7 +10,7 @@
 
 class PerformanceGraph final : public QWidget {
 public:
-    enum class Metric { Combined, Cpu, Memory, Io, Processes, Tps, Mspt, Players };
+    enum class Metric { Combined, Cpu, Memory, Io, Processes, Tps, Mspt, Players, TickUsage, Ping };
     explicit PerformanceGraph(QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
     void setSamples(const std::deque<ResourceSample> &history, qint64 now, int seconds, int interval,

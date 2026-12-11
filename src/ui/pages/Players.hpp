@@ -34,7 +34,7 @@ private:
     Theme theme_ = Theme::make(false);
     QTabBar *tabs_;
     QLineEdit *search_;
-    QLabel *summary_, *details_, *notice_;
+    QLabel *summary_, *details_, *notice_, *empty_;
     QTableView *table_;
     RecordModel *model_;
     QSortFilterProxyModel *proxy_;

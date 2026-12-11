@@ -1,17 +1,19 @@
 #include "ui/components/Sidebar.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/Artwork.hpp"
 
 #include <QCoreApplication>
 #include <QFrame>
 #include <QLabel>
 #include <QPainter>
+#include <QSettings>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 namespace {
-constexpr int expandedWidth = 216;
+constexpr int expandedWidth = 220;
 constexpr int collapsedWidth = 62;
-constexpr int rowHeight = 34;
+constexpr int rowHeight = 33;
 constexpr const char *titles[] = {"Dashboard", "Console", "Servers", "Players", "Plugins",
     "Add-ons", "Server Performance", "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings"};
 constexpr const char *icons[] = {"dashboard", "console", "servers", "players", "plugins",
@@ -71,8 +73,11 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     setFixedWidth(expandedWidth);
     contents_->setFixedWidth(expandedWidth - 1);
+    artwork_ = new ArtworkBackdrop(":/artwork/sidebar_voxel_cave.jpg", true, contents_);
+    artwork_->setAttribute(Qt::WA_TransparentForMouseEvents);
     indicator_->setAttribute(Qt::WA_TransparentForMouseEvents);
     indicator_->lower();
+    artwork_->lower();
     indicatorAnimation_.setDuration(200);
     indicatorAnimation_.setEasingCurve(QEasingCurve::OutCubic);
     widthAnimation_.setDuration(245);
@@ -114,8 +119,10 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     }
     layout->addStretch();
 
-    auto *server = new QHBoxLayout;
-    server->setContentsMargins(4, 2, 0, 2);
+    layout->addWidget(label(tr("Quick Switch"), "caption"));
+    auto *serverCard = panel("serverCard");
+    auto *server = new QHBoxLayout(serverCard);
+    server->setContentsMargins(5, 5, 5, 5);
     server->setSpacing(10);
     auto *tile = panel("iconTile");
     tile->setFixedSize(30, 30);
@@ -127,12 +134,17 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     auto *serverLabels = new QVBoxLayout;
     serverLabels->setSpacing(2);
     serverName_ = label(tr("No server selected"), "smallStrong");
-    serverName_->setMaximumWidth(132);
+    serverName_->setMaximumWidth(108);
     serverLabels->addWidget(serverName_);
     serverStatus_ = label(tr("Offline"), "caption");
     serverLabels->addWidget(serverStatus_);
     server->addLayout(serverLabels, 1);
-    layout->addLayout(server);
+    switcher_ = iconButton("chevron", tr("Switch managed server"), theme_.muted);
+    connect(switcher_, &QToolButton::clicked, this, [this] {
+        if (serverRequested) serverRequested(switcher_->mapToGlobal(QPoint(0, switcher_->height())));
+    });
+    server->addWidget(switcher_);
+    layout->addWidget(serverCard);
     setAppearance(theme_, true);
 }
 
@@ -185,16 +197,23 @@ void Sidebar::setAppearance(const Theme &theme, bool animated)
 {
     theme_ = theme;
     animated_ = animated;
-    indicator_->setStyleSheet(QString("background: %1; border-left: 2px solid %2; border-radius: 7px;")
-        .arg(theme.selection.name(), theme.accent.name()));
-    serverIcon_->setPixmap(interfaceIcon("servers", theme.accent).pixmap(QSize(17, 17), devicePixelRatioF()));
+    const auto fill = theme.gradients ? QString("qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 %1,stop:1 %2)")
+        .arg(theme.selection.name(), theme.sidebar.name()) : theme.selection.name();
+    indicator_->setStyleSheet(QString("background: %1; border: 1px solid %2; border-radius: 7px;").arg(fill, theme.accent.name()));
+    const QSettings settings;
+    artwork_->setAppearance(theme, settings.value("appearance/artwork", true).toBool()
+        && settings.value("appearance/sidebarArtwork", true).toBool() && !settings.value("appearance/lowResource", false).toBool());
+    auto icon = bundledArtwork(":/artwork/server_default.png", {23, 23}, devicePixelRatioF());
+    serverIcon_->setPixmap(icon.isNull() ? interfaceIcon("servers", theme.accent).pixmap(QSize(17, 17), devicePixelRatioF()) : icon);
+    switcher_->setIcon(interfaceIcon("chevron", theme.muted));
     setExpanded(expanded_);
     select(selected_);
 }
 
 void Sidebar::setServerStatus(const QString &name, const QString &status)
 {
-    serverName_->setText(serverName_->fontMetrics().elidedText(name, Qt::ElideRight, 132));
+    serverName_->setTextFormat(Qt::PlainText);
+    serverName_->setText(serverName_->fontMetrics().elidedText(name, Qt::ElideRight, 108));
     serverName_->setToolTip(name);
     serverStatus_->setText(status);
 }
@@ -202,8 +221,10 @@ void Sidebar::setServerStatus(const QString &name, const QString &status)
 void Sidebar::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    artwork_->setGeometry(contents_->rect());
     if (contents_->height() != height()) {
         contents_->setFixedHeight(height());
+        artwork_->setGeometry(contents_->rect());
         contents_->layout()->activate();
         indicatorPlaced_ = false;
         select(selected_);

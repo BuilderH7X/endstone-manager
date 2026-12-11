@@ -3,11 +3,13 @@
 #include "services/ServerInstaller.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "content/BedrockPacks.hpp"
+#include "content/Worlds.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/Configuration.hpp"
 #include "content/Plugins.hpp"
 #include "ui/pages/ConsolePage.hpp"
 #include "ui/pages/Dashboard.hpp"
+#include <QApplication>
 
 #include <QDeadlineTimer>
 #include <QCryptographicHash>
@@ -160,7 +162,7 @@ int runPhase2Integration(const QString &fixture)
     return 0;
 }
 
-int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock, const QString &bridgeDll)
+int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock, const QString &bridgeDll, bool portable)
 {
     QTemporaryDir temp(QDir::temp().filePath("endstone-integration-XXXXXX"));
     if (!temp.isValid())
@@ -191,13 +193,14 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             config = makeServer(temp.filePath("Real Endstone server"), exe, 43930, args);
             config.endstone = version;
         });
-    installer.install(ServerInstaller::Method::Pip, installer.releases().first(), python);
+    const auto release = portable ? ServerInstaller::recommendedRelease() : installer.releases().first();
+    const auto runtime = portable ? QString{} : python;
+    installer.install(ServerInstaller::Method::Pip, release, runtime);
     installer.cancel();
     if (!until([&] { return completed; }) || !error.contains("cancel", Qt::CaseInsensitive))
         return failure("An interrupted installer did not report cancellation.");
     completed = false;
-    installer.install(bundle ? ServerInstaller::Method::Bundle : ServerInstaller::Method::Pip,
-                      installer.releases().first(), python);
+    installer.install(bundle ? ServerInstaller::Method::Bundle : ServerInstaller::Method::Pip, release, runtime);
     if (!until([&] { return completed; }, 308000) || !error.isEmpty()) {
         std::fprintf(stderr, "%s\n", qPrintable(error));
         return failure("Official Endstone installation failed.");
@@ -208,7 +211,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     config.shutdownSeconds = 25;
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
         {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"},
-        {"online-mode", bridgeDll.isEmpty() ? "false" : "true"}, {"allow-list", "false"},
+        {"online-mode", !portable && bridgeDll.isEmpty() ? "false" : "true"}, {"allow-list", "false"},
         {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
@@ -375,6 +378,12 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
                 return failure("Dashboard did not render real gameplay measurements.");
             graphMode->setCurrentText("MSPT");
             if (graphMode->currentText() != "MSPT") return failure("MSPT graph selection failed.");
+            if (qEnvironmentVariableIsSet("ENDSTONE_TEST_SCREENSHOTS")) {
+                dashboard.resize(1320, 880);
+                QApplication::processEvents();
+                const auto capture = QDir(qEnvironmentVariable("ENDSTONE_TEST_SCREENSHOTS")).filePath("phase7-live-endstone.png");
+                if (!dashboard.grab().save(capture)) return failure("Could not capture the live Endstone dashboard.");
+            }
         }
         if (!idleProfile("with DLL")) return failure("Paired idle profile could not verify the Endstone status command.");
         bool accepted = false;
@@ -476,6 +485,31 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             return failure("Could not roll back the real add-on activation and installation.");
         if (!removeCompanion(*server).isEmpty() || companionInstalled(server->definition()))
             return failure("Companion removal failed after shutdown.");
+        using World = content::WorldAction;
+        const auto definition = server->definition();
+        const QString original = "App test world";
+        const QString imported = "App imported world";
+        const auto archive = temp.filePath("phase7-controlled.mcworld");
+        const auto apply = [&](World action, const QString &name, const QString &target = {}) {
+            const auto error = content::changeWorld(definition, action, name, target);
+            if (!error.isEmpty()) std::fprintf(stderr, "Phase 7 real world operation: %s\n", qPrintable(error));
+            return error.isEmpty();
+        };
+        QElapsedTimer transfer;
+        transfer.start();
+        if (content::discoverWorlds(definition).isEmpty() || !apply(World::Snapshot, original)
+            || !apply(World::Export, original, archive) || !apply(World::Import, imported, archive)
+            || !apply(World::Activate, imported))
+            return failure("Real Bedrock world discovery, snapshot, transfer, or activation failed.");
+        std::fprintf(stderr, "Real Bedrock world snapshot and archive round trip: %lld ms\n",
+            static_cast<long long>(transfer.elapsed()));
+        server->start();
+        if (!until([&] { return server->state() == State::Online; }, 60000)
+            || !containsLog(*server, "Level Name: App imported world"))
+            return failure("Bedrock did not start the imported world.");
+        server->stop();
+        if (!until([&] { return server->state() == State::Offline; }, 28000))
+            return failure("Bedrock did not stop after the world switch.");
     }
     return 0;
 }

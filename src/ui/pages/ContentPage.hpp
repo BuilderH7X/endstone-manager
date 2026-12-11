@@ -19,6 +19,7 @@ class ServerManager;
 
 class ContentPage final : public QWidget {
 public:
+    void selectWorld(const QString &world);
     ContentPage(ServerManager &manager, bool packs, QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
     std::function<void()> openPerformance;
@@ -30,6 +31,7 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    QString preferredWorld_;
     void refresh();
     void updateTable();
     void details();
@@ -52,6 +54,7 @@ private:
     QList<content::PluginInfo> plugins_;
     QStringList worlds_;
     QLabel *status_;
+    QLabel *empty_;
     QComboBox *world_, *filter_, *kind_, *compatibility_;
     QStandardItemModel *model_;
     QSortFilterProxyModel *proxy_;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 0.6.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 0.7.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -50,13 +50,18 @@ qt_add_executable(EndstoneManager WIN32
     src/content/BedrockPacks.cpp
     src/content/Plugins.cpp
     src/content/Configuration.cpp
+    src/content/ServerFiles.cpp
+    src/content/Worlds.cpp
     src/services/ServerInstaller.hpp
     src/ui/MainWindow.cpp
     src/ui/animations/PageTransition.cpp
+    src/ui/components/Artwork.cpp
     src/ui/components/Controls.cpp
     src/ui/components/PerformanceGraph.cpp
     src/ui/components/Sidebar.cpp
     src/ui/pages/Dashboard.cpp
+    src/ui/pages/Files.cpp
+    src/ui/pages/Worlds.cpp
     src/ui/pages/ConsolePage.cpp
     src/ui/pages/ConsoleSettings.cpp
     src/ui/pages/CompanionSettings.cpp
@@ -76,6 +81,11 @@ target_compile_definitions(EndstoneManager PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAME
 target_link_libraries(EndstoneManager PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::Svg
     miniz yaml-cpp::yaml-cpp tomlplusplus::tomlplusplus)
 if(WIN32)
+    enable_language(RC)
+    target_sources(EndstoneManager PRIVATE resources/icons/application.rc)
+    target_include_directories(EndstoneManager PRIVATE resources/icons)
+    set_source_files_properties(resources/icons/application.rc PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/endstone_manager.ico")
     target_link_libraries(EndstoneManager PRIVATE psapi bcrypt)
 endif()
 target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_VERSION="${PROJECT_VERSION}")
@@ -88,14 +98,20 @@ endif()
 qt_add_resources(EndstoneManager "interface"
     PREFIX "/"
     BASE resources
-    FILES resources/styles/interface.qss resources/icons/interface.svg
+    FILES resources/styles/interface.qss resources/icons/interface.svg resources/icons/app_logo.svg resources/icons/app_logo_mono.svg
+        resources/artwork/dashboard_landscape.jpg resources/artwork/sidebar_voxel_cave.jpg
+        resources/artwork/world_overworld.jpg resources/artwork/world_nether.jpg resources/artwork/world_end.jpg
+        resources/artwork/server_default.png
+        resources/artwork/empty_servers.png resources/artwork/empty_players.png resources/artwork/empty_plugins.png
+        resources/artwork/empty_addons.png resources/artwork/empty_worlds.png resources/artwork/empty_backups.png
+        resources/artwork/empty_files.png resources/artwork/empty_companion.png resources/artwork/empty_performance.png
 )
 
 include(CTest)
 if(BUILD_TESTING)
     add_executable(EndstoneServerFixture tests/ServerFixture.cpp)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
-        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp)
+        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -112,13 +128,15 @@ if(BUILD_TESTING)
     add_test(NAME phase5-protocol COMMAND EndstoneManager --bridge-protocol)
     add_test(NAME phase5-player-model COMMAND EndstoneManager --player-model)
     add_test(NAME phase6-content COMMAND EndstoneManager --content-test)
-    set_tests_properties(phase6-content PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase7-workspace COMMAND EndstoneManager --workspace-test)
+    set_tests_properties(phase6-content phase7-workspace PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     set_tests_properties(phase5-protocol phase5-player-model PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     set(ENDSTONE_TEST_PYTHON "" CACHE FILEPATH "Python for opt-in official Endstone integration tests")
     if(ENDSTONE_TEST_PYTHON)
         add_test(NAME endstone-pip COMMAND EndstoneManager --endstone-test "${ENDSTONE_TEST_PYTHON}" --bedrock)
         add_test(NAME endstone-bundle COMMAND EndstoneManager --endstone-test "${ENDSTONE_TEST_PYTHON}" --bundle)
-        set_tests_properties(endstone-pip endstone-bundle PROPERTIES
+        add_test(NAME endstone-quick-setup COMMAND EndstoneManager --endstone-test "${ENDSTONE_TEST_PYTHON}" --bedrock --portable-setup)
+        set_tests_properties(endstone-pip endstone-bundle endstone-quick-setup PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" LABELS "endstone-online" RUN_SERIAL ON TIMEOUT 550)
         set(ENDSTONE_TEST_COMPANION "" CACHE FILEPATH "Optional local Endstone Manager bridge DLL")
         if(ENDSTONE_TEST_COMPANION)

@@ -1,0 +1,165 @@
+#include "content/ContentTransaction.hpp"
+#include "content/ServerFiles.hpp"
+#include "content/Worlds.hpp"
+#include "ui/MainWindow.hpp"
+#include "ui/components/Artwork.hpp"
+
+#include <QApplication>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QTemporaryDir>
+#include <QToolButton>
+#include <QtEndian>
+#include <cstdio>
+
+namespace {
+int fail(const QString &error)
+{
+    std::fprintf(stderr, "Phase 7: %s\n", qPrintable(error));
+    return 1;
+}
+
+bool createWorldFixture(const QDir &root, const QString &name)
+{
+    const QDir world(root.filePath("worlds/" + name));
+    QByteArray level(12, '\0');
+    qToLittleEndian<quint32>(10, level.data());
+    qToLittleEndian<quint32>(4, level.data() + 4);
+    level[8] = char(10);
+    return QDir().mkpath(world.filePath("db"))
+        && content::saveBytes(world.filePath("level.dat"), level)
+        && content::saveBytes(world.filePath("levelname.txt"), name.toUtf8())
+        && content::saveBytes(world.filePath("db/CURRENT"), "MANIFEST-000001\n");
+}
+}
+
+int runPhase7Workspace()
+{
+    const QTemporaryDir temp;
+    if (!temp.isValid()) return fail("Temporary workspace unavailable.");
+    QElapsedTimer clock;
+    clock.start();
+    const QDir root(temp.filePath("Server"));
+    if (!QDir().mkdir(root.absolutePath())) return fail("Could not prepare the server fixture.");
+    ServerDefinition server;
+    server.name = "Phase 7 fixture";
+    server.directory = root.absolutePath();
+    server.executable = QApplication::applicationFilePath();
+    server.id = "phase7-fixture";
+    {
+        ServerManager manager(temp.filePath("registry"));
+        if (const auto error = manager.store(server); !error.isEmpty()) return fail(error);
+    }
+    using F = content::FileAction;
+    const auto file = [&](F action, const QStringList &sources, const QString &dest = {}) {
+        const auto error = content::changeServerFiles(server, action, sources, dest);
+        if (!error.isEmpty()) std::fprintf(stderr, "File fixture: %s\n", qPrintable(error));
+        return error.isEmpty();
+    };
+    const QString unicode = QString::fromUtf8("notes/世界.json");
+    if (!file(F::CreateFolder, {}, "notes") || !file(F::CreateFolder, {}, "copy")
+        || !file(F::CreateFile, {}, unicode)
+        || !content::editServerFile(server, unicode, {}, "{\"test\":true}").isEmpty()
+        || content::editServerFile(server, unicode, {}, "{\"stale\":true}").isEmpty()
+        || content::editServerFile(server, unicode, "{\"test\":true}", "invalid").isEmpty()
+        || !file(F::Copy, {unicode}, "copy") || !file(F::Rename, {unicode}, "notes/renamed.json")
+        || !file(F::Move, {"notes/renamed.json"}, "copy")
+        || !file(F::Duplicate, {"copy/renamed.json"}, "notes/duplicate.json")
+        || !file(F::Compress, {"copy"}, "archive.zip")
+        || !file(F::Extract, {"archive.zip"}, "expanded")
+        || !QFileInfo(root.filePath("expanded/copy/renamed.json")).isFile()
+        || !file(F::Remove, {"expanded"})
+        || !content::Transaction::rollbackLatest(server.directory).isEmpty()
+        || !QFileInfo(root.filePath("expanded/copy/renamed.json")).isFile())
+        return fail("File operation, validation, ZIP round trip, or recovery failed.");
+    if (content::fileAccess(server, "../outside") || content::fileAccess(server, "worlds/Level/db")
+        || content::fileAccess(server, ".endstone-manager-content/credential") || content::fileAccess(server, "notes/password.txt"))
+        return fail("The file manager accepted a protected path.");
+    const std::atomic_bool cancelled{true};
+    if (content::changeServerFiles(server, F::Copy, {"expanded"}, {}, &cancelled).isEmpty())
+        return fail("Cancelled copy succeeded.");
+#ifndef Q_OS_WIN
+    if (!QFile::link(temp.path(), root.filePath("notes/external"))
+        || content::fileAccess(server, "notes/external") || content::fileAccess(server, "notes/external/server.properties"))
+        return fail("A linked path crossed the server file boundary.");
+#endif
+    if (!QDir().mkdir(root.filePath("large"))) return fail("Could not create large inventory fixture.");
+    for (int i = 0; i < 1800; ++i)
+        if (!content::saveBytes(root.filePath("large/" + QString::number(i) + ".txt"), {})) return fail("Inventory file creation failed.");
+    clock.restart();
+    if (content::serverFiles(server, "large").size() != 1800) return fail("Large directory listing omitted files.");
+    std::fprintf(stderr, "File discovery: 1800 entries in %lld ms\n", static_cast<long long>(clock.elapsed()));
+    using W = content::WorldAction;
+    const auto world = [&](W action, const QString &name, const QString &target = {}) {
+        const auto error = content::changeWorld(server, action, name, target);
+        if (!error.isEmpty()) std::fprintf(stderr, "World fixture: %s\n", qPrintable(error));
+        return error.isEmpty();
+    };
+    if (!createWorldFixture(root, QString::fromUtf8("Old 世界"))
+        || !content::saveBytes(root.filePath("server.properties"), "level-name=Old 世界\nserver-port=19132\nserver-portv6=19133\n"))
+        return fail("Bedrock directory fixture failed.");
+    const QString original = QString::fromUtf8("Old 世界");
+    clock.restart();
+    if (content::discoverWorlds(server).size() != 1 || !world(W::Snapshot, original)) return fail("World discovery or snapshot failed.");
+    const auto snapshots = content::worldSnapshots(server, original);
+    const auto destination = temp.filePath("roundtrip.mcworld");
+    if (snapshots.size() != 1 || !world(W::Export, original, destination)
+        || !world(W::Import, "Imported", destination)
+        || !world(W::Duplicate, "Imported", "Cloned")
+        || !world(W::Activate, "Cloned")
+        || !world(W::Rename, "Cloned", "Renamed")
+        || !content::saveBytes(root.filePath("worlds/Old 世界/db/CURRENT"), "modified")
+        || !world(W::Restore, original, snapshots.front())
+        || content::boundedRead(root.filePath("worlds/Old 世界/db/CURRENT"), 640) != "MANIFEST-000001\n"
+        || !world(W::Remove, "Imported")
+        || readServerProperties(server.directory).value("level-name") != "Renamed"
+        || content::discoverWorlds(server).size() != 2)
+        return fail("World export/import, activation, rename, snapshot restore, or removal failed.");
+    std::fprintf(stderr, "Synthetic world discovery, transfer and snapshot operations: %lld ms\n", static_cast<long long>(clock.elapsed()));
+    clock.restart();
+    if (bundledArtwork(":/artwork/dashboard_landscape.jpg", {780, 260}, 2.0).isNull()
+        || !bundledArtwork(":/artwork/missing.jpg", {200, 200}).isNull())
+        return fail("Artwork loading or missing-asset fallback failed.");
+    std::fprintf(stderr, "High-DPI bundle artwork decode and resize: %lld ms\n", static_cast<long long>(clock.elapsed()));
+
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
+    const auto screenshots = qEnvironmentVariable("ENDSTONE_TEST_SCREENSHOTS");
+    const auto capture = [&](MainWindow &window, const QString &name) {
+        return screenshots.isEmpty() || window.grab().save(QDir(screenshots).filePath("phase7-" + name + ".png"));
+    };
+    QSettings().setValue("appearance/animations", false);
+    MainWindow window(nullptr, temp.filePath("registry"));
+    window.resize(1536, 1024);
+    window.show();
+    QApplication::processEvents();
+    const Page pages[]{Page::Dashboard, Page::Console, Page::Servers, Page::Players, Page::Plugins, Page::Addons,
+        Page::Performance, Page::Configuration, Page::Worlds, Page::Files, Page::Settings};
+    for (const auto page : pages) {
+        auto *nav = window.findChild<QToolButton *>(pageIcon(page) + "Nav");
+        if (!nav || !nav->isVisible()) return fail("Navigation button unavailable.");
+        nav->click();
+        QEventLoop events;
+        QTimer::singleShot(160, &events, &QEventLoop::quit);
+        events.exec();
+        if (!capture(window, pageIcon(page))) return fail("Could not capture the UI page.");
+    }
+    window.findChild<QToolButton *>("dashboardNav")->click();
+    window.resize(1280, 720);
+    QApplication::processEvents();
+    if (!capture(window, "compact-layout")) return fail("Could not capture compact layout.");
+    auto *toggle = window.findChild<QToolButton *>("sidebarToggle");
+    if (!toggle) return fail("Compact sidebar toggle missing.");
+    toggle->click();
+    QApplication::processEvents();
+    if (!capture(window, "compact-sidebar")) return fail("Could not capture compact sidebar.");
+    if (!screenshots.isEmpty()) {
+        MainWindow empty(nullptr, temp.filePath("empty-registry"));
+        empty.resize(1536, 1024);
+        empty.show();
+        QApplication::processEvents();
+        if (!capture(empty, "no-server")) return fail("Could not capture dashboard with no server.");
+    }
+    return 0;
+}
