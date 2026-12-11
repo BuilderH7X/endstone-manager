@@ -1,0 +1,207 @@
+#include "ui/components/Sidebar.hpp"
+#include "ui/components/Controls.hpp"
+
+#include <QCoreApplication>
+#include <QFrame>
+#include <QLabel>
+#include <QPainter>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace {
+constexpr int expandedWidth = 216;
+constexpr int collapsedWidth = 62;
+constexpr int rowHeight = 39;
+constexpr const char *titles[] = {"Dashboard", "Console", "Servers", "Players", "Plugins",
+    "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings"};
+constexpr const char *icons[] = {"dashboard", "console", "servers", "players", "plugins",
+    "configuration", "worlds", "files", "backups", "scheduler", "settings"};
+static_assert(std::size(titles) == static_cast<int>(Page::Count));
+static_assert(std::size(icons) == std::size(titles));
+
+class NavigationButton final : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+
+    void setAppearance(const Theme &theme, bool selected, const QString &iconName)
+    {
+        textColor_ = selected ? theme.accent : theme.text;
+        setIcon(interfaceIcon(iconName, selected ? theme.accent : theme.muted));
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (underMouse() || hasFocus()) {
+            QColor tint = palette().color(QPalette::WindowText);
+            tint.setAlpha(hasFocus() ? 23 : 12);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(tint);
+            painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 7, 7);
+        }
+        icon().paint(&painter, 10, (height() - 20) / 2, 20, 20);
+        painter.setPen(textColor_);
+        painter.drawText(rect().adjusted(41, 0, 0, 0), Qt::AlignVCenter, text());
+    }
+
+private:
+    QColor textColor_;
+};
+}
+
+QString pageTitle(Page page)
+{
+    return QCoreApplication::translate("Navigation", titles[static_cast<int>(page)]);
+}
+
+QString pageIcon(Page page)
+{
+    return QString::fromLatin1(icons[static_cast<int>(page)]);
+}
+
+Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)),
+    indicator_(new QWidget(contents_)), widthAnimation_(this, "minimumWidth"),
+    indicatorAnimation_(indicator_, "geometry")
+{
+    setObjectName("sidebar");
+    setAttribute(Qt::WA_StyledBackground);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    setFixedWidth(expandedWidth);
+    contents_->setFixedWidth(expandedWidth - 1);
+    indicator_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    indicator_->lower();
+    indicatorAnimation_.setDuration(200);
+    indicatorAnimation_.setEasingCurve(QEasingCurve::OutCubic);
+    widthAnimation_.setDuration(245);
+    widthAnimation_.setEasingCurve(QEasingCurve::InOutCubic);
+    connect(&widthAnimation_, &QPropertyAnimation::valueChanged, this, [this](const QVariant &value) {
+        setFixedWidth(value.toInt());
+    });
+
+    auto *layout = new QVBoxLayout(contents_);
+    layout->setContentsMargins(11, 10, 11, 12);
+    layout->setSpacing(3);
+    toggle_ = iconButton("chevron", tr("Collapse sidebar"), theme_.muted);
+    toggle_->setObjectName("sidebarToggle");
+    connect(toggle_, &QToolButton::clicked, this, [this] { setExpanded(!expanded_); });
+    auto *header = new QHBoxLayout;
+    header->addWidget(toggle_);
+    header->addWidget(label(tr("Workspace"), "caption"));
+    header->addStretch();
+    layout->addLayout(header);
+    layout->addSpacing(8);
+    for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
+        const auto page = static_cast<Page>(i);
+        auto *button = new NavigationButton;
+        buttons_[i] = button;
+        button->setObjectName(pageIcon(page) + "Nav");
+        button->setText(pageTitle(page));
+        button->setAccessibleName(pageTitle(page));
+        button->setFixedHeight(rowHeight);
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setFocusPolicy(Qt::StrongFocus);
+        button->setCheckable(true);
+        button->setAutoExclusive(true);
+        connect(button, &QToolButton::clicked, this, [this, page] {
+            if (pageRequested)
+                pageRequested(page);
+        });
+        layout->addWidget(button);
+    }
+    layout->addStretch();
+
+    auto *server = new QHBoxLayout;
+    server->setContentsMargins(4, 2, 0, 2);
+    server->setSpacing(10);
+    auto *tile = panel("iconTile");
+    tile->setFixedSize(30, 30);
+    auto *tileLayout = new QHBoxLayout(tile);
+    tileLayout->setContentsMargins(0, 0, 0, 0);
+    serverIcon_ = label({});
+    tileLayout->addWidget(serverIcon_, 0, Qt::AlignCenter);
+    server->addWidget(tile);
+    auto *serverLabels = new QVBoxLayout;
+    serverLabels->setSpacing(2);
+    serverLabels->addWidget(label(tr("Local server"), "smallStrong"));
+    serverStatus_ = label(tr("Demo instance"), "caption");
+    serverLabels->addWidget(serverStatus_);
+    server->addLayout(serverLabels, 1);
+    layout->addLayout(server);
+    setAppearance(theme_, true);
+}
+
+void Sidebar::select(Page page)
+{
+    selected_ = page;
+    auto *button = buttons_[static_cast<int>(page)];
+    button->setChecked(true);
+    for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
+        const auto item = static_cast<Page>(i);
+        static_cast<NavigationButton *>(buttons_[i])->setAppearance(theme_, item == page, pageIcon(item));
+    }
+    const QRect target = button->geometry();
+    indicatorAnimation_.stop();
+    if (!animated_ || !indicatorPlaced_) {
+        indicator_->setGeometry(target);
+    } else if (indicator_->geometry() != target) {
+        indicatorAnimation_.setStartValue(indicator_->geometry());
+        indicatorAnimation_.setEndValue(target);
+        indicatorAnimation_.start();
+    }
+    indicatorPlaced_ = true;
+}
+
+void Sidebar::setExpanded(bool expanded)
+{
+    expanded_ = expanded;
+    widthAnimation_.stop();
+    const int target = expanded ? expandedWidth : collapsedWidth;
+    if (animated_ && width() != target) {
+        widthAnimation_.setStartValue(width());
+        widthAnimation_.setEndValue(target);
+        widthAnimation_.start();
+    } else {
+        setFixedWidth(target);
+    }
+
+    const QString description = expanded ? tr("Collapse sidebar") : tr("Expand sidebar");
+    toggle_->setToolTip(description);
+    toggle_->setAccessibleName(description);
+    QPixmap arrow = interfaceIcon("chevron", theme_.muted).pixmap(QSize(18, 18), devicePixelRatioF());
+    if (!expanded)
+        arrow = arrow.transformed(QTransform().rotate(180));
+    toggle_->setIcon(QIcon(arrow));
+    for (auto *button : buttons_)
+        button->setToolTip(expanded ? QString{} : button->text());
+}
+
+void Sidebar::setAppearance(const Theme &theme, bool animated)
+{
+    theme_ = theme;
+    animated_ = animated;
+    indicator_->setStyleSheet(QString("background: %1; border-left: 2px solid %2; border-radius: 7px;")
+        .arg(theme.selection.name(), theme.accent.name()));
+    serverIcon_->setPixmap(interfaceIcon("servers", theme.accent).pixmap(QSize(17, 17), devicePixelRatioF()));
+    setExpanded(expanded_);
+    select(selected_);
+}
+
+void Sidebar::setServerStatus(const QString &status)
+{
+    serverStatus_->setText(status);
+}
+
+void Sidebar::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (contents_->height() != height()) {
+        contents_->setFixedHeight(height());
+        contents_->layout()->activate();
+        indicatorPlaced_ = false;
+        select(selected_);
+    }
+}

@@ -1,0 +1,45 @@
+#pragma once
+
+#include "ui/themes/Theme.hpp"
+
+#include <QPropertyAnimation>
+#include <QWidget>
+#include <array>
+#include <functional>
+
+class QLabel;
+class QToolButton;
+
+enum class Page { Dashboard, Console, Servers, Players, Plugins, Configuration,
+                  Worlds, Files, Backups, Scheduler, Settings, Count };
+
+QString pageTitle(Page page);
+QString pageIcon(Page page);
+
+class Sidebar final : public QWidget {
+public:
+    explicit Sidebar(QWidget *parent = nullptr);
+    void select(Page page);
+    void setExpanded(bool expanded);
+    void setAppearance(const Theme &theme, bool animated);
+    void setServerStatus(const QString &status);
+    std::function<void(Page)> pageRequested;
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
+private:
+    QWidget *contents_;
+    QWidget *indicator_;
+    QLabel *serverIcon_;
+    QLabel *serverStatus_;
+    QToolButton *toggle_;
+    std::array<QToolButton *, static_cast<int>(Page::Count)> buttons_{};
+    QPropertyAnimation widthAnimation_;
+    QPropertyAnimation indicatorAnimation_;
+    Theme theme_ = Theme::make(false);
+    Page selected_ = Page::Dashboard;
+    bool expanded_ = true;
+    bool animated_ = true;
+    bool indicatorPlaced_ = false;
+};
