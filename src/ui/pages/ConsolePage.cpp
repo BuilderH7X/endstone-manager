@@ -573,7 +573,166 @@ void ConsolePage::reloadPreferences()
     delegate_->consoleFont = font;
     command_->setFont(font);
     output_->setUniformItemSizes(!preferences_.wrap);
-    output_…1314 tokens truncated…
+    output_->doItemsLayout();
+    output_->viewport()->update();
+}
+
+void ConsolePage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    statusTimer_.start();
+    updateBatch();
+    if (server_ && !viewState().paused)
+        scheduleSearch();
+}
+
+void ConsolePage::hideEvent(QHideEvent *event)
+{
+    statusTimer_.stop();
+    debounce_.stop();
+    catchUp_.stop();
+    if (cancelSearch_) cancelSearch_->store(true);
+    ++revision_;
+    QWidget::hideEvent(event);
+}
+
+void ConsolePage::scheduleSearch()
+{
+    if (restoring_)
+        return;
+    ++revision_;
+    if (cancelSearch_) cancelSearch_->store(true);
+    auto &query = viewState().query;
+    query.severity = severity_->currentData().toInt();
+    query.category = category_->currentData().toInt();
+    query.source = source_->currentData().toString();
+    query.plugin = plugin_->text();
+    query.minutes = timeRange_->currentData().toInt();
+    query.text = search_->text();
+    query.sensitive = case_->isChecked();
+    query.wholeWord = whole_->isChecked();
+    query.regex = regex_->isChecked();
+    matchRow_ = -1;
+    if (isVisible())
+        debounce_.start();
+}
+
+void ConsolePage::findMatches()
+{
+    if (!isVisible() || watcher_.isRunning())
+        return;
+    auto &state = viewState();
+    const auto error = state.query.prepare();
+    if (!error.isEmpty()) {
+        searchStatus_->setText(tr("Invalid search"));
+        searchStatus_->setToolTip(error);
+        return;
+    }
+    searchStatus_->setToolTip({});
+    if (!server_) {
+        updateStats();
+        return;
+    }
+    if (state.paused && last_ != 0)
+        return;
+    const auto snapshot = server_->logs();
+    const auto now = QDateTime::currentDateTime();
+    const auto query = state.query;
+    const auto revision = revision_;
+    const auto cutoff = state.cleared;
+    const auto latest = server_->sequence();
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    cancelSearch_ = cancel;
+    searchStatus_->setText(tr("Searching…"));
+    watcher_.setFuture(QtConcurrent::run([snapshot, now, query, revision, latest, cutoff, cancel] {
+        SearchResult result;
+        result.last = latest;
+        result.revision = revision;
+        for (const auto &entry : snapshot) {
+            if (cancel->load(std::memory_order_relaxed))
+                break;
+            if (entry->sequence > cutoff && query.accepts(*entry, now))
+                result.entries.push_back(entry);
+        }
+        return result;
+    }));
+}
+
+void ConsolePage::finishSearch()
+{
+    auto result = watcher_.result();
+    if (!server_ || !isVisible())
+        return;
+    if (result.revision != revision_) {
+        debounce_.start();
+        return;
+    }
+    auto &state = viewState();
+    const auto visible = model_->at(output_->indexAt(QPoint(1, 1)).row());
+    const auto anchor = last_ != 0 && visible && !nearBottom(output_) ? visible->sequence : state.anchor;
+    delegate_->query = state.query;
+    autoMoving_ = true;
+    model_->replace(std::move(result.entries));
+    last_ = result.last;
+    if (anchor)
+        output_->scrollTo(model_->index(model_->rowFor(anchor)), QAbstractItemView::PositionAtTop);
+    else if (state.follow && state.query.text.isEmpty() && !state.paused)
+        output_->scrollToBottom();
+    state.anchor = 0;
+    autoMoving_ = false;
+    searchStatus_->setText({});
+    updateBatch();
+}
+
+void ConsolePage::updateBatch()
+{
+    if (!server_ || !isVisible())
+        return;
+    auto &state = viewState();
+    if (state.paused || watcher_.isRunning() || debounce_.isActive()) {
+        updateStats();
+        return;
+    }
+    const auto &retained = server_->logs();
+    if (retained.empty()) {
+        updateStats();
+        return;
+    }
+    const auto first = retained.front()->sequence;
+    const auto start = qMax(qMax(last_, state.cleared) + 1, first);
+    const quint64 batch = delegate_->query.regex || delegate_->query.wholeWord ? 400 : 2400;
+    const auto end = qMin(server_->sequence(), start + batch - 1);
+    const bool following = state.follow && nearBottom(output_) && state.query.text.isEmpty();
+    const auto oldTop = model_->at(output_->indexAt(QPoint(1, 1)).row());
+    QList<LogPtr> match;
+    const auto now = QDateTime::currentDateTime();
+    for (quint64 id = start; id <= end; ++id) {
+        const auto &entry = retained[static_cast<std::size_t>(id - first)];
+        if (delegate_->query.accepts(*entry, now))
+            match.append(entry);
+    }
+    autoMoving_ = true;
+    model_->expire(first);
+    model_->append(match);
+    if (following) {
+        if (!match.isEmpty())
+            output_->scrollToBottom();
+        state.seen = qMax(last_, end);
+    } else if (oldTop && oldTop->sequence < first) {
+        output_->scrollToTop();
+    }
+    autoMoving_ = false;
+    last_ = qMax(last_, end);
+    if (end < server_->sequence() && !catchUp_.isActive())
+        catchUp_.start(qMin(preferences_.interval, 12));
+    updateStats();
+}
+
+void ConsolePage::updateStats()
+{
+    if (!server_) {
+        stats_->setText(tr("Select a server to view its console."));
+        latest_->hide();
         return;
     }
     const auto disk = server_->diskStatus();
