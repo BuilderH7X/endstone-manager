@@ -41,3 +41,8 @@ The CTest smoke test uses Qt's offscreen platform and temporary settings. It cov
 The remaining service directories are reserved for later phases. Real Endstone installation and process management begin in Phase 2. Follow the [official Endstone documentation](https://endstone.dev/) and [upstream repository](https://github.com/EndstoneMC/endstone) for integration work.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the fork and pull request workflow.
+
+## Contributors
+
+- [BuilderH7X](https://github.com/BuilderH7X) created the project concept and maintains the repository.
+- [Codex](https://github.com/codex) implemented the Phase 1 preview and set up the build and contribution workflow.
