@@ -1,18 +1,20 @@
 #include "ui/components/PerformanceGraph.hpp"
 
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QToolTip>
 #include <algorithm>
 #include <cmath>
 
 PerformanceGraph::PerformanceGraph(QWidget *parent) : QWidget(parent)
 {
-    setMinimumHeight(166);
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    setAccessibleName(tr("Server CPU and memory usage"));
+    setMinimumHeight(200);
+    setMouseTracking(true);
+    setAccessibleName(tr("Measured server resource history"));
     animation_.setStartValue(0.0);
     animation_.setEndValue(1.0);
-    animation_.setDuration(490);
+    animation_.setDuration(280);
     animation_.setEasingCurve(QEasingCurve::OutCubic);
     connect(&animation_, &QVariantAnimation::valueChanged, this, [this] { update(); });
 }
@@ -21,86 +23,224 @@ void PerformanceGraph::setAppearance(const Theme &theme, bool animated)
 {
     theme_ = theme;
     animated_ = animated;
-    if (!animated_)
-        animation_.stop();
+    if (!animated_) animation_.stop();
     update();
 }
 
-void PerformanceGraph::setSamples(const std::deque<Sample> &samples)
+void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qint64 now, int seconds, int interval,
+                                  Metric metric, bool perCore, bool privateMemory, bool transition)
 {
+    const bool hadPoints = !points_.empty();
+    previousNow_ = transition ? now : qMax(now - interval, now_);
+    now_ = now;
+    range_ = seconds;
+    metric_ = metric;
+    privateMemory_ = privateMemory;
+    hover_ = -1;
+    stats_ = {};
+    points_.clear();
+    const auto first = std::lower_bound(history.cbegin(), history.cend(), now - seconds * 1000LL,
+        [](const ResourceSample &sample, qint64 value) { return sample.monotonicMs < value; });
+    const auto measurements = [&](const ResourceSample &sample) -> std::array<std::optional<double>, 2> {
+        const auto cpu = perCore ? sample.coreCpu : sample.cpu;
+        const auto mem = privateMemory ? sample.process.privateCommit : sample.process.workingSet;
+        switch (metric) {
+        case Metric::Combined: return {cpu, mem};
+        case Metric::Cpu: return {cpu, std::nullopt};
+        case Metric::Memory: return {std::nullopt, mem};
+        case Metric::Io: return {sample.readRate, sample.writeRate};
+        case Metric::Processes: return {sample.process.processCount, std::nullopt};
+        }
+        return {};
+    };
+    std::vector<Point> bucket;
+    const qint64 bucketMs = qMax<qint64>(interval, seconds * 1000LL / qMax(90, width() / 3));
+    // Keep endpoints and both series' extrema in each bucket.
+    const auto flush = [&] {
+        if (bucket.empty()) return;
+        std::array<std::size_t, 6> indices{0, bucket.size() - 1, 0, 0, 0, 0};
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            for (std::size_t i = 1; i < bucket.size(); ++i) {
+                if (bucket[i].values[axis] < bucket[indices[2 + axis * 2]].values[axis]) indices[2 + axis * 2] = i;
+                if (bucket[i].values[axis] > bucket[indices[3 + axis * 2]].values[axis]) indices[3 + axis * 2] = i;
+            }
+        }
+        std::ranges::sort(indices);
+        const auto distinct = std::ranges::unique(indices);
+        for (auto it = indices.begin(); it != distinct.begin(); ++it) points_.push_back(bucket[*it]);
+        bucket.clear();
+    };
+    for (auto it = first; it != history.cend(); ++it) {
+        const auto &s = *it;
+        const bool gap = it == first || s.session != std::prev(it)->session
+            || s.monotonicMs - std::prev(it)->monotonicMs > interval * 3LL;
+        Point point{s.monotonicMs, s.session, s.time, measurements(s), gap};
+        for (std::size_t i = 0; i < 2; ++i) {
+            if (!point.values[i]) continue;
+            auto &stat = stats_[i];
+            const double value = *point.values[i];
+            stat.minimum = stat.count ? qMin(stat.minimum, value) : value;
+            stat.maximum = stat.count ? qMax(stat.maximum, value) : value;
+            stat.sum += value;
+            ++stat.count;
+        }
+        if (!bucket.empty()) {
+            const auto &last = bucket.back();
+            if (gap || point.ms / bucketMs != last.ms / bucketMs
+                || bool(point.values[0]) != bool(last.values[0]) || bool(point.values[1]) != bool(last.values[1])) flush();
+        }
+        bucket.push_back(std::move(point));
+    }
+    flush();
+    for (std::size_t i = 0; i < 2; ++i) {
+        const bool cpu = i == 0 && (metric == Metric::Cpu || metric == Metric::Combined);
+        if (cpu && !perCore) { scale_[i] = 100; continue; }
+        const double minimum = metric == Metric::Memory || (metric == Metric::Combined && i == 1) ? 1048576 : 1;
+        const double target = qMax(minimum, stats_[i].maximum * 1.12);
+        const double base = std::pow(10.0, std::floor(std::log10(target)));
+        const double rounded = (target <= base * 2 ? 2 : target <= base * 5 ? 5 : 10) * base;
+        if (transition || target > scale_[i] || target < scale_[i] / 3) scale_[i] = rounded;
+    }
     animation_.stop();
-    previous_ = std::move(current_);
-    current_.assign(samples.begin(), samples.end());
-    if (animated_ && isVisible() && previous_.size() == current_.size())
-        animation_.start();
-    update();
+    if (animated_ && isVisible() && !points_.empty()) animation_.start();
+    else if (hadPoints || !points_.empty() || transition) update();
+}
+
+QRectF PerformanceGraph::plot() const { return QRectF(rect()).adjusted(68, 13, -72, -48); }
+
+QString PerformanceGraph::axisLabel(int axis, std::optional<double> value) const
+{
+    if (!value) return tr("N/A");
+    if (metric_ == Metric::Io) return formatRate(value);
+    if (metric_ == Metric::Memory || (metric_ == Metric::Combined && axis == 1))
+        return formatBytes(static_cast<quint64>(*value));
+    if (metric_ == Metric::Processes) return QString::number(*value, 'f', 0);
+    return formatPercent(value);
+}
+
+QString PerformanceGraph::seriesName(int axis) const
+{
+    if (metric_ == Metric::Io) return axis == 0 ? tr("Read") : tr("Write");
+    if (metric_ == Metric::Processes) return tr("Processes");
+    if (axis == 0) return tr("CPU");
+    return privateMemory_ ? tr("Commit") : tr("RAM");
 }
 
 void PerformanceGraph::paintEvent(QPaintEvent *)
 {
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    QFont font = painter.font();
-    font.setPixelSize(11);
-    painter.setFont(font);
-    const QRectF plot = QRectF(rect()).adjusted(34, 12, -31, -26);
-    if (current_.empty()) {
-        painter.setPen(theme_.muted);
-        painter.drawText(rect(), Qt::AlignCenter, tr("CPU, RAM, TPS and MSPT are unavailable"));
+    ++paints_;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const auto area = plot();
+    if (area.width() <= 10 || area.height() <= 10) return;
+    p.setPen(theme_.muted);
+    if (!stats_[0].count && !stats_[1].count) {
+        p.drawText(rect(), Qt::AlignCenter, tr("No measurements in this range"));
         return;
     }
-    if (plot.width() < 10 || current_.size() < 2)
-        return;
-
+    const bool running = animation_.state() == QAbstractAnimation::Running;
+    const double t = running ? animation_.currentValue().toDouble() : 1;
+    const auto viewportTime = previousNow_ + (now_ - previousNow_) * t;
+    const auto x = [&](qint64 ms) { return area.right() - (viewportTime - ms) * area.width() / (range_ * 1000.0); };
     for (int i = 0; i <= 4; ++i) {
-        const double y = plot.top() + plot.height() * i / 4;
-        painter.setPen(theme_.border);
-        painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-        painter.setPen(theme_.muted);
-        painter.drawText(QRectF(0, y - 7, 25, 14), Qt::AlignRight | Qt::AlignVCenter,
-                         QString::number(24 - i * 6) + "%");
-        painter.drawText(QRectF(plot.right() + 8, y - 7, 23, 14), Qt::AlignLeft | Qt::AlignVCenter,
-                         QString::number(4 - i) + " G");
+        const auto y = area.top() + area.height() * i / 4;
+        p.setPen(theme_.border);
+        p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y));
+        p.setPen(theme_.muted);
+        const int left = stats_[0].count ? 0 : 1;
+        p.drawText(QRectF(0, y - 10, area.left() - 8, 20), Qt::AlignVCenter | Qt::AlignRight,
+                   axisLabel(left, scale_[left] * (4 - i) / 4));
+        if (stats_[0].count && stats_[1].count)
+            p.drawText(QRectF(area.right() + 8, y - 10, width() - area.right() - 8, 20),
+                       Qt::AlignVCenter, axisLabel(1, scale_[1] * (4 - i) / 4));
+        const auto position = area.left() + area.width() * i / 4;
+        p.drawText(QRectF(position - 35, area.bottom() + 7, 70, 16), Qt::AlignCenter,
+                   i == 4 ? tr("Now") : (range_ <= 60 ? tr("−%1 s").arg(range_ * (4 - i) / 4)
+                                                    : tr("−%1 min").arg(range_ * (4 - i) / 240.0, 0, 'g', 3)));
     }
-    for (int i = 0; i <= 4; ++i) {
-        const double x = plot.left() + plot.width() * i / 4;
-        painter.drawText(QRectF(x - 20, plot.bottom() + 8, 40, 17), Qt::AlignCenter,
-                         i == 4 ? tr("Now") : tr("−%1s").arg(60 - i * 15));
-    }
-
-    const double amount = animation_.state() == QAbstractAnimation::Running
-        ? animation_.currentValue().toDouble() : 1.0;
-    const auto drawSeries = [&](double Sample::*member, double maximum, const QColor &color) {
-        QPainterPath line;
-        for (std::size_t i = 0; i < current_.size(); ++i) {
-            const double reading = amount >= 1.0 ? current_[i].*member
-                : std::lerp(previous_[i].*member, current_[i].*member, amount);
-            const double x = plot.left() + plot.width() * i / (current_.size() - 1);
-            const double y = plot.bottom() - plot.height() * std::clamp(reading / maximum, 0.0, 1.0);
-            if (i == 0)
-                line.moveTo(x, y);
-            else
-                line.lineTo(x, y);
+    p.save();
+    p.setClipRect(area.adjusted(-1, -2, 1, 2));
+    if (running && previousNow_ == now_) p.setOpacity(0.25 + 0.75 * t);
+    const QColor series[]{theme_.accent, theme_.info};
+    for (std::size_t s = 0; s < 2; ++s) {
+        QPainterPath path;
+        bool connected = false, havePoint = false;
+        QPointF latest;
+        for (const auto &point : points_) {
+            if (!point.values[s]) { connected = false; continue; }
+            latest = QPointF(x(point.ms), area.bottom() - area.height() * *point.values[s] / scale_[s]);
+            if (connected && !point.gap) path.lineTo(latest);
+            else path.moveTo(latest);
+            connected = havePoint = true;
         }
-        QPainterPath fill = line;
-        fill.lineTo(plot.bottomRight());
-        fill.lineTo(plot.bottomLeft());
-        fill.closeSubpath();
-        QLinearGradient gradient(plot.topLeft(), plot.bottomLeft());
-        auto tint = color;
-        tint.setAlpha(51);
-        gradient.setColorAt(0, tint);
-        tint.setAlpha(4);
-        gradient.setColorAt(1, tint);
-        painter.fillPath(fill, gradient);
-        painter.setPen(QPen(color, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawPath(line);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(color);
-        painter.drawEllipse(line.currentPosition(), 3.0, 3.0);
-    };
+        p.setPen(QPen(series[s], 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(path);
+        if (havePoint) { p.setBrush(series[s]); p.drawEllipse(latest, 2.5, 2.5); p.setBrush(Qt::NoBrush); }
+    }
+    for (std::size_t i = 1; i < points_.size(); ++i) {
+        if (points_[i].session == points_[i - 1].session) continue;
+        const auto restart = x(points_[i].ms);
+        p.setPen(QPen(theme_.warning, 1, Qt::DashLine));
+        p.drawLine(QPointF(restart, area.top()), QPointF(restart, area.bottom()));
+    }
+    if (hover_ >= 0 && hover_ < static_cast<int>(points_.size())) {
+        const auto mark = x(points_[hover_].ms);
+        p.setPen(QPen(theme_.muted, 1, Qt::DashLine));
+        p.drawLine(QPointF(mark, area.top()), QPointF(mark, area.bottom()));
+    }
+    p.restore();
+    QStringList summary;
+    for (int i = 0; i < 2; ++i) {
+        const auto &s = stats_[i];
+        if (!s.count) continue;
+        summary.append(tr("%1  min %2  avg %3  max %4").arg(seriesName(i), axisLabel(i, s.minimum),
+            axisLabel(i, s.sum / s.count), axisLabel(i, s.maximum)));
+    }
+    p.setPen(theme_.muted);
+    p.drawText(QRectF(0, height() - 20, width(), 18), Qt::AlignCenter, summary.join(QStringLiteral("    ·    ")));
+}
 
-    drawSeries(&Sample::memory, 4.0, theme_.info);
-    drawSeries(&Sample::cpu, 24.0, theme_.accent);
+void PerformanceGraph::mouseMoveEvent(QMouseEvent *event)
+{
+    const auto area = plot();
+    if (points_.empty() || !area.contains(event->position())) { leaveEvent(nullptr); return; }
+    const bool animating = animation_.state() == QAbstractAnimation::Running;
+    const auto viewport = animating
+        ? previousNow_ + (now_ - previousNow_) * animation_.currentValue().toDouble() : double(now_);
+    const auto time = viewport - (area.right() - event->position().x()) * range_ * 1000 / area.width();
+    auto it = std::lower_bound(points_.begin(), points_.end(), time, [](const Point &p, double time) { return p.ms < time; });
+    if (it == points_.end() || (it != points_.begin() && time - std::prev(it)->ms < it->ms - time)) --it;
+    hover_ = static_cast<int>(it - points_.begin());
+    QStringList values;
+    for (int axis = 0; axis < 2; ++axis) {
+        if ((axis == 1 && (metric_ == Metric::Cpu || metric_ == Metric::Processes))
+            || (axis == 0 && metric_ == Metric::Memory)) continue;
+        auto value = axisLabel(axis, it->values[axis]);
+        if (it->values[axis]) {
+            if (metric_ == Metric::Memory || (metric_ == Metric::Combined && axis == 1))
+                value = tr("%1 (%2 bytes)").arg(value, QString::number(static_cast<quint64>(*it->values[axis])));
+            else if (metric_ != Metric::Processes)
+                value = QString::number(*it->values[axis], 'g', 10)
+                    + (metric_ == Metric::Io ? tr(" B/s") : QStringLiteral("%"));
+        }
+        values.append(seriesName(axis) + QStringLiteral("  ") + value);
+    }
+    QToolTip::showText(event->globalPosition().toPoint(), tr("%1 · Session %2\n%3")
+        .arg(it->time.toString("HH:mm:ss.zzz")).arg(it->session)
+        .arg(values.join(QStringLiteral("\n"))), this);
+    update();
+}
+
+void PerformanceGraph::leaveEvent(QEvent *)
+{
+    hover_ = -1;
+    QToolTip::hideText();
+    update();
+}
+
+void PerformanceGraph::hideEvent(QHideEvent *event)
+{
+    animation_.stop();
+    hover_ = -1;
+    QWidget::hideEvent(event);
 }

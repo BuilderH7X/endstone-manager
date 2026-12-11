@@ -7,5 +7,6 @@ class SettingsPage final : public QWidget {
 public:
     SettingsPage(bool light, bool animations, std::function<void(bool)> themeChanged,
                  std::function<void(bool)> animationsChanged, std::function<void()> consoleSettings,
+                 std::function<void()> resourceSettings,
                  QWidget *parent = nullptr);
 };

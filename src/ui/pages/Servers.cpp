@@ -1,4 +1,5 @@
 #include "ui/pages/Servers.hpp"
+#include "monitoring/MonitoringService.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/components/Controls.hpp"
 
@@ -21,7 +22,8 @@
 
 class ServerCard final : public QFrame {
 public:
-    ServerCard(ServerProcess &server, QWidget *parent) : QFrame(parent), server_(server)
+    ServerCard(ServerProcess &server, MonitoringService &monitor, QWidget *parent)
+        : QFrame(parent), server_(server), monitor_(monitor)
     {
         setObjectName("card");
         setProperty("serverCard", true);
@@ -44,6 +46,9 @@ public:
         metadata_ = label({}, "caption");
         metadata_->setWordWrap(true);
         layout->addWidget(metadata_);
+        resources_ = label({}, "caption");
+        resources_->setWordWrap(true);
+        layout->addWidget(resources_);
         details_ = label({}, "muted");
         details_->setWordWrap(true);
         details_->hide();
@@ -101,6 +106,14 @@ public:
         connect(&server_, &ServerProcess::stateChanged, this, &ServerCard::refresh);
         connect(&server_, &ServerProcess::metadataChanged, this, &ServerCard::refresh);
         connect(&server_, &ServerProcess::tick, this, &ServerCard::updateStatus);
+        connect(&monitor_, &MonitoringService::sampled, this, [this] {
+            if (!removing_ && isVisible())
+                updateResources();
+        });
+        connect(&monitor_, &MonitoringService::preferencesChanged, this, [this] {
+            if (!removing_)
+                updateResources();
+        });
     }
 
     void setAppearance(const Theme &theme, bool animated)
@@ -192,6 +205,7 @@ public:
         remove_->setEnabled(idle);
         erase_->setEnabled(idle);
         updateStatus();
+        updateResources();
     }
 
     void updateStatus()
@@ -205,6 +219,28 @@ public:
         dot_->setStatus(color, animated_ && isVisible() && transitionalStatus(state));
     }
 
+    void updateResources()
+    {
+        const auto &prefs = monitor_.preferences();
+        const auto *data = monitor_.data(server_.definition().id);
+        const auto *sample = data && !data->stopped && data->session == server_.session() && server_.running()
+            ? data->latest() : nullptr;
+        resources_->setVisible(prefs.enabled);
+        if (!prefs.enabled)
+            return;
+        if (!sample) {
+            resources_->setText(server_.running() ? tr("Waiting for resource sample") : tr("Monitoring idle"));
+            resources_->setToolTip({});
+            return;
+        }
+        resources_->setText(tr("CPU %1 · RAM %2 · Processes %3%4").arg(
+            formatPercent(prefs.coreCpu ? sample->coreCpu : sample->cpu),
+            formatBytes(prefs.privateMemory ? sample->process.privateCommit : sample->process.workingSet),
+            sample->process.processCount ? QString::number(*sample->process.processCount) : tr("N/A"),
+            data->pressure() ? tr(" · Resource warning") : QString()));
+        resources_->setToolTip(data->recentAlerts.isEmpty() ? QString() : data->recentAlerts.front());
+    }
+
     std::function<void()> select, openConsole, forceStop;
     std::function<void(ServerWizard::Mode)> edit;
     std::function<void(bool)> remove;
@@ -214,8 +250,10 @@ protected:
     void showEvent(QShowEvent *event) override
     {
         QFrame::showEvent(event);
-        if (!removing_)
+        if (!removing_) {
             updateStatus();
+            updateResources();
+        }
     }
     void hideEvent(QHideEvent *event) override
     {
@@ -226,10 +264,11 @@ protected:
 
 private:
     ServerProcess &server_;
+    MonitoringService &monitor_;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
     bool removing_ = false;
-    QLabel *pageIcon_, *name_, *status_, *metadata_, *details_;
+    QLabel *pageIcon_, *name_, *status_, *metadata_, *details_, *resources_;
     StatusDot *dot_;
     QList<ActionButton *> buttons_;
     ActionButton *select_, *start_, *stop_, *restart_, *edit_;
@@ -237,7 +276,8 @@ private:
     QAction *update_, *duplicate_, *force_, *cancelRetry_, *remove_, *erase_;
 };
 
-ServersPage::ServersPage(ServerManager &manager, QWidget *parent) : QWidget(parent), manager_(manager)
+ServersPage::ServersPage(ServerManager &manager, MonitoringService &monitor, QWidget *parent)
+    : QWidget(parent), manager_(manager), monitor_(monitor)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 23, 28, 24);
@@ -321,7 +361,7 @@ void ServersPage::refresh()
         const auto id = server->definition().id;
         if (cards_.contains(id))
             continue;
-        auto *card = new ServerCard(*server, content_);
+        auto *card = new ServerCard(*server, monitor_, content_);
         cards_.insert(id, card);
         card->setAppearance(theme_, animated_);
         card->select = [this, id] { manager_.select(id); };

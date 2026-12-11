@@ -8,7 +8,7 @@
 
 SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)> themeChanged,
                            std::function<void(bool)> animationsChanged, std::function<void()> consoleSettings,
-                           QWidget *parent) : QWidget(parent)
+                           std::function<void()> resourceSettings, QWidget *parent) : QWidget(parent)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 23, 28, 24);
@@ -51,5 +51,9 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     console->setAppearance(Theme::make(light), animations);
     connect(console, &QPushButton::clicked, this, std::move(consoleSettings));
     layout->addWidget(console, 0, Qt::AlignLeft);
+    auto *resources = new ActionButton(tr("Resource monitoring"), "dashboard");
+    resources->setAppearance(Theme::make(light), animations);
+    connect(resources, &QPushButton::clicked, this, std::move(resourceSettings));
+    layout->addWidget(resources, 0, Qt::AlignLeft);
     layout->addStretch();
 }

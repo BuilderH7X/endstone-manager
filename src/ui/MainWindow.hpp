@@ -1,6 +1,7 @@
 #pragma once
 
 #include "server/ServerManager.hpp"
+#include "monitoring/MonitoringService.hpp"
 #include "ui/components/Sidebar.hpp"
 
 #include <QMainWindow>
@@ -39,6 +40,7 @@ private:
     void updateMaximizeButton();
     void confirmForceStop(ServerProcess *server);
     void consoleSettings();
+    void resourceSettings(const QString &serverId = {});
     void toggleConsoleFullScreen();
     void confirm(const QString &title, const QString &body, const QString &action,
                  std::function<void(bool)> decision);
@@ -48,6 +50,7 @@ private:
 
     QSettings settings_;
     ServerManager manager_;
+    MonitoringService monitoring_{manager_};
     bool light_ = settings_.value("appearance/light", false).toBool();
     bool animated_ = settings_.value("appearance/animations", true).toBool();
     Theme theme_ = Theme::make(light_);

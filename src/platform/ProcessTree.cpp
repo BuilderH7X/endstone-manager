@@ -1,4 +1,5 @@
 #include "platform/ProcessTree.hpp"
+#include "platform/WindowsResources.hpp"
 
 #include <QProcess>
 
@@ -25,7 +26,10 @@ struct ProcessTree::Native {
 };
 
 ProcessTree::ProcessTree() = default;
-ProcessTree::~ProcessTree() = default;
+ProcessTree::~ProcessTree()
+{
+    release();
+}
 
 bool ProcessTree::prepare(QProcess &process)
 {
@@ -73,5 +77,19 @@ void ProcessTree::terminate()
 
 void ProcessTree::release()
 {
+    // A sampling ticket can briefly own a query handle. Preserve immediate child cleanup.
+    terminate();
     native_.reset();
+}
+
+JobResourceQuery ProcessTree::resourceQuery() const
+{
+    JobResourceQuery query;
+#ifdef Q_OS_WIN
+    HANDLE copy = nullptr;
+    if (native_ && DuplicateHandle(GetCurrentProcess(), native_->job, GetCurrentProcess(), &copy,
+                                   JOB_OBJECT_QUERY, FALSE, 0))
+        query.handle_ = std::shared_ptr<void>(copy, [](void *handle) { CloseHandle(handle); });
+#endif
+    return query;
 }

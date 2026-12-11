@@ -3,6 +3,7 @@
 #include <memory>
 
 class QProcess;
+class JobResourceQuery;
 
 class ProcessTree {
 public:
@@ -11,6 +12,7 @@ public:
     bool prepare(QProcess &process);
     void terminate();
     void release();
+    JobResourceQuery resourceQuery() const;
 
 private:
     struct Native;

@@ -11,9 +11,11 @@ class QScrollArea;
 class QVBoxLayout;
 class ServerCard;
 
+class MonitoringService;
+
 class ServersPage final : public QWidget {
 public:
-    explicit ServersPage(ServerManager &manager, QWidget *parent = nullptr);
+    explicit ServersPage(ServerManager &manager, MonitoringService &monitor, QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
     bool operationInProgress() const;
     std::function<void()> openConsole;
@@ -28,6 +30,7 @@ private:
     void report(const QString &message);
 
     ServerManager &manager_;
+    MonitoringService &monitor_;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
     bool deleting_ = false;

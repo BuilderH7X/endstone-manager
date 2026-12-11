@@ -3,10 +3,32 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 int main(int argc, char **argv)
 {
     const std::string mode = argc > 1 ? argv[1] : "";
+#ifdef _WIN32
+    if (mode == "resource-child") {
+        constexpr size_t size = 48 * 1024 * 1024;
+        auto *memory = static_cast<volatile unsigned char *>(
+            VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        if (!memory)
+            return 2;
+        for (size_t page = 0; page < size; page += 4096)
+            memory[page] = 3;
+        for (;;) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+            do {
+                memory[0] = static_cast<unsigned char>(memory[0] + 1);
+            } while (std::chrono::steady_clock::now() < until);
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        }
+    }
+    HANDLE child = nullptr;
+#endif
     if (mode == "prompt") {
         std::cout << "Would you like to down" << std::flush;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -24,6 +46,28 @@ int main(int argc, char **argv)
     std::cerr << "fixture stderr\n";
     std::string command;
     while (std::getline(std::cin, command)) {
+#ifdef _WIN32
+        if (command == "spawn-child" && !child) {
+            std::wstring path(32768, L'\0');
+            path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+            auto args = L"\"" + path + L"\" resource-child";
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION info{};
+            if (CreateProcessW(path.c_str(), args.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                               nullptr, nullptr, &startup, &info)) {
+                child = info.hProcess;
+                CloseHandle(info.hThread);
+            }
+            continue;
+        }
+        if (command == "kill-child" && child) {
+            TerminateProcess(child, 0);
+            CloseHandle(child);
+            child = nullptr;
+            continue;
+        }
+#endif
         if (command == "stop" && mode != "ignore-stop")
             return 0;
         if (command == "crash")

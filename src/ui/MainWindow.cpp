@@ -2,6 +2,7 @@
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/pages/Dashboard.hpp"
+#include "ui/pages/MonitoringSettings.hpp"
 #include "ui/pages/ConsolePage.hpp"
 #include "ui/pages/ConsoleSettings.hpp"
 #include "ui/pages/Servers.hpp"
@@ -96,6 +97,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
             QTimer::singleShot(0, this, &QWidget::close);
     });
     connect(&manager_, &ServerManager::message, this, &MainWindow::showToast);
+    connect(&monitoring_, &MonitoringService::advisory, this, &MainWindow::showToast);
     connect(&manager_, &ServerManager::decisionRequired, this, [this](ServerProcess *server) {
         const QPointer<ServerProcess> guarded(server);
         confirm(tr("Download Bedrock Dedicated Server"), server->prompt(), tr("Continue download"),
@@ -189,7 +191,7 @@ QWidget *MainWindow::makeStatusBar()
 QWidget *MainWindow::makePage(Page page)
 {
     if (page == Page::Servers) {
-        serversPage_ = new ServersPage(manager_);
+        serversPage_ = new ServersPage(manager_, monitoring_);
         serversPage_->openConsole = [this] { navigate(Page::Console); };
         serversPage_->notify = [this](const QString &text) { showToast(text); };
         serversPage_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
@@ -207,14 +209,16 @@ QWidget *MainWindow::makePage(Page page)
             settings_.setValue("appearance/animations", animated);
             applyAppearance();
             showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
-        }, [this] { consoleSettings(); });
+        }, [this] { consoleSettings(); }, [this] { resourceSettings(); });
     }
     if (page == Page::Dashboard) {
         auto *scroll = new QScrollArea;
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->viewport()->setAutoFillBackground(false);
-        dashboard_ = new Dashboard;
+        dashboard_ = new Dashboard(monitoring_);
+        dashboard_->notify = [this](const QString &message) { showToast(message); };
+        dashboard_->configureAlerts = [this](const QString &id) { resourceSettings(id); };
         dashboard_->setServer(manager_.active());
         dashboard_->setObjectName("pageRoot");
         dashboard_->forceStopRequested = [this] { confirmForceStop(manager_.active()); };
@@ -286,6 +290,12 @@ void MainWindow::applyAppearance()
     if (serversPage_)
         serversPage_->setAppearance(theme_, animated_);
     updateStatus();
+}
+
+void MainWindow::resourceSettings(const QString &serverId)
+{
+    if (editMonitoringSettings(monitoring_, manager_, serverId, this))
+        showToast(tr("Resource monitoring settings saved"));
 }
 
 void MainWindow::consoleSettings()

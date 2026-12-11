@@ -1,0 +1,192 @@
+#include "platform/WindowsResources.hpp"
+
+#include <QDir>
+#include <filesystem>
+#include <vector>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <psapi.h>
+
+namespace {
+quint64 ticks(FILETIME value)
+{
+    return (quint64(value.dwHighDateTime) << 32) | value.dwLowDateTime;
+}
+
+bool readMemory(HANDLE process, quint64 &working, quint64 &committed)
+{
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof(counters);
+    if (!GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters), sizeof(counters)))
+        return false;
+    working += counters.WorkingSetSize;
+    committed += counters.PrivateUsage;
+    return true;
+}
+}
+#endif
+
+ProcessCounters JobResourceQuery::read() const
+{
+    ProcessCounters result;
+#ifdef Q_OS_WIN
+    if (!handle_) return result;
+    const auto job = handle_.get();
+    JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION totals{};
+    if (QueryInformationJobObject(job, JobObjectBasicAndIoAccountingInformation, &totals, sizeof(totals), nullptr)) {
+        result.cpuTicks = totals.BasicInfo.TotalUserTime.QuadPart + totals.BasicInfo.TotalKernelTime.QuadPart;
+        result.processCount = totals.BasicInfo.ActiveProcesses;
+        result.readBytes = totals.IoInfo.ReadTransferCount;
+        result.writtenBytes = totals.IoInfo.WriteTransferCount;
+    }
+    // Aligned storage for the flexible PID list. Retry when children join during enumeration.
+    std::vector<ULONG_PTR> storage(18);
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        auto *list = reinterpret_cast<JOBOBJECT_BASIC_PROCESS_ID_LIST *>(storage.data());
+        if (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, list,
+                                       static_cast<DWORD>(storage.size() * sizeof(ULONG_PTR)), nullptr)) {
+            if (GetLastError() != ERROR_MORE_DATA) break;
+            const auto count = qMax<std::size_t>(storage.size() * 2, std::size_t(list->NumberOfAssignedProcesses) + 2);
+            if (count > 65538) break;
+            storage.resize(count);
+            continue;
+        }
+        quint64 working = 0, commit = 0;
+        bool complete = list->NumberOfProcessIdsInList == list->NumberOfAssignedProcesses;
+        unsigned measured = 0;
+        for (DWORD i = 0; i < list->NumberOfProcessIdsInList; ++i) {
+            const auto id = static_cast<DWORD>(list->ProcessIdList[i]);
+            std::unique_ptr<void, decltype(&CloseHandle)> process(
+                OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, id), CloseHandle);
+            BOOL member = FALSE;
+            DWORD exit = 0;
+            if (process && IsProcessInJob(process.get(), job, &member) && member
+                && GetExitCodeProcess(process.get(), &exit) && exit == STILL_ACTIVE
+                && readMemory(process.get(), working, commit))
+                ++measured;
+            else complete = false;
+        }
+        result.partialMemory = !complete;
+        if (complete && measured) {
+            result.workingSet = working;
+            result.privateCommit = commit;
+        }
+        return result;
+    }
+    result.partialMemory = true;
+#endif
+    return result;
+}
+
+HostCounters readHostResources()
+{
+    HostCounters result;
+#ifdef Q_OS_WIN
+    result.processors = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    MEMORYSTATUSEX memory{};
+    memory.dwLength = sizeof(memory);
+    if (GlobalMemoryStatusEx(&memory)) {
+        result.physical = memory.ullTotalPhys;
+        result.available = memory.ullAvailPhys;
+    }
+    FILETIME idle{}, kernel{}, user{};
+    if (GetActiveProcessorGroupCount() == 1 && GetSystemTimes(&idle, &kernel, &user)) {
+        const auto total = ticks(kernel) + ticks(user);
+        if (total >= ticks(idle)) {
+            result.totalTicks = total;
+            result.busyTicks = total - ticks(idle);
+        }
+    }
+#endif
+    return result;
+}
+
+ProcessCounters readManagerResources()
+{
+    ProcessCounters result;
+#ifdef Q_OS_WIN
+    const auto process = GetCurrentProcess();
+    quint64 working = 0, committed = 0;
+    if (readMemory(process, working, committed)) {
+        result.workingSet = working;
+        result.privateCommit = committed;
+    }
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (GetProcessTimes(process, &created, &exited, &kernel, &user))
+        result.cpuTicks = ticks(kernel) + ticks(user);
+#endif
+    return result;
+}
+
+DiskUsage scanServerStorage(const QString &directory, const QString &logDirectory,
+                            const std::atomic_bool &cancel, std::atomic_uint &visited)
+{
+    namespace fs = std::filesystem;
+    DiskUsage result;
+    const auto path = [](const QString &name) {
+#ifdef Q_OS_WIN
+        return fs::path(QDir::toNativeSeparators(name).toStdWString());
+#else
+        return fs::path(name.toStdString());
+#endif
+    };
+    const auto reparse = [](const fs::path &item) {
+#ifdef Q_OS_WIN
+        const DWORD attributes = GetFileAttributesW(item.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+        std::error_code error;
+        return fs::is_symlink(item, error);
+#endif
+    };
+    const auto scan = [&](auto &&self, const fs::path &root, unsigned depth) -> std::optional<quint64> {
+        if (cancel.load(std::memory_order_relaxed)) return {};
+        if (depth > 128 || reparse(root)) { result.partial = true; return {}; }
+        std::error_code error;
+        if (!fs::is_directory(root, error)) {
+            if (error == std::errc::no_such_file_or_directory || !error) return 0;
+            result.partial = true;
+            return {};
+        }
+        fs::directory_iterator iterator(root, error);
+        if (error) { result.partial = true; return {}; }
+        quint64 size = 0;
+        for (const fs::directory_iterator end; iterator != end && !cancel.load(std::memory_order_relaxed);
+             iterator.increment(error)) {
+            if (error) break;
+            const auto entry = *iterator;
+            ++visited;
+            if (reparse(entry.path())) continue;
+            std::error_code entryError;
+            const auto type = entry.symlink_status(entryError).type();
+            if (type == fs::file_type::directory) {
+                const auto child = self(self, entry.path(), depth + 1);
+                if (child) size += *child;
+            } else if (type == fs::file_type::regular) {
+                const auto length = entry.file_size(entryError);
+                if (!entryError) size += length;
+            }
+            if (entryError) result.partial = true;
+        }
+        if (error) result.partial = true;
+        return size;
+    };
+    const auto root = path(directory);
+    std::error_code error;
+    if (!reparse(root) && fs::is_directory(root, error)) {
+        result.total = scan(scan, root, 0);
+        result.worlds = scan(scan, root / "worlds", 0);
+        result.plugins = scan(scan, root / "plugins", 0);
+        result.logs = scan(scan, path(logDirectory), 0);
+    } else result.partial = true;
+#ifdef Q_OS_WIN
+    ULARGE_INTEGER available{}, capacity{};
+    if (!cancel.load() && GetDiskFreeSpaceExW(root.c_str(), &available, &capacity, nullptr)) {
+        result.available = available.QuadPart;
+        result.capacity = capacity.QuadPart;
+    }
+#endif
+    result.time = QDateTime::currentDateTime();
+    return cancel.load() ? DiskUsage{} : result;
+}

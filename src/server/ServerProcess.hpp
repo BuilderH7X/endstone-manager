@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/ProcessTree.hpp"
+#include "platform/WindowsResources.hpp"
 #include "server/ServerDefinition.hpp"
 #include "console/ConsolePreferences.hpp"
 #include "console/LogEntry.hpp"
@@ -37,9 +38,12 @@ public:
     bool promptPending() const { return !prompt_.isEmpty(); }
     QString prompt() const { return prompt_; }
     bool retryPending() const { return retry_.isActive(); }
+    quint64 automaticRestarts() const { return automaticRestarts_; }
     const std::deque<LogPtr> &logs() const { return logs_; }
     quint64 sequence() const { return sequence_; }
     quint64 session() const { return session_; }
+    qint64 sessionDurationMs() const { return sessionClock_.isValid() ? sessionClock_.elapsed() : lastSessionMs_; }
+    JobResourceQuery resourceQuery() const { return tree_.resourceQuery(); }
     quint64 evicted() const { return evicted_; }
     quint64 warnings() const { return warnings_; }
     quint64 errors() const { return errors_; }
@@ -108,5 +112,8 @@ private:
     quint64 sequence_ = 0, session_ = 0, evicted_ = 0;
     quint64 warnings_ = 0, errors_ = 0;
     quint64 captureDrops_ = 0, reportedCaptureDrops_ = 0;
+    quint64 automaticRestarts_ = 0;
+    QElapsedTimer sessionClock_;
+    qint64 lastSessionMs_ = 0;
     std::function<QString()> launchGuard_;
 };

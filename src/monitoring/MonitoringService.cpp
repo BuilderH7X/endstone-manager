@@ -1,0 +1,396 @@
+#include "monitoring/MonitoringService.hpp"
+#include "server/ServerManager.hpp"
+
+#include <QSettings>
+#include <QtConcurrentRun>
+#include <algorithm>
+
+namespace {
+ResourceLimits readLimits(QSettings &settings)
+{
+    const auto bound = [&](const char *key, int fallback, int least, int most) {
+        bool valid = false;
+        const int value = settings.value(key, fallback).toInt(&valid);
+        return valid ? qBound(least, value, most) : fallback;
+    };
+    return {settings.value("alerts", true).toBool(), bound("cpuLimit", 80, 1, 100),
+        bound("memoryMiB", 4096, 0, 1048576), bound("freeGiB", 5, 0, 1048576),
+        bound("directoryGiB", 0, 0, 1048576), bound("hostFreeMiB", 512, 0, 1048576),
+        bound("seconds", 20, 1, 3600), bound("cooldown", 120, 0, 86400)};
+}
+
+void writeLimits(QSettings &settings, const ResourceLimits &limits)
+{
+    settings.setValue("alerts", limits.enabled);
+    settings.setValue("cpuLimit", limits.cpu);
+    settings.setValue("memoryMiB", limits.memoryMiB);
+    settings.setValue("freeGiB", limits.freeGiB);
+    settings.setValue("directoryGiB", limits.directoryGiB);
+    settings.setValue("hostFreeMiB", limits.hostFreeMiB);
+    settings.setValue("seconds", limits.seconds);
+    settings.setValue("cooldown", limits.cooldown);
+}
+
+QString limitKey(const QString &id)
+{
+    return QStringLiteral("monitoring/instances/") + QString::fromLatin1(id.toUtf8().toHex());
+}
+
+std::optional<double> counterRate(std::optional<quint64> previous, std::optional<quint64> current, qint64 ms)
+{
+    return previous && current && *current >= *previous && ms > 0
+        ? std::optional(double(*current - *previous) * 1000 / ms) : std::nullopt;
+}
+}
+
+MonitoringPreferences MonitoringPreferences::load()
+{
+    MonitoringPreferences p;
+    QSettings s;
+    s.beginGroup("monitoring");
+    p.enabled = s.value("enabled", true).toBool();
+    p.disk = s.value("disk", true).toBool();
+    p.coreCpu = s.value("coreCpu", false).toBool();
+    p.privateMemory = s.value("privateMemory", false).toBool();
+    p.showHost = s.value("showHost", true).toBool();
+    p.diagnostics = s.value("diagnostics", false).toBool();
+    p.animationDiagnostics = s.value("animationDiagnostics", false).toBool();
+    const auto interval = s.value("interval", 1000).toInt();
+    const auto range = s.value("range", 60).toInt();
+    if (QList<int>{500, 1000, 2000, 5000}.contains(interval)) p.interval = interval;
+    if (QList<int>{60, 300, 900, 3600}.contains(range)) p.range = range;
+    p.retentionMinutes = qBound(1, s.value("retentionMinutes", 60).toInt(), 60);
+    p.diskSeconds = qBound(15, s.value("diskSeconds", 60).toInt(), 3600);
+    p.limits = readLimits(s);
+    return p;
+}
+
+void MonitoringPreferences::save() const
+{
+    QSettings s;
+    s.beginGroup("monitoring");
+    s.setValue("enabled", enabled);
+    s.setValue("disk", disk);
+    s.setValue("coreCpu", coreCpu);
+    s.setValue("privateMemory", privateMemory);
+    s.setValue("showHost", showHost);
+    s.setValue("diagnostics", diagnostics);
+    s.setValue("animationDiagnostics", animationDiagnostics);
+    s.setValue("interval", interval);
+    s.setValue("range", range);
+    s.setValue("retentionMinutes", retentionMinutes);
+    s.setValue("diskSeconds", diskSeconds);
+    writeLimits(s, limits);
+}
+
+std::optional<ResourceLimits> MonitoringPreferences::overrideFor(const QString &id)
+{
+    QSettings s;
+    s.beginGroup(limitKey(id));
+    if (!s.contains("alerts")) return {};
+    return readLimits(s);
+}
+
+void MonitoringPreferences::saveOverride(const QString &id, const std::optional<ResourceLimits> &limits)
+{
+    QSettings s;
+    const auto key = limitKey(id);
+    if (limits) {
+        s.beginGroup(key);
+        writeLimits(s, *limits);
+    } else s.remove(key);
+}
+
+AlertLatch::Change AlertLatch::update(qint64 now, bool crossed, bool recovered, qint64 duration, qint64 cooldown)
+{
+    if (active) {
+        if (!recovered) return Change::None;
+        active = false;
+        since = -1;
+        return Change::Recovered;
+    }
+    if (!crossed) { since = -1; return Change::None; }
+    if (since < 0) since = now;
+    if (now - since < duration) return Change::None;
+    active = true;
+    if (lastNotice >= 0 && now - lastNotice < cooldown) return Change::QuietlyRaised;
+    lastNotice = now;
+    return Change::Raised;
+}
+
+bool MonitoringService::ServerData::pressure() const
+{
+    return std::ranges::any_of(alerts.begin(), alerts.end() - 1, [](const AlertLatch &alert) { return alert.active; });
+}
+
+MonitoringService::MonitoringService(ServerManager &manager, QObject *parent)
+    : QObject(parent), manager_(manager)
+{
+    clock_.start();
+    connect(&timer_, &QTimer::timeout, this, &MonitoringService::sampleNow);
+    connect(&diskTimer_, &QTimer::timeout, this, [this] { scanNext(); if (!scanId_.isEmpty()) emit storageChanged(); });
+    connect(&sampler_, &QFutureWatcher<Batch>::finished, this, &MonitoringService::applyBatch);
+    connect(&scanner_, &QFutureWatcher<DiskUsage>::finished, this, [this] {
+        const auto result = scanner_.result();
+        if (const auto *server = manager_.find(scanId_); server && preferences_.enabled && preferences_.disk
+            && !scanCancel_->load() && scanPath_ == server->definition().directory && scanLogPath_ == server->logDirectory()) {
+            auto &state = data_[scanId_];
+            state.disk = result;
+            state.diskAt = now();
+            state.diskPath = scanPath_;
+            state.logPath = scanLogPath_;
+        }
+        scanId_.clear();
+        emit storageChanged();
+    });
+    connect(&manager_, &ServerManager::changed, this, &MonitoringService::prune);
+    connect(&manager_, &ServerManager::activityChanged, this, [this] {
+        for (auto *server : manager_.servers()) {
+            auto it = data_.find(server->definition().id);
+            if (!server->running() && it != data_.end()) it->stopped = true;
+        }
+    });
+    connect(&guiTimer_, &QTimer::timeout, this, [this] {
+        diagnostics_.longestGuiIntervalMs = qMax(diagnostics_.longestGuiIntervalMs, guiTime_.restart());
+    });
+    reload();
+}
+
+MonitoringService::~MonitoringService()
+{
+    if (scanCancel_) scanCancel_->store(true);
+}
+
+void MonitoringService::reload()
+{
+    ++generation_;
+    lastBatch_ = -1;
+    preferences_ = MonitoringPreferences::load();
+    limits_.clear();
+    for (const auto *server : manager_.servers()) {
+        const auto &id = server->definition().id;
+        if (const auto limits = MonitoringPreferences::overrideFor(id)) limits_.insert(id, *limits);
+    }
+    if (scanCancel_) scanCancel_->store(true);
+    if (preferences_.enabled) timer_.start(preferences_.interval);
+    else {
+        timer_.stop();
+        host_ = {};
+        hostCpu_.reset();
+    }
+    if (preferences_.enabled && preferences_.disk) diskTimer_.start(1000);
+    else diskTimer_.stop();
+    if (preferences_.enabled && preferences_.diagnostics) {
+        diagnostics_.longestGuiIntervalMs = 0;
+        guiTime_.start();
+        guiTimer_.start(preferences_.animationDiagnostics ? 16 : 100);
+    } else {
+        guiTimer_.stop();
+        diagnostics_.manager = {};
+        diagnostics_.cpu.reset();
+    }
+    prune();
+    emit preferencesChanged();
+    sampleNow();
+}
+
+const MonitoringService::ServerData *MonitoringService::data(const QString &id) const
+{
+    auto it = data_.constFind(id);
+    return it == data_.cend() ? nullptr : &it.value();
+}
+
+MonitoringService::Diagnostics MonitoringService::diagnostics() const
+{
+    auto result = diagnostics_;
+    result.historyBytes = 0;
+    for (const auto &state : data_) result.historyBytes += qsizetype(state.history.size()) * sizeof(ResourceSample);
+    result.sinceSampleMs = lastBatch_ < 0 ? 0 : now() - lastBatch_;
+    return result;
+}
+
+void MonitoringService::sampleNow()
+{
+    if (!preferences_.enabled) return;
+    if (sampling_) { ++diagnostics_.skipped; return; }
+    struct Target { QString id; quint64 session; JobResourceQuery query; };
+    QList<Target> targets;
+    for (auto *server : manager_.servers())
+        if (server->running())
+            targets.append({server->definition().id, server->session(), server->resourceQuery()});
+    const auto elapsed = now();
+    const auto timestamp = QDateTime::currentDateTime();
+    const auto generation = generation_;
+    const bool managerMetrics = preferences_.diagnostics;
+    sampling_ = true;
+    sampler_.setFuture(QtConcurrent::run([targets = std::move(targets), elapsed, timestamp, generation, managerMetrics] {
+        QElapsedTimer worker;
+        worker.start();
+        Batch batch;
+        batch.started = elapsed;
+        batch.generation = generation;
+        batch.host = readHostResources();
+        if (managerMetrics) batch.manager = readManagerResources();
+        for (const auto &target : targets) {
+            ResourceSample sample;
+            sample.serverId = target.id;
+            sample.session = target.session;
+            sample.monotonicMs = elapsed + worker.elapsed();
+            sample.time = timestamp.addMSecs(worker.elapsed());
+            sample.process = target.query.read();
+            batch.samples.append(std::move(sample));
+        }
+        batch.workerMs = worker.nsecsElapsed() / 1000000.0;
+        return batch;
+    }));
+}
+
+void MonitoringService::applyBatch()
+{
+    sampling_ = false;
+    const auto batch = sampler_.result();
+    if (batch.generation != generation_ || !preferences_.enabled) return;
+    hostCpu_.reset();
+    const auto elapsed = batch.started - lastBatch_;
+    const bool comparable = lastBatch_ >= 0 && elapsed > 0 && elapsed <= qMax(4000, preferences_.interval * 4)
+        && batch.host.processors == host_.processors;
+    if (comparable && host_.busyTicks && host_.totalTicks && batch.host.busyTicks && batch.host.totalTicks
+        && *batch.host.busyTicks >= *host_.busyTicks && *batch.host.totalTicks > *host_.totalTicks) {
+        const auto busy = *batch.host.busyTicks - *host_.busyTicks, total = *batch.host.totalTicks - *host_.totalTicks;
+        if (busy <= total) hostCpu_ = 100.0 * busy / total;
+    }
+    diagnostics_.cpu = comparable
+        ? processCpu(diagnostics_.manager.cpuTicks, batch.manager.cpuTicks, elapsed, batch.host.processors) : std::nullopt;
+    diagnostics_.manager = batch.manager;
+    diagnostics_.workerMs = batch.workerMs;
+    diagnostics_.deliveryMs = now() - batch.started;
+    diagnostics_.servers = batch.samples.size();
+    host_ = batch.host;
+    lastBatch_ = batch.started;
+    for (auto sample : batch.samples) {
+        auto *server = manager_.find(sample.serverId);
+        if (!server || !server->running() || sample.session != server->session()) continue;
+        auto &state = data_[sample.serverId];
+        const auto *previous = state.latest();
+        const auto delta = previous ? sample.monotonicMs - previous->monotonicMs : 0;
+        const bool newSession = state.session != sample.session;
+        if (newSession) {
+            state.session = sample.session;
+            state.stats = {};
+            for (auto &alert : state.alerts) { alert.active = false; alert.since = -1; }
+        }
+        double weight = 0;
+        if (comparable && previous && !newSession && !state.stopped && delta > 0
+            && delta <= qMax(4000, preferences_.interval * 4)
+            && std::abs(previous->time.msecsTo(sample.time) - delta) <= 2000) {
+            weight = delta / 1000.0;
+            sample.cpu = processCpu(previous->process.cpuTicks, sample.process.cpuTicks, delta, host_.processors);
+            if (sample.cpu) sample.coreCpu = *sample.cpu * host_.processors;
+            sample.readRate = counterRate(previous->process.readBytes, sample.process.readBytes, delta);
+            sample.writeRate = counterRate(previous->process.writtenBytes, sample.process.writtenBytes, delta);
+        }
+        if (weight == 0)
+            for (auto &alert : state.alerts) alert.since = -1;
+        state.stopped = false;
+        state.stats.add(sample, weight);
+        state.history.push_back(std::move(sample));
+        evaluateAlerts(*server, state);
+    }
+    prune();
+    emit sampled();
+}
+
+void MonitoringService::evaluateAlerts(ServerProcess &server, ServerData &state)
+{
+    const auto limits = limits_.value(server.definition().id, preferences_.limits);
+    const auto &sample = *state.latest();
+    const auto high = [](std::optional<double> value, double threshold) {
+        return QPair{value && threshold > 0 && *value >= threshold,
+                     value && (threshold <= 0 || *value < threshold * 0.9)};
+    };
+    const auto low = [](std::optional<double> value, double threshold) {
+        return QPair{value && threshold > 0 && *value <= threshold,
+                     value && (threshold <= 0 || *value > threshold * 1.12)};
+    };
+    constexpr double mib = 1048576, gib = mib * 1024;
+    const bool missing = !sample.process.workingSet || !sample.process.cpuTicks;
+    const std::array readings{high(sample.cpu, limits.cpu), high(sample.process.workingSet, limits.memoryMiB * mib),
+        low(host_.available, limits.hostFreeMiB * mib), low(state.disk.available, limits.freeGiB * gib),
+        high(state.disk.partial ? std::optional<quint64>{} : state.disk.total, limits.directoryGiB * gib), QPair{missing, !missing}};
+    const QStringList labels{tr("Sustained CPU usage"), tr("High server working set"), tr("Low host memory"),
+        tr("Low server-volume space"), tr("Server directory size threshold"), tr("Process monitoring unavailable")};
+    for (std::size_t i = 0; i < state.alerts.size(); ++i) {
+        auto &alert = state.alerts[i];
+        if (!limits.enabled) { alert.active = false; alert.since = -1; continue; }
+        const auto [crossed, recovered] = readings[i];
+        const auto change = alert.update(sample.monotonicMs, crossed, recovered, limits.seconds * 1000LL, limits.cooldown * 1000LL);
+        if (change == AlertLatch::Change::None) continue;
+        const auto caption = change == AlertLatch::Change::Recovered ? tr("%1 recovered").arg(labels[i]) : labels[i];
+        state.recentAlerts.prepend(sample.time.toString("HH:mm:ss ") + caption);
+        if (state.recentAlerts.size() > 20) state.recentAlerts.removeLast();
+        if (change != AlertLatch::Change::Recovered) ++state.stats.alerts;
+        if (change == AlertLatch::Change::Raised) emit advisory(tr("%1 · %2").arg(server.definition().name, caption));
+    }
+}
+
+void MonitoringService::refreshDisk(const QString &id)
+{
+    if (!manager_.find(id) || !preferences_.enabled || !preferences_.disk) return;
+    priorityScan_ = id;
+    scanNext();
+}
+
+unsigned MonitoringService::scanProgress(const QString &id) const
+{
+    return scanId_ == id && visited_ ? visited_->load(std::memory_order_relaxed) : 0;
+}
+
+void MonitoringService::scanNext()
+{
+    if (!preferences_.enabled || !preferences_.disk || !scanId_.isEmpty()) return;
+    auto *choice = priorityScan_.isEmpty() ? nullptr : manager_.find(priorityScan_);
+    priorityScan_.clear();
+    if (!choice) {
+        qint64 oldest = now() - preferences_.diskSeconds * 1000LL;
+        for (auto *server : manager_.servers()) {
+            const auto *state = data(server->definition().id);
+            const auto attempted = state ? state->diskAt : -1;
+            if (!server->running() && server != manager_.active()) continue;
+            if (attempted >= 0 && (attempted > oldest || (choice && oldest == -1))) continue;
+            oldest = attempted;
+            choice = server;
+        }
+    }
+    if (!choice) return;
+    scanId_ = choice->definition().id;
+    scanPath_ = choice->definition().directory;
+    scanLogPath_ = choice->logDirectory();
+    scanCancel_ = std::make_shared<std::atomic_bool>(false);
+    visited_ = std::make_shared<std::atomic_uint>(0);
+    scanner_.setFuture(QtConcurrent::run([directory = scanPath_, logs = scanLogPath_, cancel = scanCancel_, visited = visited_] {
+        return scanServerStorage(directory, logs, *cancel, *visited);
+    }));
+    emit storageChanged();
+}
+
+void MonitoringService::prune()
+{
+    const auto floor = now() - preferences_.retentionMinutes * 60000LL;
+    for (auto it = data_.begin(); it != data_.end();) {
+        const auto *server = manager_.find(it.key());
+        if (!server) {
+            if (scanId_ == it.key() && scanCancel_) scanCancel_->store(true);
+            limits_.remove(it.key());
+            it = data_.erase(it);
+        } else {
+            while (!it->history.empty() && (it->history.front().monotonicMs < floor || it->history.size() > 7201))
+                it->history.pop_front();
+            if (it->diskPath != server->definition().directory || it->logPath != server->logDirectory()) {
+                it->diskAt = -1;
+                it->disk = {};
+            }
+            ++it;
+        }
+    }
+    if (!scanId_.isEmpty() && !manager_.find(scanId_) && scanCancel_) scanCancel_->store(true);
+}

@@ -1,4 +1,5 @@
 #include "console/LogExport.hpp"
+#include "monitoring/MonitoringService.hpp"
 #include "ui/pages/ConsolePage.hpp"
 
 #include <QApplication>
@@ -83,7 +84,7 @@ Usage usage()
 }
 }
 
-int runPhase3Console(const QString &fixture, bool benchmark)
+int runPhase3Console(const QString &fixture, bool benchmark, bool monitoring)
 {
     QTemporaryDir folder;
     if (!folder.isValid()) return failure("cannot create temporary data");
@@ -115,6 +116,10 @@ int runPhase3Console(const QString &fixture, bool benchmark)
         return failure("whole-word search did not locate text");
 
     ServerManager manager(folder.filePath("registry"));
+    auto resourcePrefs = MonitoringPreferences::load();
+    resourcePrefs.enabled = monitoring;
+    resourcePrefs.save();
+    MonitoringService monitor(manager);
     if (!registerFixture(manager, folder.filePath("Console one"), fixture, 44010))
         return failure("first server registration");
     auto *first = manager.active();

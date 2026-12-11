@@ -1,6 +1,7 @@
 #pragma once
 
 #include "server/ServerProcess.hpp"
+#include "monitoring/MonitoringService.hpp"
 #include "ui/themes/Theme.hpp"
 
 #include <QVariantAnimation>
@@ -13,20 +14,31 @@ class ConsolePanel;
 class QLabel;
 class PerformanceGraph;
 class QProgressBar;
+class QComboBox;
 class StatusDot;
 
 class Dashboard final : public QWidget {
 public:
-    explicit Dashboard(QWidget *parent = nullptr);
+    explicit Dashboard(MonitoringService &monitor, QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
     void setServer(ServerProcess *server);
 
     std::function<void()> forceStopRequested;
     std::function<void()> consoleRequested;
+    std::function<void(const QString &)> notify;
+    std::function<void(const QString &)> configureAlerts;
 
+protected:
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 private:
     void updateStatus();
     void updateMetrics();
+    void updateResources(bool transition = false);
+    void updateStorage();
+    void exportResources();
+    void renderCounters(double cpu, double memory, double cpuFill, double memoryFill);
+    MonitoringService &monitor_;
     ServerProcess *server_ = nullptr;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
@@ -37,6 +49,14 @@ private:
     std::array<QLabel *, 4> metricIcons_{};
     std::array<QLabel *, 4> metricValues_{};
     std::array<QProgressBar *, 2> meters_{};
+    QComboBox *range_, *metric_;
+    QLabel *sampleStatus_, *resourceDetails_, *hostDetails_, *storageDetails_, *healthDetails_;
+    QWidget *details_;
+    ActionButton *refreshDisk_, *export_, *alerts_, *more_;
+    QVariantAnimation counters_;
+    std::array<std::optional<double>, 4> displayed_{}, targets_{}, from_{};
+    bool switched_ = true;
+    bool exporting_ = false;
     std::array<ActionButton *, 5> actions_{};
     PerformanceGraph *graph_;
     ConsolePanel *console_;

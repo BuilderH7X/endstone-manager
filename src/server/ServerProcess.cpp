@@ -21,7 +21,10 @@ ServerProcess::ServerProcess(ServerDefinition definition, QObject *parent)
     captureTimer_.setSingleShot(true);
     connect(&captureTimer_, &QTimer::timeout, this, &ServerProcess::drainOutput);
     connect(&batch_, &QTimer::timeout, this, &ServerProcess::logsChanged);
-    connect(&retry_, &QTimer::timeout, this, &ServerProcess::begin);
+    connect(&retry_, &QTimer::timeout, this, [this] {
+        ++automaticRestarts_;
+        begin();
+    });
     connect(&heartbeat_, &QTimer::timeout, this, [this] {
         if (uptime() >= 300)
             attempts_ = 0;
@@ -164,6 +167,7 @@ void ServerProcess::begin()
     errQueue_.clear();
     outOffset_ = errOffset_ = 0;
     ++session_;
+    sessionClock_.start();
     prompt_.clear();
     promptHandled_ = false;
     userStop_ = restartAfter_ = ready_ = false;
@@ -511,6 +515,10 @@ void ServerProcess::finished(int code, QProcess::ExitStatus exit)
 
 void ServerProcess::cleanup()
 {
+    if (sessionClock_.isValid()) {
+        lastSessionMs_ = sessionClock_.elapsed();
+        sessionClock_.invalidate();
+    }
     diskTimer_.stop();
     flushDiskLog();
     timeout_.stop();

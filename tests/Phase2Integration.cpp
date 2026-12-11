@@ -1,4 +1,5 @@
 #include "server/ServerManager.hpp"
+#include "monitoring/MonitoringService.hpp"
 #include "services/ServerInstaller.hpp"
 #include "ui/pages/ConsolePage.hpp"
 
@@ -198,6 +199,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
     ServerManager manager(temp.filePath("registry"));
+    MonitoringService monitor(manager);
     if (!manager.store(config).isEmpty())
         return failure("Cannot register the verified installation.");
     auto *server = manager.active();
@@ -235,10 +237,27 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         return false;
     }))
         return failure("Real Endstone did not respond to the list command.");
+    if (!until([&] {
+        const auto *data = monitor.data(server->definition().id);
+        const auto *sample = data ? data->latest() : nullptr;
+        return sample && sample->session == server->session() && sample->process.processCount >= 2U
+            && sample->process.workingSet && sample->process.privateCommit && sample->cpu && data->history.size() >= 2;
+    }))
+        return failure("Real Endstone launcher and Bedrock resource accounting failed.");
+    const auto sample = *monitor.data(server->definition().id)->latest();
+    std::fprintf(stderr, "Real Endstone: %u job members, %s working set, %s private commit, %s CPU share\n",
+        *sample.process.processCount, qPrintable(formatBytes(sample.process.workingSet)),
+        qPrintable(formatBytes(sample.process.privateCommit)), qPrintable(formatPercent(sample.cpu)));
+    const auto session = server->session();
     server->restart();
     if (!until([&] { return server->state() == State::Online || server->state() == State::Error; }, 60000)
         || server->state() != State::Online)
         return failure("Real Endstone restart failed.");
+    if (!until([&] {
+        const auto *data = monitor.data(server->definition().id);
+        return data && data->session == server->session() && data->session > session;
+    }))
+        return failure("Real Endstone restart did not open a separate monitoring session.");
     server->stop();
     if (!until([&] { return server->state() == State::Offline; }, 28000))
         return failure("Real Endstone graceful stop failed.");
