@@ -255,7 +255,7 @@ void ServerProcess::answerPrompt(bool accepted)
     emit stateChanged();
 }
 
-bool ServerProcess::submitCommand(QString command)
+bool ServerProcess::submitCommand(QString command, bool echoCommand)
 {
     command = command.trimmed();
     if (command.startsWith('/'))
@@ -267,7 +267,7 @@ bool ServerProcess::submitCommand(QString command)
         record("MANAGER ERROR", tr("Server input is busy. Try again after it catches up."));
         return false;
     }
-    const QString echo = sensitiveCommand(command) ? tr("[Sensitive command omitted]") : command;
+    const QString echo = !echoCommand || sensitiveCommand(command) ? tr("[Command text omitted]") : command;
     if (command.compare("stop", Qt::CaseInsensitive) == 0) {
         record("CMD", echo);
         stop();

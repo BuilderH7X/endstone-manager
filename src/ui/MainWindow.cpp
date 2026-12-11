@@ -15,6 +15,7 @@
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/Files.hpp"
 #include "ui/pages/Worlds.hpp"
+#include "ui/pages/MaintenancePage.hpp"
 
 #include <QDialog>
 #include <QCloseEvent>
@@ -34,16 +35,6 @@
 namespace {
 constexpr int resizeGrip = 5;
 
-const char *pageDescriptions[] = {
-    "", "", "",
-    QT_TR_NOOP("View and manage connected players. Planned for Phase 5."),
-    QT_TR_NOOP("Install and configure Endstone plugins. Planned for Phase 6."),
-    "", "", "",
-    "", "",
-    QT_TR_NOOP("Create and restore server backups. Planned for Phase 8."),
-    QT_TR_NOOP("Automate server commands, restarts and backups. Planned for Phase 8."), ""
-};
-static_assert(std::size(pageDescriptions) == static_cast<int>(Page::Count));
 }
 
 MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWindow(parent), manager_(dataDirectory)
@@ -119,6 +110,15 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
             QTimer::singleShot(0, this, &QWidget::close);
     });
     connect(&manager_, &ServerManager::message, this, &MainWindow::showToast);
+    connect(&maintenance_, &Maintenance::changed, this, &MainWindow::updateStatus);
+    connect(&maintenance_, &Maintenance::event, this, [this](const QString &id, const QString &text) {
+        if (manager_.active() && manager_.active()->definition().id == id) {
+            dashboard_->activity(text);
+            showToast(text);
+        }
+        if (auto *page = static_cast<ServerPerformance *>(pages_[static_cast<int>(Page::Performance)]))
+            page->recordMaintenance(id,text);
+    });
     connect(&monitoring_, &MonitoringService::advisory, this, &MainWindow::showToast);
     connect(&manager_, &ServerManager::decisionRequired, this, [this](ServerProcess *server) {
         const QPointer<ServerProcess> guarded(server);
@@ -270,6 +270,8 @@ QWidget *MainWindow::makePage(Page page)
         return new ConfigurationPage(manager_);
     if (page == Page::Files)
         return new FilesPage(manager_, monitoring_);
+    if (page == Page::Backups || page == Page::Scheduler)
+        return new MaintenancePage(manager_,maintenance_,page == Page::Scheduler);
     if (page == Page::Worlds) {
         auto *worlds = new WorldsPage(manager_);
         worlds->managePacks = [this](const QString &world) {
@@ -293,25 +295,7 @@ QWidget *MainWindow::makePage(Page page)
         };
         return content;
     }
-    auto *root = new QWidget;
-    auto *layout = new QVBoxLayout(root);
-    layout->setContentsMargins(28, 23, 28, 24);
-    layout->setSpacing(14);
-    layout->addWidget(label(pageTitle(page), "heading"));
-    if (page == Page::Backups) {
-        auto *art = label({});
-        layout->addWidget(art);
-        emptyArtwork(art, "backups", true);
-    }
-        auto *card = panel();
-        auto *cardLayout = new QHBoxLayout(card);
-        cardLayout->setContentsMargins(17, 16, 17, 16);
-        auto *description = label(tr(pageDescriptions[static_cast<int>(page)]), "muted");
-        description->setWordWrap(true);
-        cardLayout->addWidget(description);
-        layout->addWidget(card);
-        layout->addStretch();
-    return root;
+    Q_UNREACHABLE();
 }
 
 void MainWindow::navigate(Page page)
@@ -408,6 +392,7 @@ void MainWindow::toggleConsoleFullScreen()
 void MainWindow::updateStatus()
 {
     const auto *server = manager_.active();
+    if (dashboard_) dashboard_->setMaintenanceSummary(server ? maintenance_.summary(server->definition().id) : QString{});
     const auto state = server ? server->state() : ServerProcess::State::Offline;
     const auto status = server ? server->status() : tr("Offline");
     statusDot_->setStatus(serverStatusColor(state, theme_), transitionalStatus(state) && animationsEnabled());
@@ -442,6 +427,11 @@ void MainWindow::confirmForceStop(ServerProcess *server)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (maintenance_.busy()) {
+        event->ignore();
+        showToast(tr("Finish or cancel the maintenance operation before closing."));
+        return;
+    }
     const auto *files = static_cast<FilesPage *>(pages_[static_cast<int>(Page::Files)]);
     const auto *worlds = static_cast<WorldsPage *>(pages_[static_cast<int>(Page::Worlds)]);
     if ((files && files->busy()) || (worlds && worlds->busy())) {

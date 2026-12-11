@@ -4,6 +4,9 @@
 #include "services/CompanionInstaller.hpp"
 #include "content/BedrockPacks.hpp"
 #include "content/Worlds.hpp"
+#include "content/Backups.hpp"
+#include "content/PackageArchive.hpp"
+#include "services/Maintenance.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/Configuration.hpp"
 #include "content/Plugins.hpp"
@@ -510,6 +513,61 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         server->stop();
         if (!until([&] { return server->state() == State::Offline; }, 28000))
             return failure("Bedrock did not stop after the world switch.");
+        const content::BackupRepository repository(temp.filePath("phase8-repository"));
+        if (!content::saveBytes(QDir(definition.directory).filePath("plugins/phase8-test.json"),"{\"verified\":true}\n"))
+            return failure("Could not prepare real backup configuration.");
+        const auto backupStart = repository.create(definition,{});
+        if (!backupStart.error.isEmpty()) {
+            std::fprintf(stderr,"Phase 8 offline backup: %s\n",qPrintable(backupStart.error));
+            return failure("Could not create the real offline backup.");
+        }
+        content::BackupRequest worldScope;
+        worldScope.kind = content::BackupKind::World;
+        worldScope.selections = {imported};
+        const auto worldBackup = repository.create(definition,worldScope);
+        const auto incremental = repository.create(definition,{});
+        if (!worldBackup.error.isEmpty() || !incremental.error.isEmpty()
+            || !repository.verify(incremental.id,content::BackupCheck::Full).isEmpty()
+            || !content::saveBytes(QDir(definition.directory).filePath("plugins/phase8-test.json"),"{}\n")
+            || !repository.restore(incremental.id,definition,{"plugins/phase8-test.json","worlds/" + imported}).isEmpty()
+            || content::boundedRead(QDir(definition.directory).filePath("plugins/phase8-test.json"),4096) != "{\"verified\":true}\n")
+            return failure("Offline incremental restoration did not preserve the real world and plugin configuration.");
+        if (!installCompanion(*server,bridgeDll,content::sha256File(bridgeDll)).isEmpty())
+            return failure("Could not reattach the verified companion for the recovery test.");
+        server->start();
+        if (!until([&]{ return server->state() == State::Online && server->companion().supports("telemetry"); },60000)
+            || !containsLog(*server,"Level Name: App imported world"))
+            return failure("Restored Bedrock world or authenticated companion failed to start.");
+        Maintenance maintenance(manager,monitor);
+        const auto serverId = server->definition().id;
+        const auto task = [&](const QString &action,QJsonObject params) {
+            params.insert("action",action);
+            params.insert("server",serverId);
+            params.insert("name","Phase 8 " + action);
+            const qint64 previous = maintenance.history().size();
+            const auto issue = maintenance.runManual(params);
+            if (!issue.isEmpty()) {
+                std::fprintf(stderr,"Phase 8 scheduled action: %s\n",qPrintable(issue));
+                return QString{};
+            }
+            if (!until([&]{ return !maintenance.busy(); },85000) || maintenance.history().size() <= previous) return QString{};
+            return maintenance.history().first().toObject().value("status").toString();
+        };
+        if (task("command",{{"commands",QJsonArray{"list"}}}) != "Outcome unknown"
+            || task("backup",{{"allowStop",true},{"restart",true},{"verify",true}}) != "Completed"
+            || task("restart",{}) != "Completed")
+            return failure("Scheduled command transport, verified backup, or restart failed on the real server.");
+        if (!until([&]{
+            const auto snapshot = server->companion().snapshot();
+            return snapshot.value("tps").isDouble() && snapshot.value("mspt").isDouble();
+        },10000))
+            return failure("The companion did not report gameplay telemetry after scheduled restart.");
+        const auto snapshot = server->companion().snapshot();
+        std::fprintf(stderr,"Phase 8 real recovery: %.2f TPS, %.3f MSPT after offline restore and scheduled restart.\n",
+            snapshot.value("tps").toDouble(),snapshot.value("mspt").toDouble());
+        server->stop();
+        if (!until([&]{ return server->state() == State::Offline; },28000))
+            return failure("Phase 8 restored server did not stop.");
     }
     return 0;
 }

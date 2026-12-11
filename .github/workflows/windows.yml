@@ -2,7 +2,7 @@ name: Windows build
 
 on:
   push:
-    branches-ignore: [codex/phase6-preview]
+    branches-ignore: [codex/phase6-preview, codex/phase8-preview]
   pull_request:
   workflow_call:
 

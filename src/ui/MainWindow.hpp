@@ -3,6 +3,7 @@
 #include "server/ServerManager.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "players/PlayerRecords.hpp"
+#include "services/Maintenance.hpp"
 #include "ui/components/Sidebar.hpp"
 
 #include <QMainWindow>
@@ -54,6 +55,7 @@ private:
     ServerManager manager_;
     MonitoringService monitoring_{manager_};
     PlayerRecords playerRecords_{manager_};
+    Maintenance maintenance_{manager_,monitoring_};
     bool light_ = settings_.value("appearance/light", false).toBool();
     bool animated_ = settings_.value("appearance/animations", true).toBool();
     Theme theme_ = Theme::make(light_);

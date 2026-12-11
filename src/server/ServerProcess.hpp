@@ -61,7 +61,7 @@ public:
     void forceStop();
     void cancelRetry();
     void answerPrompt(bool accepted);
-    bool submitCommand(QString command);
+    bool submitCommand(QString command, bool echoCommand = true);
     void setInstalling(bool installing);
     void record(const QString &level, const QString &message);
     void setLaunchGuard(std::function<QString()> guard) { launchGuard_ = std::move(guard); }

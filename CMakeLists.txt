@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 0.7.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 0.8.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -52,6 +52,8 @@ qt_add_executable(EndstoneManager WIN32
     src/content/Configuration.cpp
     src/content/ServerFiles.cpp
     src/content/Worlds.cpp
+    src/content/Backups.cpp
+    src/services/Maintenance.cpp
     src/services/ServerInstaller.hpp
     src/ui/MainWindow.cpp
     src/ui/animations/PageTransition.cpp
@@ -62,6 +64,7 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/Dashboard.cpp
     src/ui/pages/Files.cpp
     src/ui/pages/Worlds.cpp
+    src/ui/pages/MaintenancePage.cpp
     src/ui/pages/ConsolePage.cpp
     src/ui/pages/ConsoleSettings.cpp
     src/ui/pages/CompanionSettings.cpp
@@ -105,13 +108,14 @@ qt_add_resources(EndstoneManager "interface"
         resources/artwork/empty_servers.png resources/artwork/empty_players.png resources/artwork/empty_plugins.png
         resources/artwork/empty_addons.png resources/artwork/empty_worlds.png resources/artwork/empty_backups.png
         resources/artwork/empty_files.png resources/artwork/empty_companion.png resources/artwork/empty_performance.png
+        resources/artwork/empty_scheduler.png
 )
 
 include(CTest)
 if(BUILD_TESTING)
     add_executable(EndstoneServerFixture tests/ServerFixture.cpp)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
-        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp)
+        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp tests/Phase8Maintenance.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -129,7 +133,8 @@ if(BUILD_TESTING)
     add_test(NAME phase5-player-model COMMAND EndstoneManager --player-model)
     add_test(NAME phase6-content COMMAND EndstoneManager --content-test)
     add_test(NAME phase7-workspace COMMAND EndstoneManager --workspace-test)
-    set_tests_properties(phase6-content phase7-workspace PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase8-maintenance COMMAND EndstoneManager --maintenance-test)
+    set_tests_properties(phase6-content phase7-workspace phase8-maintenance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     set_tests_properties(phase5-protocol phase5-player-model PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     set(ENDSTONE_TEST_PYTHON "" CACHE FILEPATH "Python for opt-in official Endstone integration tests")
     if(ENDSTONE_TEST_PYTHON)

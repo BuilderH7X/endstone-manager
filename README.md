@@ -126,6 +126,12 @@ The Dashboard groups the server controls, six measured metrics, performance char
 
 The desktop test `phase7-workspace` uses temporary directories for Unicode filenames, a 1,800-file listing, editor validation, cancellation, world archive round trips, snapshots, and the native layouts. The opt-in test `endstone-quick-setup` downloads the pinned portable runtime and starts a real Bedrock session using online authentication.
 
+## Phase 8 backups and scheduler
+
+Use **Backups** to create and verify offline server, world, configuration, or custom backups. Each backup can be reconstructed from its manifest and shared content objects. Verified data can be restored through the recovery journal or transferred in a self-contained ZIP of server files.
+
+Use **Scheduler** for recurring backups, maintenance, commands, restarts, and telemetry-based advisories. Keep Endstone Manager open while schedules need to run. Review consistency, recovery, privacy, and testing details in the [Phase 8 guide](docs/phase8.md).
+
 ## Build on Windows
 
 1. Install [Visual Studio 2022 or Build Tools](https://visualstudio.microsoft.com/downloads/) with **Desktop development with C++** and the Windows SDK. Install [CMake 3.21 or later](https://cmake.org/download/).

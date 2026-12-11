@@ -3,6 +3,7 @@
 #include "server/ServerProcess.hpp"
 
 #include <QHash>
+#include <QSet>
 
 class ServerManager final : public QObject {
     Q_OBJECT
@@ -18,6 +19,9 @@ public:
     QString error() const { return error_; }
     QString dataDirectory() const { return directory_; }
     bool busy() const;
+    bool reserveMaintenance(const QString &id);
+    void releaseMaintenance(const QString &id);
+    bool maintenanceReserved(const QString &id) const { return maintenance_.contains(id); }
     void stopAll();
     static bool directoryInUse(const QString &directory);
 
@@ -35,6 +39,7 @@ private:
     QString write() const;
     QString launchError(const ServerProcess &server) const;
     QHash<QString, ServerProcess *> servers_;
+    QSet<QString> maintenance_;
     QString directory_, activeId_, error_;
     std::unique_ptr<QLockFile> lock_;
 };

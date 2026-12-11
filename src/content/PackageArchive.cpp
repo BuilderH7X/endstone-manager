@@ -41,10 +41,10 @@ bool forbiddenPackFile(const QString &name)
 struct Archive {
     QFile file;
     mz_zip_archive zip{};
-    bool open(const QString &name)
+    bool open(const QString &name, qint64 maximum = 1024 * MiB)
     {
         file.setFileName(name);
-        if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > 1024 * MiB) return false;
+        if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > maximum) return false;
         zip.m_pIO_opaque = &file;
         zip.m_pRead = [](void *context, mz_uint64 offset, void *buffer, size_t count) -> size_t {
             auto &input = *static_cast<QFile *>(context);
@@ -114,7 +114,8 @@ QString extract(const QString &source, const QString &destination, const QString
                 const ArchiveLimits &limits, Budget &budget, const std::atomic_bool *cancel)
 {
     Archive archive;
-    if (!archive.open(source)) return QStringLiteral("Could not open a supported ZIP archive.");
+    if (!archive.open(source, nestedRoot.isEmpty() ? qMax(1024 * MiB, limits.totalBytes) : 1024 * MiB))
+        return QStringLiteral("Could not open a supported ZIP archive.");
     QList<Entry> entries;
     if (const auto error = inspect(archive, entries, limits, budget); !error.isEmpty()) return error;
     for (const auto &entry : entries) {

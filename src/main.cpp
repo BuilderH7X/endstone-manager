@@ -17,6 +17,8 @@ int runPhase5Protocol();
 int runPhase5PlayerModel();
 int runPhase6Content();
 int runPhase7Workspace();
+int runPhase8Maintenance();
+int runPhase8Benchmark(int mebibytes);
 #endif
 
 int main(int argc, char *argv[])
@@ -57,6 +59,10 @@ int main(int argc, char *argv[])
         return runPhase6Content();
     if (arguments.value(1) == "--workspace-test")
         return runPhase7Workspace();
+    if (arguments.value(1) == "--maintenance-test")
+        return runPhase8Maintenance();
+    if (arguments.value(1) == "--maintenance-benchmark")
+        return runPhase8Benchmark(arguments.value(2) == "1024" ? 1024 : 100);
 #endif
 
     const QSettings settings;

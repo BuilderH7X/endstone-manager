@@ -1,0 +1,38 @@
+name: Publish Phase 8 Windows preview
+
+on:
+  push:
+    branches: [codex/phase8-preview]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase8-public-preview
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+  publish:
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          path: downloads
+      - name: Publish public prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=v0.8.0-preview.1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          cp downloads/EndstoneManager-Windows-x64/EndstoneManager-Windows-x64.zip .
+          cp downloads/endstone-manager-bridge-windows-x64/endstone_manager_bridge.dll .
+          sha256sum EndstoneManager-Windows-x64.zip endstone_manager_bridge.dll > SHA256SUMS
+          gh release create "$tag" EndstoneManager-Windows-x64.zip endstone_manager_bridge.dll SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Endstone Manager 0.8.0 Windows Preview" \
+            --notes "Public Windows x64 preview of offline backups, incremental storage, recovery and scheduled maintenance. Keep Endstone Manager open for scheduled runs. Test recovery against a copy of your server data. The first Linux preview remains available as v0.6.0-preview.1."

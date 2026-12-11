@@ -26,6 +26,8 @@ public:
     explicit Dashboard(MonitoringService &monitor, QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
     void setServer(ServerProcess *server);
+    void activity(const QString &text);
+    void setMaintenanceSummary(const QString &text);
 
     std::function<void()> forceStopRequested;
     std::function<void()> consoleRequested;
@@ -43,7 +45,6 @@ private:
     void updateResources(bool transition = false);
     void updateStorage();
     void exportResources();
-    void activity(const QString &text);
     void refreshActivity();
     void renderCounters(double cpu, double memory, double cpuFill, double memoryFill);
     MonitoringService &monitor_;
@@ -67,6 +68,7 @@ private:
     QComboBox *range_, *metric_;
     QLabel *sampleStatus_, *gameplayStatus_, *gameplayValues_, *resourceDetails_, *hostDetails_, *storageDetails_, *healthDetails_;
     QLabel *healthSummary_, *recentActivity_;
+    QLabel *maintenanceSummary_;
     QHash<QString, QStringList> sessionEvents_;
     QStringList contentEvents_;
     quint64 activityRequest_ = 0;

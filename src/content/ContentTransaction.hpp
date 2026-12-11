@@ -7,6 +7,7 @@
 #include <memory>
 
 namespace content {
+std::unique_ptr<QLockFile> lockOfflineDirectory(const QString &root);
 bool saveBytes(const QString &file, const QByteArray &bytes);
 QByteArray boundedRead(const QString &file, qint64 limit);
 

@@ -16,6 +16,7 @@ class ServerPerformance final : public QWidget {
 public:
     ServerPerformance(ServerManager &manager, MonitoringService &monitor);
     void setAppearance(const Theme &theme, bool animated);
+    void recordMaintenance(const QString &server, const QString &message);
 protected:
     void showEvent(QShowEvent *event) override;
 private:

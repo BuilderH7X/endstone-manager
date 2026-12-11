@@ -93,6 +93,7 @@ QString ServerManager::validateDirectory(const QString &directory, const QString
 
 QString ServerManager::store(ServerDefinition definition)
 {
+    if (maintenanceReserved(definition.id)) return tr("An active maintenance operation is using this server.");
     if (!error_.isEmpty())
         return error_;
     definition.directory = canonicalServerPath(definition.directory);
@@ -134,7 +135,7 @@ QString ServerManager::store(ServerDefinition definition)
 QString ServerManager::remove(const QString &id)
 {
     auto *server = find(id);
-    if (!server || server->busy())
+    if (!server || server->busy() || maintenanceReserved(id))
         return tr("Stop the server before removing it.");
     const auto oldActive = activeId_;
     servers_.remove(id);
@@ -192,6 +193,16 @@ bool ServerManager::busy() const
     return std::ranges::any_of(servers_, [](const ServerProcess *s) { return s->busy(); });
 }
 
+bool ServerManager::reserveMaintenance(const QString &id)
+{
+    if (!find(id) || maintenanceReserved(id)) return false;
+    maintenance_.insert(id);
+    find(id)->cancelRetry();
+    return true;
+}
+
+void ServerManager::releaseMaintenance(const QString &id) { maintenance_.remove(id); }
+
 void ServerManager::stopAll()
 {
     for (auto *server : servers_)
@@ -244,6 +255,7 @@ bool ServerManager::directoryInUse(const QString &directory)
 
 QString ServerManager::launchError(const ServerProcess &server) const
 {
+    if (maintenanceReserved(server.definition().id)) return tr("This server is reserved for maintenance.");
     if (!error_.isEmpty())
         return error_;
     const auto &def = server.definition();

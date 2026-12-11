@@ -153,6 +153,14 @@ void ServerPerformance::showEvent(QShowEvent *event)
     refresh();
 }
 
+void ServerPerformance::recordMaintenance(const QString &server, const QString &message)
+{
+    auto &events = liveEvents_[server];
+    events.prepend(QDateTime::currentDateTime().toString("HH:mm:ss") + " · " + message);
+    if (events.size() > 80) events.removeLast();
+    if (isVisible() && manager_.active() && manager_.active()->definition().id == server) refreshTimeline();
+}
+
 void ServerPerformance::refreshTimeline()
 {
     timeline_->clear();

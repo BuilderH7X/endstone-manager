@@ -40,7 +40,8 @@ std::unique_ptr<QLockFile> offlineLock(const QString &root)
 bool permitted(const QString &path)
 {
     const auto top = path.section('/', 0, 0);
-    return ordinaryFilePath(path) || path == "server.properties" || (path.contains('/') &&
+    return ordinaryFilePath(path) || path == "server.properties" || path == "allowlist.json" || path == "permissions.json"
+        || path == "plugins" || path == "behavior_packs" || path == "resource_packs" || (path.contains('/') &&
         (top == "worlds" || top == "plugins" || top == "behavior_packs" || top == "resource_packs" || top == store));
 }
 
@@ -117,6 +118,11 @@ bool saveBytes(const QString &file, const QByteArray &bytes)
 {
     QSaveFile output(file);
     return output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size() && output.commit();
+}
+
+std::unique_ptr<QLockFile> lockOfflineDirectory(const QString &root)
+{
+    return offlineLock(root);
 }
 
 QByteArray boundedRead(const QString &file, qint64 limit)

@@ -231,6 +231,11 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     healthSummary_->setWordWrap(true);
     healthLayout->addWidget(healthSummary_);
     healthLayout->addWidget(gameplayStatus_);
+    maintenanceSummary_ = label({}, "caption");
+    maintenanceSummary_->setTextFormat(Qt::PlainText);
+    maintenanceSummary_->setWordWrap(true);
+    maintenanceSummary_->hide();
+    healthLayout->addWidget(maintenanceSummary_);
     aside->addWidget(health);
     auto *activityPanel = panel();
     auto *activityLayout = new QVBoxLayout(activityPanel);
@@ -693,6 +698,12 @@ void Dashboard::activity(const QString &text)
     items.prepend(QDateTime::currentDateTime().toString("HH:mm") + "  " + text.left(140));
     while (items.size() > 6) items.removeLast();
     recentActivity_->setText((items + contentEvents_).mid(0, 5).join('\n'));
+}
+
+void Dashboard::setMaintenanceSummary(const QString &text)
+{
+    maintenanceSummary_->setText(text);
+    maintenanceSummary_->setVisible(!text.isEmpty());
 }
 
 void Dashboard::refreshActivity()

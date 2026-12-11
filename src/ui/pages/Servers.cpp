@@ -448,7 +448,7 @@ void ServersPage::wizard(ServerWizard::Mode mode, ServerProcess *server)
 
 void ServersPage::remove(ServerProcess *server, bool permanent)
 {
-    if (operationInProgress() || server->busy())
+    if (operationInProgress() || server->busy() || manager_.maintenanceReserved(server->definition().id))
         return;
     const auto id = server->definition().id;
     if (!permanent) {
@@ -466,7 +466,7 @@ void ServersPage::remove(ServerProcess *server, bool permanent)
     confirm->setAttribute(Qt::WA_DeleteOnClose);
     const QPointer<ServerProcess> guarded(server);
     connect(confirm, &QMessageBox::finished, this, [this, guarded, id, directory](int result) {
-        if (result != QMessageBox::Yes || !guarded || guarded->busy())
+        if (result != QMessageBox::Yes || !guarded || guarded->busy() || manager_.maintenanceReserved(id))
             return;
         if (ServerManager::directoryInUse(directory)) {
             report(tr("Stop the external server before deleting its files."));
