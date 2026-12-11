@@ -2,6 +2,8 @@
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/pages/Dashboard.hpp"
+#include "ui/pages/ConsolePage.hpp"
+#include "ui/pages/ConsoleSettings.hpp"
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
 
@@ -86,8 +88,6 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     connect(&toastTimer_, &QTimer::timeout, toast_, &QWidget::hide);
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
         dashboard_->setServer(manager_.active());
-        if (console_)
-            console_->setServer(manager_.active());
         updateStatus();
     });
     connect(&manager_, &ServerManager::activityChanged, this, [this] {
@@ -207,7 +207,7 @@ QWidget *MainWindow::makePage(Page page)
             settings_.setValue("appearance/animations", animated);
             applyAppearance();
             showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
-        });
+        }, [this] { consoleSettings(); });
     }
     if (page == Page::Dashboard) {
         auto *scroll = new QScrollArea;
@@ -223,17 +223,20 @@ QWidget *MainWindow::makePage(Page page)
         return scroll;
     }
 
+    if (page == Page::Console) {
+        console_ = new ConsolePage(manager_);
+        console_->notify = [this](const QString &message) { showToast(message); };
+        console_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
+        console_->openSettings = [this] { consoleSettings(); };
+        console_->fullScreen = [this] { toggleConsoleFullScreen(); };
+        console_->setAppearance(theme_, animated_);
+        return console_;
+    }
     auto *root = new QWidget;
     auto *layout = new QVBoxLayout(root);
     layout->setContentsMargins(28, 23, 28, 24);
     layout->setSpacing(14);
     layout->addWidget(label(pageTitle(page), "heading"));
-    if (page == Page::Console) {
-        console_ = new ConsolePanel(false);
-        console_->setServer(manager_.active());
-        console_->setAppearance(theme_);
-        layout->addWidget(console_, 1);
-    } else {
         auto *card = panel();
         auto *cardLayout = new QHBoxLayout(card);
         cardLayout->setContentsMargins(17, 16, 17, 16);
@@ -242,12 +245,13 @@ QWidget *MainWindow::makePage(Page page)
         cardLayout->addWidget(description);
         layout->addWidget(card);
         layout->addStretch();
-    }
     return root;
 }
 
 void MainWindow::navigate(Page page)
 {
+    if (consoleFullScreen_ && page != Page::Console)
+        toggleConsoleFullScreen();
     auto *&selected = pages_[static_cast<int>(page)];
     if (selected && stack_->currentWidget() == selected)
         return;
@@ -278,10 +282,38 @@ void MainWindow::applyAppearance()
     sidebar_->setAppearance(theme_, animated_);
     dashboard_->setAppearance(theme_, animated_);
     if (console_)
-        console_->setAppearance(theme_);
+        console_->setAppearance(theme_, animated_);
     if (serversPage_)
         serversPage_->setAppearance(theme_, animated_);
     updateStatus();
+}
+
+void MainWindow::consoleSettings()
+{
+    if (!editConsolePreferences(this))
+        return;
+    const auto preferences = ConsolePreferences::load();
+    for (auto *server : manager_.servers())
+        server->setConsolePreferences(preferences);
+    if (console_)
+        console_->reloadPreferences();
+    showToast(tr("Console settings saved"));
+}
+
+void MainWindow::toggleConsoleFullScreen()
+{
+    consoleFullScreen_ = !consoleFullScreen_;
+    if (consoleFullScreen_)
+        beforeConsoleMaximized_ = isMaximized();
+    sidebar_->setVisible(!consoleFullScreen_);
+    shell_->findChild<QWidget *>("titleBar")->setVisible(!consoleFullScreen_);
+    shell_->findChild<QWidget *>("statusBar")->setVisible(!consoleFullScreen_);
+    if (consoleFullScreen_)
+        showFullScreen();
+    else if (beforeConsoleMaximized_)
+        showMaximized();
+    else
+        showNormal();
 }
 
 void MainWindow::updateStatus()

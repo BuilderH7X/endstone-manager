@@ -2,6 +2,9 @@
 
 #include "platform/ProcessTree.hpp"
 #include "server/ServerDefinition.hpp"
+#include "console/ConsolePreferences.hpp"
+#include "console/LogEntry.hpp"
+#include "console/LogWriter.hpp"
 
 #include <QElapsedTimer>
 #include <QLockFile>
@@ -9,12 +12,12 @@
 #include <QTimer>
 #include <deque>
 #include <memory>
+#include <optional>
 
 class ServerProcess final : public QObject {
     Q_OBJECT
 public:
     enum class State { Offline, Installing, Starting, Online, Stopping, Restarting, Crashed, Error };
-    struct Log { quint64 sequence; QString timestamp, level, message; };
 
     explicit ServerProcess(ServerDefinition definition, QObject *parent = nullptr);
     ~ServerProcess() override;
@@ -34,7 +37,17 @@ public:
     bool promptPending() const { return !prompt_.isEmpty(); }
     QString prompt() const { return prompt_; }
     bool retryPending() const { return retry_.isActive(); }
-    const std::deque<Log> &logs() const { return logs_; }
+    const std::deque<LogPtr> &logs() const { return logs_; }
+    quint64 sequence() const { return sequence_; }
+    quint64 session() const { return session_; }
+    quint64 evicted() const { return evicted_; }
+    quint64 warnings() const { return warnings_; }
+    quint64 errors() const { return errors_; }
+    quint64 captureDrops() const { return captureDrops_; }
+    qsizetype logBytes() const { return logBytes_; }
+    LogWriter::Status diskStatus() const { return writer_.status(); }
+    QString logDirectory() const;
+    void setConsolePreferences(const ConsolePreferences &preferences);
 
     void start();
     void stop();
@@ -42,7 +55,7 @@ public:
     void forceStop();
     void cancelRetry();
     void answerPrompt(bool accepted);
-    void submitCommand(QString command);
+    bool submitCommand(QString command);
     void setInstalling(bool installing);
     void record(const QString &level, const QString &message);
     void setLaunchGuard(std::function<QString()> guard) { launchGuard_ = std::move(guard); }
@@ -59,11 +72,13 @@ private:
     void begin();
     void setState(State state, const QString &detail = {});
     void readOutput(QByteArray bytes, QByteArray &pending, const QString &source);
+    void queueOutput(QByteArray bytes, QByteArray &queue, qsizetype &offset);
+    void drainOutput();
     void handleLine(QString line, const QString &source);
     void inspectPrompt(const QByteArray &pending);
     void finished(int code, QProcess::ExitStatus exit);
     void scheduleRetry();
-    void sendLine(const QString &line);
+    bool sendLine(const QString &line);
     void gracefulStop(bool restartAfter);
     void cleanup();
     void flushDiskLog();
@@ -72,16 +87,26 @@ private:
     ProcessTree tree_;
     QProcess process_;
     std::unique_ptr<QLockFile> directoryLock_;
-    QTimer timeout_, retry_, heartbeat_, batch_, diskTimer_;
+    QTimer timeout_, retry_, heartbeat_, batch_, diskTimer_, captureTimer_;
     QElapsedTimer onlineSince_;
-    std::deque<Log> logs_;
+    std::deque<LogPtr> logs_;
+    ConsolePreferences console_ = ConsolePreferences::load();
+    LogWriter writer_;
+    qsizetype logBytes_ = 0;
     QByteArray stdout_, stderr_;
+    QByteArray outQueue_, errQueue_;
+    qsizetype outOffset_ = 0, errOffset_ = 0;
+    std::optional<std::pair<int, QProcess::ExitStatus>> pendingExit_;
     QByteArray diskBuffer_;
+    QDate diskDate_;
+    quint64 diskEntries_ = 0;
     QString detail_, prompt_;
     State state_ = State::Offline;
     bool userStop_ = false, restartAfter_ = false, ready_ = false, promptHandled_ = false;
     bool forceRequested_ = false, promptDeclined_ = false;
     int attempts_ = 0, exitCode_ = 0;
-    quint64 sequence_ = 0;
+    quint64 sequence_ = 0, session_ = 0, evicted_ = 0;
+    quint64 warnings_ = 0, errors_ = 0;
+    quint64 captureDrops_ = 0, reportedCaptureDrops_ = 0;
     std::function<QString()> launchGuard_;
 };

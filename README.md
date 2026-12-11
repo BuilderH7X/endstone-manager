@@ -25,7 +25,19 @@ See the [official Endstone installation guide](https://endstone.dev/latest/getti
 - **Stop** sends the server's save-and-exit command. If shutdown times out, keep waiting or confirm **Force stop**. Force stop can lose data. On close, confirm **Stop all and exit** to wait for every managed process to exit.
 - **Duplicate configuration** creates settings in a separate empty directory. **Remove from manager** keeps the files. Permanent deletion requires confirmation and applies to the entire registered server directory.
 
-The registry lives in Qt's per-user application-data path with the isolated runtimes. Each managed server keeps a bounded `.endstone-manager-console.log` in its own folder. Explicitly chosen custom launchers need to forward input and output and keep the launching process alive for the session. Older or localized launchers may report readiness or prompts differently. Resource monitoring and the advanced console are later phases.
+The registry lives in Qt's per-user application-data path with the isolated runtimes. Explicitly chosen custom launchers need to forward input and output and keep the launching process alive for the session. Older or localized launchers may report readiness or prompts differently. Resource monitoring is a later phase.
+
+## Phase 3 live console
+
+Select a server in **Console** to view its live logs and send commands. Each server keeps its own retained output, position, filters, search, unread count, and command history. **Pause** freezes the visible list while capture and disk logging continue. **Clear** clears the visible view. Earlier entries remain available to **Export → All retained logs** until the buffer evicts them.
+
+- Use the severity and category filters together. Open **Search** for case, whole-word and regular-expression options, source, plugin, or time range. Search applies to retained logs and highlights matches in displayed rows.
+- **Enter** sends commands. **Tab** completes a suggestion. **Up/Down** navigate history. Commands go through the selected Endstone process. The manager asks before sending commands such as `stop`, `kill`, and `clear`. The suggestion list uses [documented Bedrock commands](https://learn.microsoft.com/en-us/minecraft/creator/commands/commands?view=minecraft-bedrock-stable) and recent commands.
+- Open **Shortcuts** for quick commands. Use **Actions → Edit command shortcuts** to edit, reorder, or assign icons. **Ctrl+F** opens search, **Ctrl+L** clears the view, **Ctrl+Shift+S** exports, **F11** toggles full screen, and **Ctrl+Plus/Minus/0** adjusts or resets the font.
+- **Settings → Console settings** controls appearance, log limits, update interval, history, and disk logging. Defaults retain up to 50,000 entries or about 48 MiB of log records per server. Manager-captured logs rotate by date and size under `.endstone-manager-logs` in each server directory, or under a custom directory. Previous Phase 2 text logs stay in their original location.
+- Export retained, filtered, selected, or session logs to TXT, LOG, JSON, or CSV. **Archived log file** copies an existing manager archive in its original format.
+
+The view supports common ANSI styles and recognized Bedrock formatting. Unknown output remains readable. Extremely long lines are split at UTF-8 boundaries, with a shorter preview in the live list. Double-click a row to select its full text. Captured raw text preserves formatting within each entry. It is decoded as UTF-8 and does not preserve original line delimiters byte for byte. History excludes recognized credentials, and the manager redacts its own echo of those commands. Plugins and servers can still emit sensitive data in their output.
 
 ## Build on Windows
 
@@ -46,15 +58,27 @@ The registry lives in Qt's per-user application-data path with the isolated runt
    .\build\msvc\Release\EndstoneManager.exe
    ```
 
-The default CTest suite uses Qt's offscreen platform and temporary files. It checks the UI, server creation and import, process readiness, graceful and forced shutdown, restart limits, duplicate paths, port conflicts and persistence. Set `BUILD_TESTING=OFF` to omit test entry points and the fixture.
+The default CTest suite uses Qt's offscreen platform and temporary files. It checks UI navigation, server lifecycle, console parsing, pause and search, command entry, disk rotation, and exports. Run `ctest --preset windows-release -L benchmark -V` for the paced and burst workload. Set `BUILD_TESTING=OFF` to omit test entry points and the fixture.
 
 For opt-in tests of the real distribution, configure with `-DENDSTONE_TEST_PYTHON=C:/path/to/python.exe`, rebuild, then run `ctest --preset windows-release -L endstone-online`. These tests download official packages into temporary directories. The PyPI test also downloads and runs Bedrock on test ports.
+
+### Console benchmark
+
+Windows x64, Ryzen 5 7600X (6 cores, 12 threads), 32 GB RAM, MinGW 13.1 and Qt 6.8.3 Release. The console used Qt's offscreen platform, a 1240 × 760 window, UTF-8 fixture lines of about 130 bytes, the default 50,000-entry/48 MiB buffer, and disk logging with 1 MiB rotation.
+
+| Workload | End-to-end time | Rate | Manager CPU time | Working set at end | Longest GUI event gap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10,000 paced lines | 9.97 s | 1,003 lines/s | 391 ms | 37.7 MiB | 18 ms |
+| 65,000-line burst | 728 ms | 89,286 lines/s | 875 ms | 66.9 MiB | 22 ms |
+
+The final marker reached the live view in both workloads. Viewport paint took about 2.2 ms in a sampled grab. Peak working set was 76.2 MiB. After the burst, command round-trip took 25 ms, search took 182 ms including its debounce, and exporting 50,000 rows to JSON took 662 ms. The ring evicted 25,025 older entries. Capture and disk logged zero drops before the intentional write-failure test. These are local measurements. Animation frame rates and remote or slow-storage performance were outside this benchmark.
 
 ## Source layout
 
 | Path | Contents |
 | --- | --- |
 | `src/server/` | Instance configuration, JSON registry, process state, recovery, and logs |
+| `src/console/` | Structured logs, search, disk writer, export, and preferences |
 | `src/services/` and `src/platform/` | Endstone installer and Windows process-tree ownership |
 | `src/ui/` | Window, pages, reusable widgets, animations, and themes |
 | `resources/` | SVG icons and Qt style sheet |
@@ -65,4 +89,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the fork and pull request workflow.
 ## Contributors
 
 - [BuilderH7X](https://github.com/BuilderH7X) created the project concept and maintains the repository.
-- [Codex](https://github.com/codex) implemented the Phase 1 preview and set up the build and contribution workflow.
+- Codex implemented the native preview, server management, and live console, and set up the build and contribution workflow. [GitHub profile](https://github.com/codex)

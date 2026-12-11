@@ -7,6 +7,7 @@
 int runPhase1SmokeTest(const QString &fixture);
 int runPhase2Integration(const QString &fixture);
 int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock);
+int runPhase3Console(const QString &fixture, bool benchmark);
 #endif
 
 int main(int argc, char *argv[])
@@ -26,6 +27,8 @@ int main(int argc, char *argv[])
         return runPhase2Integration(arguments.value(2));
     if (arguments.value(1) == "--endstone-test")
         return runEndstoneIntegration(arguments.value(2), arguments.contains("--bundle"), arguments.contains("--bedrock"));
+    if (arguments.value(1) == "--console-test")
+        return runPhase3Console(arguments.value(2), arguments.contains("--benchmark"));
 #endif
 
     MainWindow window;

@@ -6,6 +6,9 @@ QWidget#statusBar { background: @SIDEBAR@; border-top: 1px solid @BORDER@; }
 QFrame#card { background: @CARD@; border: 1px solid @BORDER@; border-radius: 12px; }
 QFrame#serverCard { background: @INSET@; border: 1px solid @BORDER@; border-radius: 13px; }
 QFrame#consoleCard { background: @CONSOLE@; border: 1px solid @BORDER@; border-radius: 12px; }
+QListView#consoleOutput { background: @CONSOLE@; border: 0; outline: 0; }
+QLineEdit#consoleSearch { background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; padding: 5px 8px; }
+QLineEdit#consoleSearch:focus { border-color: @ACCENT@; }
 QFrame#serverMark, QFrame#iconTile { background: @SELECTION@; border-radius: 8px; }
 QFrame#rule { background: @BORDER@; }
 QLabel#brand { font-size: 14px; font-weight: 700; }

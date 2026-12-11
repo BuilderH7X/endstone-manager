@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -156,12 +157,16 @@ int runPhase1SmokeTest(const QString &fixture)
 
         window.findChild<QToolButton *>("consoleNav")->click();
         auto *command = stack->currentWidget()->findChild<QLineEdit *>("consoleCommand");
-        auto *output = stack->currentWidget()->findChild<QPlainTextEdit *>("consoleOutput");
+        auto *output = stack->currentWidget()->findChild<QListView *>("consoleOutput");
         if (!command || !output)
             return fail("console input or output is missing");
         command->setText("say phase one");
         stack->currentWidget()->findChild<QToolButton *>("sendButton")->click();
-        if (!waitFor([=] { return output->toPlainText().contains("received: say phase one"); }))
+        if (!waitFor([=] {
+            for (int i = 0; i < output->model()->rowCount(); ++i)
+                if (output->model()->index(i, 0).data().toString().contains("received: say phase one")) return true;
+            return false;
+        }))
             return fail("server command did not reach the console");
 
         window.findChild<QToolButton *>("dashboardNav")->click();

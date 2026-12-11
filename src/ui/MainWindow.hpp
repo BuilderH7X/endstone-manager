@@ -7,7 +7,7 @@
 #include <QPropertyAnimation>
 #include <QSettings>
 
-class ConsolePanel;
+class ConsolePage;
 class Dashboard;
 class QLabel;
 class PageTransition;
@@ -38,6 +38,8 @@ private:
     void updateStatus();
     void updateMaximizeButton();
     void confirmForceStop(ServerProcess *server);
+    void consoleSettings();
+    void toggleConsoleFullScreen();
     void confirm(const QString &title, const QString &body, const QString &action,
                  std::function<void(bool)> decision);
     void showToast(const QString &text);
@@ -55,8 +57,9 @@ private:
     QStackedWidget *stack_;
     PageTransition *transition_ = nullptr;
     Dashboard *dashboard_ = nullptr;
-    ConsolePanel *console_ = nullptr;
+    ConsolePage *console_ = nullptr;
     ServersPage *serversPage_ = nullptr;
+    bool consoleFullScreen_ = false, beforeConsoleMaximized_ = false;
     bool closePending_ = false, closeConfirmation_ = false;
     std::array<QWidget *, static_cast<int>(Page::Count)> pages_{};
     Page page_ = Page::Dashboard;

@@ -52,8 +52,10 @@ public:
     void setAppearance(const Theme &theme);
     void setServer(ServerProcess *server);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
-    void append(const ServerProcess::Log &line);
     void flushLogs();
     void updateInput();
     ServerProcess *server_ = nullptr;

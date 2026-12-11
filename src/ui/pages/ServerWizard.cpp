@@ -283,7 +283,17 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
         }
         message_->setText(status);
     });
-    connect(&installer_, &ServerInstaller::output, log_, &QPlainTextEdit::appendPlainText);
+    connect(&installer_, &ServerInstaller::output, this, [this](const QString &chunk) {
+        log_->appendPlainText(chunk);
+        for (const auto &line : chunk.split('\n', Qt::SkipEmptyParts)) {
+            if (auto *server = manager_.find(definition_.id))
+                server->record("INSTALL", line.left(4096));
+            else
+                installationOutput_.append(line.left(4096));
+        }
+        while (installationOutput_.size() > 500)
+            installationOutput_.removeFirst();
+    });
     connect(&installer_, &ServerInstaller::complete, this,
         [this](const QString &error, const QString &exe, const QStringList &args, const QString &version, const QString &minecraft) {
             if (auto *server = manager_.find(definition_.id))
@@ -472,6 +482,7 @@ void ServerWizard::advance()
 void ServerWizard::install()
 {
     log_->clear();
+    installationOutput_.clear();
     progress_->setValue(0);
     if (mode_ == Mode::Edit || mode_ == Mode::Import || mode_ == Mode::Duplicate
         || (method_->currentIndex() == 2 && !readArguments(arguments_).isEmpty())) {
@@ -535,6 +546,9 @@ void ServerWizard::save(ServerDefinition definition)
     if (!definition.id.isEmpty())
         manager_.select(definition.id);
     savedId_ = manager_.active() ? manager_.active()->definition().id : QString{};
+    if (auto *server = manager_.find(savedId_))
+        for (const auto &line : installationOutput_)
+            server->record("INSTALL", line);
     definition_ = std::move(definition);
     complete_->setText(tr("%1\n%2\n%3\n%4").arg(definition_.name, versionSummary(definition_),
         definition_.addressWithPort(), QDir::toNativeSeparators(definition_.directory)));

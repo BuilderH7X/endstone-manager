@@ -7,7 +7,8 @@
 #include <QVBoxLayout>
 
 SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)> themeChanged,
-                           std::function<void(bool)> animationsChanged, QWidget *parent) : QWidget(parent)
+                           std::function<void(bool)> animationsChanged, std::function<void()> consoleSettings,
+                           QWidget *parent) : QWidget(parent)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 23, 28, 24);
@@ -46,5 +47,9 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     motionRow->addWidget(motion);
     column->addLayout(motionRow);
     layout->addWidget(card);
+    auto *console = new ActionButton(tr("Console settings"), "console");
+    console->setAppearance(Theme::make(light), animations);
+    connect(console, &QPushButton::clicked, this, std::move(consoleSettings));
+    layout->addWidget(console, 0, Qt::AlignLeft);
     layout->addStretch();
 }

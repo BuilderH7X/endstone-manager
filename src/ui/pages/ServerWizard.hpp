@@ -39,6 +39,7 @@ private:
     bool animated_;
     bool completing_ = false;
     QString savedId_;
+    QStringList installationOutput_;
     ServerInstaller installer_;
     QStackedWidget *steps_;
     PageTransition *transition_;

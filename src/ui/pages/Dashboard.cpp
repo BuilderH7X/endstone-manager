@@ -6,6 +6,8 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QPointer>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QScrollBar>
@@ -270,9 +272,26 @@ ConsolePanel::ConsolePanel(bool compact, QWidget *parent) : QWidget(parent)
     column->addLayout(row);
     layout->addWidget(frame);
     const auto submit = [this] {
-        if (server_)
-            server_->submitCommand(command_->text());
-        command_->clear();
+        const QPointer<ServerProcess> target(server_);
+        const auto text = command_->text().trimmed();
+        const auto forward = [this, target, text] {
+            if (target && target == server_ && target->submitCommand(text))
+                command_->clear();
+        };
+        if (target && destructiveCommand(text.startsWith('/') ? text.mid(1) : text)) {
+            auto *confirm = new QMessageBox(QMessageBox::Warning, tr("Confirm command"),
+                tr("Run this command on %1?").arg(target->definition().name),
+                QMessageBox::Yes | QMessageBox::Cancel, this);
+            confirm->setTextFormat(Qt::PlainText);
+            confirm->setDefaultButton(QMessageBox::Cancel);
+            confirm->setAttribute(Qt::WA_DeleteOnClose);
+            connect(confirm, &QMessageBox::finished, this, [forward](int result) {
+                if (result == QMessageBox::Yes) forward();
+            });
+            confirm->open();
+        } else {
+            forward();
+        }
     };
     connect(send_, &QToolButton::clicked, this, submit);
     connect(command_, &QLineEdit::returnPressed, this, submit);
@@ -307,34 +326,39 @@ void ConsolePanel::setAppearance(const Theme &theme)
 
 void ConsolePanel::flushLogs()
 {
-    if (!server_)
+    if (!server_ || !isVisible() || server_->logs().empty() || lastSequence_ == server_->sequence())
         return;
     auto *scroll = output_->verticalScrollBar();
     const bool follow = scroll->value() == scroll->maximum();
-    for (const auto &line : server_->logs()) {
-        if (line.sequence > lastSequence_) {
-            append(line);
-            lastSequence_ = line.sequence;
-        }
+    const auto &logs = server_->logs();
+    const auto first = logs.front()->sequence;
+    const auto lower = qMax(lastSequence_ + 1, (logs.end() - qMin(qsizetype(logs.size()), qsizetype(60)))->get()->sequence);
+    QTextCursor cursor(output_->document());
+    cursor.movePosition(QTextCursor::End);
+    cursor.beginEditBlock();
+    for (auto id = lower; id <= server_->sequence(); ++id) {
+        const auto &line = *logs[static_cast<std::size_t>(id - first)];
+        if (!output_->document()->isEmpty())
+            cursor.insertBlock();
+        QTextCharFormat format;
+        format.setForeground(theme_.muted);
+        cursor.insertText(QStringLiteral("[%1]  ").arg(line.time.toString("HH:mm:ss")), format);
+        const bool error = line.level == LogLevel::Error || line.level == LogLevel::Fatal;
+        format.setForeground(error ? theme_.error : (line.level == LogLevel::Warning ? theme_.warning : theme_.accent));
+        cursor.insertText(QStringLiteral("[%1]  ").arg(levelName(line.level)), format);
+        format.setForeground(theme_.text);
+        cursor.insertText(line.message.left(1024), format);
+        lastSequence_ = id;
     }
+    cursor.endEditBlock();
     if (follow)
         scroll->setValue(scroll->maximum());
 }
 
-void ConsolePanel::append(const ServerProcess::Log &line)
+void ConsolePanel::showEvent(QShowEvent *event)
 {
-    QTextCursor cursor(output_->document());
-    cursor.movePosition(QTextCursor::End);
-    if (!output_->document()->isEmpty())
-        cursor.insertBlock();
-    QTextCharFormat format;
-    format.setForeground(theme_.muted);
-    cursor.insertText(QStringLiteral("[%1]  ").arg(line.timestamp), format);
-    format.setForeground(line.level == "ERR" ? theme_.warning
-        : (line.level == "CMD" ? theme_.accent : theme_.info));
-    cursor.insertText(QStringLiteral("[%1]  ").arg(line.level), format);
-    format.setForeground(theme_.text);
-    cursor.insertText(line.message, format);
+    QWidget::showEvent(event);
+    flushLogs();
 }
 
 void ConsolePanel::updateInput()

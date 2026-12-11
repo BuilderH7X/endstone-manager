@@ -13,11 +13,13 @@ ServerProcess::ServerProcess(ServerDefinition definition, QObject *parent)
     timeout_.setSingleShot(true);
     retry_.setSingleShot(true);
     batch_.setSingleShot(true);
-    batch_.setInterval(35);
+    batch_.setInterval(console_.interval);
     heartbeat_.setInterval(1000);
     diskTimer_.setSingleShot(true);
     diskTimer_.setInterval(700);
     connect(&diskTimer_, &QTimer::timeout, this, &ServerProcess::flushDiskLog);
+    captureTimer_.setSingleShot(true);
+    connect(&captureTimer_, &QTimer::timeout, this, &ServerProcess::drainOutput);
     connect(&batch_, &QTimer::timeout, this, &ServerProcess::logsChanged);
     connect(&retry_, &QTimer::timeout, this, &ServerProcess::begin);
     connect(&heartbeat_, &QTimer::timeout, this, [this] {
@@ -26,12 +28,19 @@ ServerProcess::ServerProcess(ServerDefinition definition, QObject *parent)
         emit tick();
     });
     connect(&process_, &QProcess::readyReadStandardOutput, this, [this] {
-        readOutput(process_.readAllStandardOutput(), stdout_, QStringLiteral("OUT"));
+        queueOutput(process_.readAllStandardOutput(), outQueue_, outOffset_);
     });
     connect(&process_, &QProcess::readyReadStandardError, this, [this] {
-        readOutput(process_.readAllStandardError(), stderr_, QStringLiteral("ERR"));
+        queueOutput(process_.readAllStandardError(), errQueue_, errOffset_);
     });
-    connect(&process_, &QProcess::finished, this, &ServerProcess::finished);
+    connect(&process_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus exit) {
+        timeout_.stop();
+        pendingExit_ = {code, exit};
+        queueOutput(process_.readAllStandardOutput(), outQueue_, outOffset_);
+        queueOutput(process_.readAllStandardError(), errQueue_, errOffset_);
+        if (!captureTimer_.isActive())
+            drainOutput();
+    });
     connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         const auto message = process_.errorString();
         if (error == QProcess::FailedToStart) {
@@ -88,7 +97,8 @@ QString ServerProcess::status() const
 
 bool ServerProcess::busy() const
 {
-    return running() || state_ == State::Installing || state_ == State::Restarting || state_ == State::Starting;
+    return running() || pendingExit_.has_value() || state_ == State::Installing
+        || state_ == State::Restarting || state_ == State::Starting;
 }
 
 void ServerProcess::start()
@@ -150,6 +160,10 @@ void ServerProcess::begin()
     }
     stdout_.clear();
     stderr_.clear();
+    outQueue_.clear();
+    errQueue_.clear();
+    outOffset_ = errOffset_ = 0;
+    ++session_;
     prompt_.clear();
     promptHandled_ = false;
     userStop_ = restartAfter_ = ready_ = false;
@@ -232,24 +246,40 @@ void ServerProcess::answerPrompt(bool accepted)
     emit stateChanged();
 }
 
-void ServerProcess::submitCommand(QString command)
+bool ServerProcess::submitCommand(QString command)
 {
     command = command.trimmed();
-    if (state_ != State::Online || command.isEmpty() || command.contains('\n') || command.contains('\r'))
-        return;
-    record("CMD", command);
-    if (command.compare("stop", Qt::CaseInsensitive) == 0 || command.compare("/stop", Qt::CaseInsensitive) == 0)
+    if (command.startsWith('/'))
+        command.remove(0, 1);
+    static const QRegularExpression unsafe(QStringLiteral(R"([\x00-\x08\x0a-\x1f\x7f\x{2028}\x{2029}])"));
+    if (state_ != State::Online || command.isEmpty() || command.size() > 4096 || command.contains(unsafe))
+        return false;
+    if (process_.bytesToWrite() > 65536) {
+        record("MANAGER ERROR", tr("Server input is busy. Try again after it catches up."));
+        return false;
+    }
+    const QString echo = sensitiveCommand(command) ? tr("[Sensitive command omitted]") : command;
+    if (command.compare("stop", Qt::CaseInsensitive) == 0) {
+        record("CMD", echo);
         stop();
-    else if (command.compare("restart", Qt::CaseInsensitive) == 0 || command.compare("/restart", Qt::CaseInsensitive) == 0)
+    } else if (command.compare("restart", Qt::CaseInsensitive) == 0) {
+        record("CMD", echo);
         restart();
-    else
-        sendLine(command);
+    } else {
+        if (!sendLine(command))
+            return false;
+        record("CMD", echo);
+    }
+    return true;
 }
 
-void ServerProcess::sendLine(const QString &line)
+bool ServerProcess::sendLine(const QString &line)
 {
-    if (process_.write((line + '\n').toUtf8()) < 0)
-        record("MANAGER", tr("Could not write to server input."));
+    const auto bytes = (line + '\n').toUtf8();
+    if (process_.write(bytes) == bytes.size())
+        return true;
+    record("MANAGER ERROR", tr("Could not write to server input."));
+    return false;
 }
 
 void ServerProcess::setInstalling(bool installing)
@@ -262,12 +292,26 @@ void ServerProcess::setInstalling(bool installing)
 
 void ServerProcess::record(const QString &level, const QString &message)
 {
-    if (logs_.size() == 600)
+    auto entry = std::make_shared<LogEntry>(parseLog(++sequence_, session_, definition_.id, level, message));
+    warnings_ += entry->level == LogLevel::Warning;
+    errors_ += entry->level == LogLevel::Error || entry->level == LogLevel::Fatal;
+    logBytes_ += entry->memoryCost();
+    logs_.push_back(entry);
+    const qsizetype maxBytes = qsizetype(console_.memoryMiB) * 1024 * 1024;
+    while (logs_.size() > static_cast<std::size_t>(console_.entries) || logBytes_ > maxBytes) {
+        logBytes_ -= logs_.front()->memoryCost();
         logs_.pop_front();
-    logs_.push_back({++sequence_, QTime::currentTime().toString("HH:mm:ss"), level, message.left(8192)});
-    if (level != "CMD" && directoryLock_ && diskBuffer_.size() < 256 * 1024) {
-        const auto &entry = logs_.back();
-        diskBuffer_.append(QStringLiteral("[%1] [%2] %3\n").arg(entry.timestamp, level, entry.message).toUtf8());
+        ++evicted_;
+    }
+    if (console_.disk && !definition_.id.isEmpty()) {
+        if (!diskBuffer_.isEmpty() && (diskBuffer_.size() >= 128 * 1024 || diskDate_ != entry->time.date()))
+            flushDiskLog();
+        diskDate_ = entry->time.date();
+        diskBuffer_.append(console_.diskRaw ? entry->raw.toUtf8()
+            : QStringLiteral("[%1] [%2] [%3] %4").arg(entry->time.toString("HH:mm:ss.zzz"),
+                levelName(entry->level), entry->source, entry->message).toUtf8());
+        diskBuffer_.append('\n');
+        ++diskEntries_;
         if (!diskTimer_.isActive())
             diskTimer_.start();
     }
@@ -275,48 +319,127 @@ void ServerProcess::record(const QString &level, const QString &message)
         batch_.start();
 }
 
+void ServerProcess::setConsolePreferences(const ConsolePreferences &preferences)
+{
+    flushDiskLog();
+    console_ = preferences;
+    batch_.setInterval(console_.interval);
+    const qsizetype maxBytes = qsizetype(console_.memoryMiB) * 1024 * 1024;
+    while (logs_.size() > static_cast<std::size_t>(console_.entries) || logBytes_ > maxBytes) {
+        logBytes_ -= logs_.front()->memoryCost();
+        logs_.pop_front();
+        ++evicted_;
+    }
+    emit logsChanged();
+}
+
+QString ServerProcess::logDirectory() const
+{
+    const QString id = QString::fromLatin1(definition_.id.toUtf8().toHex());
+    const auto root = console_.diskDirectory.isEmpty()
+        ? QDir(definition_.directory).filePath(".endstone-manager-logs") : console_.diskDirectory;
+    return QDir(root).filePath(id);
+}
+
 void ServerProcess::flushDiskLog()
 {
     if (diskBuffer_.isEmpty())
         return;
-    const QString path = QDir(definition_.directory).filePath(".endstone-manager-console.log");
-    const QFileInfo current(path);
-    QFile file(path);
-    if (!current.isSymLink() && (!current.exists() || current.isFile())
-        && file.open(QIODevice::WriteOnly | (current.size() > 5 * 1024 * 1024 ? QIODevice::Truncate : QIODevice::Append)))
-        file.write(diskBuffer_);
+    writer_.enqueue(logDirectory(), diskDate_, std::move(diskBuffer_), diskEntries_,
+                    qint64(console_.rotateMiB) * 1024 * 1024, console_.retentionDays);
     diskBuffer_.clear();
+    diskEntries_ = 0;
+}
+
+void ServerProcess::queueOutput(QByteArray bytes, QByteArray &queue, qsizetype &offset)
+{
+    if (bytes.isEmpty())
+        return;
+    constexpr qsizetype limit = 16 * 1024 * 1024;
+    if (offset > 0 && (offset > queue.size() / 2 || queue.size() + bytes.size() > limit)) {
+        queue.remove(0, offset);
+        offset = 0;
+    }
+    if (const auto available = qMax(qsizetype(0), limit - queue.size()); bytes.size() > available) {
+        // Keep the prefix through its last complete line and report overflow.
+        const auto boundary = bytes.lastIndexOf('\n', available - 1);
+        const auto keep = available > 0 && boundary >= 0 ? boundary + 1 : 0;
+        captureDrops_ += qMax(qsizetype(1), QByteArrayView(bytes).sliced(keep).count('\n'));
+        bytes.truncate(keep);
+    }
+    queue.append(bytes);
+    if (!captureTimer_.isActive())
+        captureTimer_.start(0);
+}
+
+void ServerProcess::drainOutput()
+{
+    const auto drain = [this](QByteArray &queue, qsizetype &offset, QByteArray &partial, const QString &source) {
+        constexpr qsizetype slice = 48 * 1024;
+        const auto length = qMin(slice, queue.size() - offset);
+        if (length > 0)
+            readOutput(queue.mid(offset, length), partial, source);
+        offset += length;
+        if (offset == queue.size()) {
+            queue.clear();
+            offset = 0;
+        }
+    };
+    drain(outQueue_, outOffset_, stdout_, "OUT");
+    drain(errQueue_, errOffset_, stderr_, "ERR");
+    if (reportedCaptureDrops_ != captureDrops_) {
+        record("MANAGER ERROR", tr("Capture backlog overflowed. At least %1 entries were skipped.")
+            .arg(captureDrops_ - reportedCaptureDrops_));
+        reportedCaptureDrops_ = captureDrops_;
+    }
+    if (!outQueue_.isEmpty() || !errQueue_.isEmpty()) {
+        captureTimer_.start(0);
+    } else if (pendingExit_) {
+        const auto [code, exit] = *pendingExit_;
+        pendingExit_.reset();
+        finished(code, exit);
+    }
 }
 
 void ServerProcess::readOutput(QByteArray bytes, QByteArray &pending, const QString &source)
 {
     pending.append(bytes);
-    qsizetype offset = 0;
-    for (auto end = pending.indexOf('\n', offset); end >= 0; end = pending.indexOf('\n', offset)) {
-        inspectPrompt(pending.mid(offset, end - offset));
-        handleLine(QString::fromUtf8(pending.constData() + offset, qMin(end - offset, qsizetype(8192))), source);
-        offset = end + 1;
+    constexpr qsizetype limit = 32768;
+    qsizetype offset = 0, cursor = 0;
+    while (cursor < pending.size()) {
+        const char byte = pending.at(cursor);
+        if (byte == '\n' || (byte == '\r' && cursor + 1 < pending.size())) {
+            if (cursor > offset) {
+                if (state_ == State::Starting || state_ == State::Stopping)
+                    inspectPrompt(pending.mid(offset, cursor - offset));
+                handleLine(QString::fromUtf8(pending.constData() + offset, cursor - offset), source);
+            }
+            cursor += byte == '\r' && pending.at(cursor + 1) == '\n' ? 2 : 1;
+            offset = cursor;
+        } else if (cursor - offset >= limit && (static_cast<unsigned char>(byte) & 0xc0) != 0x80) {
+            handleLine(QString::fromUtf8(pending.constData() + offset, cursor - offset), source);
+            offset = cursor;
+        } else {
+            ++cursor;
+        }
     }
     pending.remove(0, offset);
-    inspectPrompt(pending);
-    if (pending.size() > 65536) {
-        handleLine(QString::fromUtf8(pending.left(8192)), source);
-        pending.clear();
-    }
+    if (state_ == State::Starting || state_ == State::Stopping)
+        inspectPrompt(pending);
 }
 
 void ServerProcess::handleLine(QString line, const QString &source)
 {
-    static const QRegularExpression ansi(QStringLiteral("\\x1b\\[[0-?]*[ -/]*[@-~]"));
     static const QRegularExpression version(QStringLiteral(
         R"(This server is running Endstone version: ([^\s]+) \(Minecraft: ([^)]+)\))"));
     static const QRegularExpression readiness(QStringLiteral(
         R"(^\[(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2}(?::\d+)? INFO\]:?\s*Server started\.$)"));
-    line.remove(ansi);
-    line = line.trimmed();
     if (line.isEmpty())
         return;
     record(source, line);
+    if (ready_ && !line.contains(QStringLiteral("Endstone version:")))
+        return;
+    line = terminalText(line, false, false).text.trimmed();
     const auto versions = version.match(line);
     if (versions.hasMatch()) {
         definition_.endstone = versions.captured(1);
@@ -360,8 +483,6 @@ void ServerProcess::inspectPrompt(const QByteArray &pending)
 
 void ServerProcess::finished(int code, QProcess::ExitStatus exit)
 {
-    readOutput(process_.readAllStandardOutput(), stdout_, "OUT");
-    readOutput(process_.readAllStandardError(), stderr_, "ERR");
     handleLine(QString::fromUtf8(stdout_), "OUT");
     handleLine(QString::fromUtf8(stderr_), "ERR");
     exitCode_ = code;
@@ -417,6 +538,6 @@ void ServerProcess::setState(State state, const QString &detail)
     state_ = state;
     detail_ = detail;
     if (!detail.isEmpty())
-        record("MANAGER", detail);
+        record(state == State::Error || state == State::Crashed ? "MANAGER ERROR" : "MANAGER", detail);
     emit stateChanged();
 }

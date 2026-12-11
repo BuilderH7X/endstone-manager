@@ -1,12 +1,17 @@
 #include "server/ServerManager.hpp"
 #include "services/ServerInstaller.hpp"
+#include "ui/pages/ConsolePage.hpp"
 
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QLineEdit>
+#include <QListView>
 #include <QTemporaryDir>
 #include <QUdpSocket>
+#include <QToolButton>
+#include <QSettings>
 #include <cstdio>
 
 namespace {
@@ -47,7 +52,7 @@ ServerDefinition makeServer(const QString &folder, const QString &exe, int port,
 bool containsLog(const ServerProcess &server, const QString &text)
 {
     for (const auto &entry : server.logs())
-        if (entry.message.contains(text))
+        if (entry->message.contains(text))
             return true;
     return false;
 }
@@ -146,6 +151,8 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     QTemporaryDir temp(QDir::temp().filePath("endstone-integration-XXXXXX"));
     if (!temp.isValid())
         return failure("Integration data directory unavailable.");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
     ServerInstaller installer(nullptr, temp.path());
     bool releasesDone = false;
     QString error;
@@ -194,14 +201,22 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     if (!manager.store(config).isEmpty())
         return failure("Cannot register the verified installation.");
     auto *server = manager.active();
+    ConsolePage console(manager);
+    console.resize(1260, 760);
+    console.show();
+    auto *input = console.findChild<QLineEdit *>("consoleCommand");
+    auto *send = console.findChild<QToolButton *>("sendButton");
+    auto *view = console.findChild<QListView *>("consoleOutput");
+    if (!input || !send || !view)
+        return failure("Real Endstone console controls are missing.");
     QObject::connect(server, &ServerProcess::decisionRequired, server, [server] { server->answerPrompt(true); });
     quint64 printed = 0;
     QObject::connect(server, &ServerProcess::logsChanged, server, [server, &printed] {
         for (const auto &entry : server->logs()) {
-            if (entry.sequence <= printed)
+            if (entry->sequence <= printed)
                 continue;
-            printed = entry.sequence;
-            std::fprintf(stderr, "[%s] %s\n", qPrintable(entry.level), qPrintable(entry.message));
+            printed = entry->sequence;
+            std::fprintf(stderr, "[%s] %s\n", qPrintable(levelName(entry->level)), qPrintable(entry->message));
         }
     });
     server->start();
@@ -211,8 +226,14 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         until([&] { return !server->running(); });
         return failure("Real Endstone did not report readiness.");
     }
-    server->submitCommand("list");
-    if (!until([&] { return containsLog(*server, "players online"); }))
+    input->setText("list");
+    send->click();
+    if (!until([&] {
+        for (int row = 0; row < view->model()->rowCount(); ++row)
+            if (view->model()->index(row, 0).data().toString().contains("players online"))
+                return true;
+        return false;
+    }))
         return failure("Real Endstone did not respond to the list command.");
     server->restart();
     if (!until([&] { return server->state() == State::Online || server->state() == State::Error; }, 60000)
