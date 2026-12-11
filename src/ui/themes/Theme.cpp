@@ -64,7 +64,8 @@ QIcon interfaceIcon(const QString &name, const QColor &color)
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
-        svg.render(&painter, name, QRectF(3, 3, 18, 18));
+        const auto element = name == "addons" ? QStringLiteral("worlds") : name == "performance" ? QStringLiteral("cpu") : name;
+        svg.render(&painter, element, QRectF(3, 3, 18, 18));
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
         painter.fillRect(QRect(0, 0, 24, 24), color);
         painter.end();

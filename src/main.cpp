@@ -11,6 +11,7 @@ int runPhase3Console(const QString &fixture, bool benchmark, bool monitoring);
 int runPhase4Monitoring(const QString &fixture, bool soak);
 int runPhase5Protocol();
 int runPhase5PlayerModel();
+int runPhase6Content();
 #endif
 
 int main(int argc, char *argv[])
@@ -39,6 +40,8 @@ int main(int argc, char *argv[])
         return runPhase5Protocol();
     if (arguments.value(1) == "--player-model")
         return runPhase5PlayerModel();
+    if (arguments.value(1) == "--content-test")
+        return runPhase6Content();
 #endif
 
     MainWindow window;

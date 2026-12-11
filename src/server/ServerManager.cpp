@@ -1,4 +1,5 @@
 #include "server/ServerManager.hpp"
+#include "content/ContentTransaction.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -223,6 +224,18 @@ bool ServerManager::directoryInUse(const QString &directory)
     }
     CloseHandle(snapshot);
     return found;
+#elif defined(Q_OS_LINUX)
+    const auto root = serverPathKey(directory);
+    for (const auto &pid : QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool numeric = false;
+        pid.toLongLong(&numeric);
+        if (!numeric) continue;
+        const auto proc = QStringLiteral("/proc/%1/").arg(pid);
+        QFile comm(proc + "comm");
+        if (!comm.open(QIODevice::ReadOnly) || comm.read(64).trimmed() != "bedrock_server") continue;
+        if (serverPathKey(QFileInfo(proc + "cwd").symLinkTarget()) == root) return true;
+    }
+    return false;
 #else
     Q_UNUSED(directory);
     return false;
@@ -236,6 +249,9 @@ QString ServerManager::launchError(const ServerProcess &server) const
     const auto &def = server.definition();
     if (directoryInUse(def.directory))
         return tr("Bedrock Dedicated Server is already running from this directory.");
+    if (content::Transaction::needsRecovery(def.directory)) {
+        if (const auto error = content::Transaction::recover(def.directory); !error.isEmpty()) return error;
+    }
     // Read the actual configuration again because external editors may have changed it.
     const auto properties = readServerProperties(def.directory);
     const int ipv4 = properties.value("server-port", QString::number(def.port)).toInt();

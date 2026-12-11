@@ -3,6 +3,40 @@
 #include <QDir>
 #include <filesystem>
 #include <vector>
+#ifdef Q_OS_LINUX
+#include <QFile>
+#include <QStorageInfo>
+#include <unistd.h>
+namespace {
+QByteArray procRead(const QString &path)
+{
+    QFile input(path);
+    return input.open(QIODevice::ReadOnly) ? input.read(128 * 1024) : QByteArray{};
+}
+
+ProcessCounters procCounters(const QString &path, qint64 group = 0)
+{
+    ProcessCounters result;
+    const auto stat = procRead(path + "/stat");
+    const auto end = stat.lastIndexOf(')');
+    if (end < 0) return result;
+    const auto fields = stat.sliced(end + 2).simplified().split(' ');
+    if (fields.size() < 22 || fields[0] == "Z" || (group > 0 && (fields[2].toLongLong() != group || fields[3].toLongLong() != group)))
+        return result;
+    const auto hz = ::sysconf(_SC_CLK_TCK);
+    const auto page = ::sysconf(_SC_PAGESIZE);
+    if (hz > 0) result.cpuTicks = (fields[11].toULongLong() + fields[12].toULongLong()) * 10000000ULL / quint64(hz);
+    if (page > 0) result.workingSet = fields[21].toULongLong() * quint64(page);
+    result.processCount = 1;
+    const auto io = procRead(path + "/io");
+    for (const auto &line : io.split('\n')) {
+        if (line.startsWith("read_bytes:")) result.readBytes = line.sliced(11).trimmed().toULongLong();
+        if (line.startsWith("write_bytes:")) result.writtenBytes = line.sliced(12).trimmed().toULongLong();
+    }
+    return result;
+}
+}
+#endif
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -75,6 +109,29 @@ ProcessCounters JobResourceQuery::read() const
         return result;
     }
     result.partialMemory = true;
+#elif defined(Q_OS_LINUX)
+    if (!group_) return result;
+    result.processCount = 0;
+    bool io = true;
+    for (const auto &pid : QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool numeric = false;
+        pid.toLongLong(&numeric);
+        if (!numeric) continue;
+        const auto sample = procCounters("/proc/" + pid, group_);
+        if (!sample.processCount) continue;
+        ++*result.processCount;
+        result.cpuTicks = result.cpuTicks.value_or(0) + sample.cpuTicks.value_or(0);
+        result.workingSet = result.workingSet.value_or(0) + sample.workingSet.value_or(0);
+        io = io && sample.readBytes && sample.writtenBytes;
+        if (io) {
+            result.readBytes = result.readBytes.value_or(0) + *sample.readBytes;
+            result.writtenBytes = result.writtenBytes.value_or(0) + *sample.writtenBytes;
+        }
+    }
+    if (!io) {
+        result.readBytes.reset();
+        result.writtenBytes.reset();
+    }
 #endif
     return result;
 }
@@ -98,6 +155,20 @@ HostCounters readHostResources()
             result.busyTicks = total - ticks(idle);
         }
     }
+#elif defined(Q_OS_LINUX)
+    const auto cpus = ::sysconf(_SC_NPROCESSORS_ONLN);
+    if (cpus > 0) result.processors = unsigned(cpus);
+    const auto stat = procRead("/proc/stat").split('\n').value(0).simplified().split(' ');
+    if (stat.size() >= 9 && stat[0] == "cpu") {
+        quint64 sum = 0;
+        for (int field = 1; field <= 8; ++field) sum += stat[field].toULongLong();
+        const auto idle = stat[4].toULongLong() + stat[5].toULongLong();
+        if (sum >= idle) { result.totalTicks = sum; result.busyTicks = sum - idle; }
+    }
+    for (const auto &line : procRead("/proc/meminfo").split('\n')) {
+        if (line.startsWith("MemTotal:")) result.physical = line.simplified().split(' ').value(1).toULongLong() * 1024;
+        if (line.startsWith("MemAvailable:")) result.available = line.simplified().split(' ').value(1).toULongLong() * 1024;
+    }
 #endif
     return result;
 }
@@ -115,6 +186,8 @@ ProcessCounters readManagerResources()
     FILETIME created{}, exited{}, kernel{}, user{};
     if (GetProcessTimes(process, &created, &exited, &kernel, &user))
         result.cpuTicks = ticks(kernel) + ticks(user);
+#elif defined(Q_OS_LINUX)
+    result = procCounters("/proc/self");
 #endif
     return result;
 }
@@ -185,6 +258,12 @@ DiskUsage scanServerStorage(const QString &directory, const QString &logDirector
     if (!cancel.load() && GetDiskFreeSpaceExW(root.c_str(), &available, &capacity, nullptr)) {
         result.available = available.QuadPart;
         result.capacity = capacity.QuadPart;
+    }
+#elif defined(Q_OS_LINUX)
+    const QStorageInfo storage(directory);
+    if (!cancel.load() && storage.isReady() && storage.bytesAvailable() >= 0 && storage.bytesTotal() >= 0) {
+        result.available = quint64(storage.bytesAvailable());
+        result.capacity = quint64(storage.bytesTotal());
     }
 #endif
     result.time = QDateTime::currentDateTime();

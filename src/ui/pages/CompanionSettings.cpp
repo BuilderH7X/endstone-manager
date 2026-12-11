@@ -50,7 +50,10 @@ bool editCompanionSettings(QWidget *parent)
     auto *audit = check("audit", tr("Record administrative audit history"), true);
     auto *days = spin("historyDays", tr("History retention (days)"), 90, 1, 365);
     auto *tps = spin("tpsWarning", tr("Low TPS warning"), 18, 1, 20);
-    auto *mspt = spin("msptWarning", tr("High MSPT warning"), 50, 15, 1000);
+    auto *mspt = spin("msptWarning", tr("High MSPT warning"), 40, 15, 1000);
+    auto *criticalTps = spin("tpsCritical", tr("Critical low TPS"), 15, 1, 20);
+    auto *criticalMspt = spin("msptCritical", tr("Critical high MSPT"), 50, 15, 5000);
+    auto *ping = spin("pingWarning", tr("Average player ping warning (ms, 0 to disable)"), 150, 0, 60000);
     auto *heartbeat = spin("heartbeatMs", tr("Heartbeat interval (ms)"), 2500, 1000, 5000);
     auto *reconnect = spin("reconnectMs", tr("Maximum reconnect delay (ms)"), 8000, 1000, 30000);
     auto *interval = new QComboBox;
@@ -71,6 +74,9 @@ bool editCompanionSettings(QWidget *parent)
     settings.setValue("historyDays", days->value());
     settings.setValue("tpsWarning", tps->value());
     settings.setValue("msptWarning", mspt->value());
+    settings.setValue("tpsCritical", qMin(tps->value(), criticalTps->value()));
+    settings.setValue("msptCritical", qMax(mspt->value(), criticalMspt->value()));
+    settings.setValue("pingWarning", ping->value());
     settings.setValue("heartbeatMs", heartbeat->value());
     settings.setValue("reconnectMs", reconnect->value());
     settings.setValue("interval", interval->currentData());

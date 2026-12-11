@@ -1,4 +1,5 @@
 #pragma once
+#include <QtTypes>
 
 #include <memory>
 
@@ -10,6 +11,7 @@ public:
     ProcessTree();
     ~ProcessTree();
     bool prepare(QProcess &process);
+    void started(qint64 pid);
     void terminate();
     void release();
     JobResourceQuery resourceQuery() const;

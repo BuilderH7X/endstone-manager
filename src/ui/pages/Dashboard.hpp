@@ -25,6 +25,7 @@ public:
 
     std::function<void()> forceStopRequested;
     std::function<void()> consoleRequested;
+    std::function<void()> performanceRequested;
     std::function<void(const QString &)> notify;
     std::function<void(const QString &)> configureAlerts;
 

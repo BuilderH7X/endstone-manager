@@ -11,11 +11,11 @@
 namespace {
 constexpr int expandedWidth = 216;
 constexpr int collapsedWidth = 62;
-constexpr int rowHeight = 39;
+constexpr int rowHeight = 34;
 constexpr const char *titles[] = {"Dashboard", "Console", "Servers", "Players", "Plugins",
-    "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings"};
+    "Add-ons", "Server Performance", "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings"};
 constexpr const char *icons[] = {"dashboard", "console", "servers", "players", "plugins",
-    "configuration", "worlds", "files", "backups", "scheduler", "settings"};
+    "addons", "performance", "configuration", "worlds", "files", "backups", "scheduler", "settings"};
 static_assert(std::size(titles) == static_cast<int>(Page::Count));
 static_assert(std::size(icons) == std::size(titles));
 

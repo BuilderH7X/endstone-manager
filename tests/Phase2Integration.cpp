@@ -2,6 +2,10 @@
 #include "monitoring/MonitoringService.hpp"
 #include "services/ServerInstaller.hpp"
 #include "services/CompanionInstaller.hpp"
+#include "content/BedrockPacks.hpp"
+#include "content/ContentTransaction.hpp"
+#include "content/Configuration.hpp"
+#include "content/Plugins.hpp"
 #include "ui/pages/ConsolePage.hpp"
 #include "ui/pages/Dashboard.hpp"
 
@@ -19,8 +23,10 @@
 #include <QTemporaryDir>
 #include <QUdpSocket>
 #include <QToolButton>
+#include <QUuid>
 #include <QSettings>
 #include <cstdio>
+#include <miniz.h>
 
 namespace {
 using State = ServerProcess::State;
@@ -277,6 +283,37 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         if (installCompanion(*server, bridgeDll, QByteArray(64, '0')).isEmpty()
             || !installCompanion(*server, bridgeDll, digest).isEmpty() || !companionInstalled(server->definition()))
             return failure("Companion installation or artifact hash rejection failed.");
+        const auto fixtures = QFileInfo(bridgeDll).absoluteDir();
+        const auto native = fixtures.filePath("endstone_phase6_fixture.dll");
+        if (QFileInfo::exists(native)) {
+            const auto plugin = content::inspectPlugin(native, server->definition());
+            if (!plugin.error.isEmpty() || !content::installPlugin(server->definition(), plugin, {}, "built test fixture").isEmpty())
+                return failure("Native Endstone package installation failed.");
+        }
+        const auto wheel = temp.filePath("endstone_phase6_python-1.0.0-py3-none-any.whl");
+        const QByteArray prefix = "endstone_phase6_python-1.0.0.dist-info/";
+        const QList<QPair<QByteArray, QByteArray>> members{
+            {"endstone_phase6_python/__init__.py", "from endstone.plugin import Plugin\nclass Fixture(Plugin):\n    api_version = \"0.11\"\n    def on_enable(self):\n        self.logger.info(\"ENDSTONE_MANAGER_PHASE6_PYTHON_READY\")\n"},
+            {prefix + "METADATA", "Metadata-Version: 2.1\nName: endstone-phase6-python\nVersion: 1.0.0\nRequires-Python: >=3.11\n\n"},
+            {prefix + "WHEEL", "Wheel-Version: 1.0\nGenerator: Endstone Manager test\nRoot-Is-Purelib: true\nTag: py3-none-any\n"},
+            {prefix + "entry_points.txt", "[endstone]\nphase6-python = endstone_phase6_python:Fixture\n"},
+            {prefix + "RECORD", QByteArray{}}
+        };
+        mz_zip_archive archive{};
+        if (!mz_zip_writer_init_heap(&archive, 0, 0)) return failure("Could not create the Python wheel fixture.");
+        bool wheelReady = true;
+        for (const auto &[name, bytes] : members)
+            wheelReady = mz_zip_writer_add_mem(&archive, name.constData(), bytes.constData(), size_t(bytes.size()), 0) && wheelReady;
+        void *buffer = nullptr;
+        size_t length = 0;
+        wheelReady = wheelReady && mz_zip_writer_finalize_heap_archive(&archive, &buffer, &length)
+            && content::saveBytes(wheel, QByteArray::fromRawData(static_cast<char *>(buffer), qsizetype(length)));
+        if (buffer) mz_free(buffer);
+        mz_zip_writer_end(&archive);
+        const auto pythonPlugin = content::inspectPlugin(wheel, server->definition());
+        if (!wheelReady || !pythonPlugin.error.isEmpty()
+            || !content::installPlugin(server->definition(), pythonPlugin, {}, "original integration fixture").isEmpty())
+            return failure("Python Endstone wheel installation failed.");
     }
     server->start();
     if (!until([&] { return server->state() == State::Online || !server->running(); }, 218000)
@@ -307,6 +344,11 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         qPrintable(formatBytes(sample.process.privateCommit)), qPrintable(formatPercent(sample.cpu)));
     if (!bridgeDll.isEmpty()) {
         auto &companion = server->companion();
+        if (!until([&] { return containsLog(*server, "ENDSTONE_MANAGER_PHASE6_PYTHON_READY"); }, 15000))
+            return failure("Endstone did not enable the original Python wheel.");
+        if (QFileInfo(QFileInfo(bridgeDll).absoluteDir().filePath("endstone_phase6_fixture.dll")).isFile()
+            && !containsLog(*server, "ENDSTONE_MANAGER_PHASE6_NATIVE_READY"))
+            return failure("Endstone did not enable the original native DLL.");
         if (!until([&] {
             const auto *data = monitor.data(server->definition().id);
             const auto &wire = companion.snapshot();
@@ -374,14 +416,66 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     server->stop();
     if (!until([&] { return server->state() == State::Offline; }, 28000))
         return failure("Real Endstone graceful stop failed.");
+    if (!bridgeDll.isEmpty()) {
+        const auto directory = temp.filePath("Original test addon");
+        const auto behavior = QDir(directory).filePath("Behavior");
+        const auto resource = QDir(directory).filePath("Resources");
+        const auto behaviorId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto resourceId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QJsonArray version{1, 0, 0};
+        const auto manifest = [&](const QString &name, const QString &id, const QString &type, bool scripts) {
+            QJsonArray modules{QJsonObject{{"type", type}, {"version", version},
+                {"uuid", QUuid::createUuid().toString(QUuid::WithoutBraces)}}};
+            QJsonArray dependencies;
+            if (scripts) {
+                modules.append(QJsonObject{{"type", "script"}, {"language", "javascript"}, {"entry", "scripts/main.js"},
+                    {"version", version}, {"uuid", QUuid::createUuid().toString(QUuid::WithoutBraces)}});
+                dependencies.append(QJsonObject{{"module_name", "@minecraft/server"}, {"version", "2.11.0"}});
+                dependencies.append(QJsonObject{{"uuid", resourceId}, {"version", version}});
+            }
+            return QJsonDocument(QJsonObject{{"format_version", 2}, {"header", QJsonObject{{"name", name},
+                {"description", "Endstone Manager runtime fixture"}, {"uuid", id}, {"version", version},
+                {"min_engine_version", QJsonArray{1, 26, 60}}}}, {"modules", modules}, {"dependencies", dependencies}}).toJson();
+        };
+        QDir().mkpath(QDir(behavior).filePath("scripts"));
+        QDir().mkpath(resource);
+        if (!content::saveBytes(QDir(behavior).filePath("manifest.json"), manifest("Manager Test Behavior", behaviorId, "data", true))
+            || !content::saveBytes(QDir(resource).filePath("manifest.json"), manifest("Manager Test Resources", resourceId, "resources", false))
+            || !content::saveBytes(QDir(behavior).filePath("scripts/main.js"),
+                "import { system } from '@minecraft/server';\nsystem.run(() => console.warn('ENDSTONE_MANAGER_PHASE6_SCRIPT_READY'));\n"))
+            return failure("Could not write the controlled Bedrock packs.");
+        const auto settings = content::readConfig(config.directory, "server.properties");
+        const auto updated = content::patchProperties(settings.original, {{"content-log-console-output-enabled", "true"}});
+        if (!content::commitConfig(server->definition(), "server.properties", settings, updated).isEmpty())
+            return failure("Could not apply the offline runtime test configuration.");
+        const auto staged = content::inspectPacks(directory, server->definition());
+        const auto error = content::installPacks(server->definition(), staged, "App test world");
+        if (!error.isEmpty()) {
+            std::fprintf(stderr, "%s\n", qPrintable(error));
+            return failure("Could not activate original Behavior and Resource Packs on the isolated test world.");
+        }
+        const auto references = content::worldPacks(config.directory, "App test world");
+        if (!references.error.isEmpty() || references.behavior.size() != 1 || references.resources.size() != 1)
+            return failure("World-pack references did not match the real test fixture.");
+    }
     server->start();
     if (!until([&] { return server->state() == State::Online; }, 60000))
         return failure("Real Endstone did not start before force stop.");
+    if (!bridgeDll.isEmpty()) {
+        if (!until([&] { return containsLog(*server, "ENDSTONE_MANAGER_PHASE6_SCRIPT_READY"); }, 15000))
+            return failure("Bedrock did not run the controlled Script API pack.");
+        if (!idleProfile("with controlled add-on")) return failure("Post-activation telemetry comparison failed.");
+    }
     server->forceStop();
     if (!until([&] { return server->state() == State::Offline
         && !ServerManager::directoryInUse(config.directory); }, 12000))
         return failure("Force stop left a live Bedrock process.");
-    if (!bridgeDll.isEmpty() && (!removeCompanion(*server).isEmpty() || companionInstalled(server->definition())))
-        return failure("Companion removal failed after shutdown.");
+    if (!bridgeDll.isEmpty()) {
+        if (!content::Transaction::rollbackLatest(config.directory).isEmpty()
+            || !content::worldPacks(config.directory, "App test world").behavior.isEmpty())
+            return failure("Could not roll back the real add-on activation and installation.");
+        if (!removeCompanion(*server).isEmpty() || companionInstalled(server->definition()))
+            return failure("Companion removal failed after shutdown.");
+    }
     return 0;
 }

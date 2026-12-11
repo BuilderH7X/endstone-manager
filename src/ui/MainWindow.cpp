@@ -9,6 +9,9 @@
 #include "ui/pages/ConsoleSettings.hpp"
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
+#include "ui/pages/ContentPage.hpp"
+#include "ui/pages/ConfigurationPage.hpp"
+#include "ui/pages/ServerPerformance.hpp"
 
 #include <QDialog>
 #include <QCloseEvent>
@@ -31,7 +34,7 @@ const char *pageDescriptions[] = {
     "", "", "",
     QT_TR_NOOP("View and manage connected players. Planned for Phase 5."),
     QT_TR_NOOP("Install and configure Endstone plugins. Planned for Phase 6."),
-    QT_TR_NOOP("Edit Bedrock server properties. Planned for Phase 6."),
+    "", "", "",
     QT_TR_NOOP("Manage and transfer Bedrock worlds. Planned for Phase 7."),
     QT_TR_NOOP("Browse and edit server files. Planned for Phase 7."),
     QT_TR_NOOP("Create and restore server backups. Planned for Phase 8."),
@@ -226,6 +229,7 @@ QWidget *MainWindow::makePage(Page page)
         dashboard_->setObjectName("pageRoot");
         dashboard_->forceStopRequested = [this] { confirmForceStop(manager_.active()); };
         dashboard_->consoleRequested = [this] { navigate(Page::Console); };
+        dashboard_->performanceRequested = [this] { navigate(Page::Performance); };
         scroll->setWidget(dashboard_);
         return scroll;
     }
@@ -239,10 +243,27 @@ QWidget *MainWindow::makePage(Page page)
         console_->setAppearance(theme_, animated_);
         return console_;
     }
-    if (page == Page::Players || page == Page::Plugins) {
-        auto *players = new PlayersPage(manager_, playerRecords_, page == Page::Plugins);
+    if (page == Page::Players) {
+        auto *players = new PlayersPage(manager_, playerRecords_);
         players->setAppearance(theme_, animated_);
         return players;
+    }
+    if (page == Page::Configuration)
+        return new ConfigurationPage(manager_);
+    if (page == Page::Performance) {
+        auto *page = new ServerPerformance(manager_, monitoring_);
+        page->setAppearance(theme_, animated_);
+        return page;
+    }
+    if (page == Page::Plugins || page == Page::Addons) {
+        auto *content = new ContentPage(manager_, page == Page::Addons);
+        content->setAppearance(theme_, animated_);
+        content->openPerformance = [this] { navigate(Page::Performance); };
+        content->editPluginConfig = [this] {
+            navigate(Page::Configuration);
+            static_cast<ConfigurationPage *>(pages_[static_cast<int>(Page::Configuration)])->openPluginFile();
+        };
+        return content;
     }
     auto *root = new QWidget;
     auto *layout = new QVBoxLayout(root);
@@ -300,6 +321,11 @@ void MainWindow::applyAppearance()
     for (const auto page : {Page::Players, Page::Plugins})
         if (auto *players = dynamic_cast<PlayersPage *>(pages_[static_cast<int>(page)]))
             players->setAppearance(theme_, animated_);
+    for (const auto page : {Page::Plugins, Page::Addons})
+        if (auto *content = dynamic_cast<ContentPage *>(pages_[static_cast<int>(page)]))
+            content->setAppearance(theme_, animated_);
+    if (auto *performance = dynamic_cast<ServerPerformance *>(pages_[static_cast<int>(Page::Performance)]))
+        performance->setAppearance(theme_, animated_);
     updateStatus();
 }
 

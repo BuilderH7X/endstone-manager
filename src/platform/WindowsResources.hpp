@@ -7,11 +7,12 @@
 class JobResourceQuery {
 public:
     ProcessCounters read() const;
-    bool valid() const { return bool(handle_); }
+    bool valid() const { return bool(handle_) || group_ > 0; }
 
 private:
     friend class ProcessTree;
     std::shared_ptr<void> handle_;
+    qint64 group_ = 0;
 };
 
 HostCounters readHostResources();

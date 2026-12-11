@@ -36,7 +36,10 @@ ServerProcess::ServerProcess(ServerDefinition definition, QObject *parent)
     connect(&process_, &QProcess::readyReadStandardError, this, [this] {
         queueOutput(process_.readAllStandardError(), errQueue_, errOffset_);
     });
-    connect(&process_, &QProcess::started, this, [this] { process_.setProcessEnvironment({}); });
+    connect(&process_, &QProcess::started, this, [this] {
+        tree_.started(process_.processId());
+        process_.setProcessEnvironment({});
+    });
     connect(&process_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus exit) {
         timeout_.stop();
         pendingExit_ = {code, exit};
@@ -141,7 +144,7 @@ void ServerProcess::begin()
     }
     if (!tree_.prepare(process_)) {
         cleanup();
-        return reject(tr("Windows could not prepare process-tree isolation."));
+        return reject(tr("Could not prepare process-tree isolation."));
     }
     auto env = QProcessEnvironment::systemEnvironment();
     for (auto it = definition_.environment.cbegin(); it != definition_.environment.cend(); ++it)

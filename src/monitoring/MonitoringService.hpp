@@ -47,7 +47,7 @@ public:
         SessionStatistics stats;
         std::optional<double> lowestTps, peakMspt;
         quint64 gameplaySession = 0, gameplaySamples = 0;
-        AlertLatch lag;
+        AlertLatch lag, criticalLag, highPing, staleGameplay;
         DiskUsage disk;
         QStringList recentAlerts;
         std::array<AlertLatch, 6> alerts;

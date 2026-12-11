@@ -236,6 +236,9 @@ void MonitoringService::recordGameplay(ServerProcess &server)
         data.peakMspt.reset();
         data.gameplaySamples = 0;
         data.lag = {};
+        data.criticalLag = {};
+        data.highPing = {};
+        data.staleGameplay = {};
     }
     if (values->tps) data.lowestTps = qMin(data.lowestTps.value_or(*values->tps), *values->tps);
     if (values->mspt) data.peakMspt = qMax(data.peakMspt.value_or(*values->mspt), *values->mspt);
@@ -255,13 +258,29 @@ void MonitoringService::recordGameplay(ServerProcess &server)
         data.gameplayHistory.pop_front();
     const QSettings settings;
     const auto low = qBound(1.0, settings.value("companion/tpsWarning", 18).toDouble(), 20.0);
-    const auto high = qBound(15.0, settings.value("companion/msptWarning", 50).toDouble(), 1000.0);
+    const auto high = qBound(15.0, settings.value("companion/msptWarning", 40).toDouble(), 1000.0);
     if (preferences_.limits.enabled) {
-        const auto lagged = (values->tps && *values->tps < low) || (values->mspt && *values->mspt > high);
-        const auto recovered = values->tps && values->mspt && *values->tps >= qMin(20.0, low + 0.5) && *values->mspt <= high * 0.9;
-        const auto change = data.lag.update(timestamp, lagged, recovered, preferences_.limits.seconds * 1000LL,
+        const auto criticalTps = qBound(1.0, settings.value("companion/tpsCritical", 15).toDouble(), low);
+        const auto criticalMspt = qBound(high, settings.value("companion/msptCritical", 50).toDouble(), 5000.0);
+        const auto pingLimit = qBound(0.0, settings.value("companion/pingWarning", 150).toDouble(), 60000.0);
+        const auto update = [&](AlertLatch &latch, bool alarm, bool clear, const QString &raised, const QString &recovered) {
+            const auto change = latch.update(timestamp, alarm, clear, preferences_.limits.seconds * 1000LL,
                                             preferences_.limits.cooldown * 1000LL);
-        if (change == AlertLatch::Change::Raised) emit advisory(tr("%1 · Sustained server tick lag").arg(server.definition().name));
+            if (change == AlertLatch::Change::Raised || change == AlertLatch::Change::Recovered)
+                emit advisory(tr("%1 · %2").arg(server.definition().name, change == AlertLatch::Change::Raised ? raised : recovered));
+        };
+        const auto lagged = [&](double tps, double mspt) {
+            return (values->tps && *values->tps < tps) || (values->mspt && *values->mspt > mspt);
+        };
+        const auto recovered = [&](double tps, double mspt) {
+            return values->tps && values->mspt && *values->tps >= qMin(20.0, tps + 0.5) && *values->mspt <= mspt * 0.9;
+        };
+        update(data.lag, lagged(low, high), recovered(low, high), tr("Sustained server tick lag"), tr("Server tick performance recovered"));
+        update(data.criticalLag, lagged(criticalTps, criticalMspt), recovered(criticalTps, criticalMspt),
+               tr("Critical tick lag or tick budget exceeded"), tr("Critical tick lag cleared"));
+        update(data.highPing, pingLimit > 0 && values->ping && *values->ping > pingLimit,
+               !values->ping || *values->ping <= pingLimit * 0.9, tr("High average player ping"), tr("Average player ping recovered"));
+        update(data.staleGameplay, false, true, {}, tr("Gameplay telemetry recovered"));
     }
     emit gameplaySampled(id);
 }
@@ -273,8 +292,16 @@ void MonitoringService::sampleNow()
     struct Target { QString id; quint64 session; JobResourceQuery query; };
     QList<Target> targets;
     for (auto *server : manager_.servers())
-        if (server->running())
+        if (server->running()) {
             targets.append({server->definition().id, server->session(), server->resourceQuery()});
+            auto existing = data_.find(server->definition().id);
+            if (preferences_.limits.enabled && existing != data_.end() && existing->gameplaySession == server->session()
+                && !existing->gameplayHistory.empty() && now() - existing->gameplayHistory.back().monotonicMs > 16000) {
+                const auto change = existing->staleGameplay.update(now(), true, false, 0, preferences_.limits.cooldown * 1000LL);
+                if (change == AlertLatch::Change::Raised)
+                    emit advisory(tr("%1 · Gameplay telemetry is stale").arg(server->definition().name));
+            }
+        }
     const auto elapsed = now();
     const auto timestamp = QDateTime::currentDateTime();
     const auto generation = generation_;

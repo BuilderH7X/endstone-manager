@@ -1,0 +1,54 @@
+name: Linux build
+
+on:
+  push:
+    branches-ignore: [codex/phase6-preview]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+        with:
+          version: '6.8.3'
+          arch: linux_gcc_64
+          cache: true
+      - name: Build
+        run: |
+          cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build/linux --parallel 3
+      - name: Test
+        run: ctest --test-dir build/linux -E '^phase4-monitoring$' --output-on-failure
+      - name: Package Linux x86-64 preview
+        run: |
+          mkdir -p preview/lib preview/plugins
+          cp build/linux/EndstoneManager README.md preview/
+          for lib in Core Gui Widgets Network Concurrent Svg DBus XcbQpa WaylandClient WaylandEglClientHwIntegration; do
+            file="$QT_ROOT_DIR/lib/libQt6$lib.so.6"
+            if test -f "$file"; then cp "$file" preview/lib/; fi
+          done
+          for file in "$QT_ROOT_DIR"/lib/libicu*.so.*; do
+            if test -f "$file"; then cp -L "$file" preview/lib/; fi
+          done
+          for plugin in platforms xcbglintegrations iconengines imageformats; do
+            if test -d "$QT_ROOT_DIR/plugins/$plugin"; then cp -r "$QT_ROOT_DIR/plugins/$plugin" preview/plugins/; fi
+          done
+          printf '[Paths]\nPlugins = plugins\n' > preview/qt.conf
+          printf '#!/bin/sh\nroot=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1\nexport LD_LIBRARY_PATH="$root/lib"\nexec "$root/EndstoneManager" "$@"\n' > preview/launch.sh
+          chmod +x preview/launch.sh
+          env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH QT_QPA_PLATFORM=offscreen preview/launch.sh --bridge-protocol
+          tar -czf EndstoneManager-Linux-x86_64.tar.gz -C preview .
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: EndstoneManager-Linux-x86_64
+          path: EndstoneManager-Linux-x86_64.tar.gz
+          if-no-files-found: error

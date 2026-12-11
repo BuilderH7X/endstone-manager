@@ -1,4 +1,5 @@
 #include "ui/pages/ServerWizard.hpp"
+#include <QStandardItemModel>
 #include "ui/pages/CompanionSettings.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
@@ -125,6 +126,9 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     method_ = new QComboBox;
     method_->setObjectName("wizardMethod");
     method_->addItems({tr("Install from PyPI"), tr("Install official Windows bundle"), tr("Existing executable")});
+#ifndef Q_OS_WIN
+    if (auto *model = qobject_cast<QStandardItemModel *>(method_->model())) model->item(1)->setEnabled(false);
+#endif
     if (mode_ == Mode::Import || mode_ == Mode::Edit || mode_ == Mode::Duplicate)
         method_->setCurrentIndex(2);
     version->addRow(tr("Installation method"), method_);

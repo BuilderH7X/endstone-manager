@@ -2,7 +2,9 @@ name: Windows build
 
 on:
   push:
+    branches-ignore: [codex/phase6-preview]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -29,6 +31,20 @@ jobs:
         run: cmake --build --preset windows-release --parallel
       - name: Smoke test
         run: ctest --preset windows-release
+      - name: Package Windows preview
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path preview | Out-Null
+          Copy-Item build/msvc/Release/EndstoneManager.exe preview/
+          Copy-Item README.md preview/
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations preview/EndstoneManager.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive preview/* EndstoneManager-Windows-x64.zip
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: EndstoneManager-Windows-x64
+          path: EndstoneManager-Windows-x64.zip
+          if-no-files-found: error
   companion:
     runs-on: windows-2022
     timeout-minutes: 20

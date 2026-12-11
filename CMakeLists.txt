@@ -1,5 +1,23 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 0.5.0 LANGUAGES CXX)
+project(EndstoneManager VERSION 0.6.0 LANGUAGES C CXX)
+
+include(FetchContent)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(miniz
+    URL https://codeload.github.com/richgel999/miniz/tar.gz/refs/tags/3.1.2
+    URL_HASH SHA256=98468f8924934b723276680f85238b6c78bf1f8b49b4459cc9b7214a20e2e9fb)
+FetchContent_Declare(yaml-cpp
+    URL https://codeload.github.com/jbeder/yaml-cpp/tar.gz/refs/tags/0.8.0
+    URL_HASH SHA256=fbe74bbdcee21d656715688706da3c8becfd946d92cd44705cc6098bb23b3a16)
+FetchContent_Declare(tomlplusplus
+    URL https://codeload.github.com/marzer/tomlplusplus/tar.gz/refs/tags/v3.4.0
+    URL_HASH SHA256=8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(miniz yaml-cpp tomlplusplus)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Concurrent Network Widgets Svg)
 qt_standard_project_setup()
@@ -27,6 +45,11 @@ qt_add_executable(EndstoneManager WIN32
     src/server/ServerProcess.hpp
     src/services/ServerInstaller.cpp
     src/services/CompanionInstaller.cpp
+    src/content/PackageArchive.cpp
+    src/content/ContentTransaction.cpp
+    src/content/BedrockPacks.cpp
+    src/content/Plugins.cpp
+    src/content/Configuration.cpp
     src/services/ServerInstaller.hpp
     src/ui/MainWindow.cpp
     src/ui/animations/PageTransition.cpp
@@ -38,6 +61,9 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ConsoleSettings.cpp
     src/ui/pages/CompanionSettings.cpp
     src/ui/pages/ConsoleView.cpp
+    src/ui/pages/ContentPage.cpp
+    src/ui/pages/ConfigurationPage.cpp
+    src/ui/pages/ServerPerformance.cpp
     src/ui/pages/MonitoringSettings.cpp
     src/ui/pages/Players.cpp
     src/ui/pages/Servers.cpp
@@ -46,7 +72,9 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/themes/Theme.cpp
 )
 target_include_directories(EndstoneManager PRIVATE src shared)
-target_link_libraries(EndstoneManager PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::Svg)
+target_compile_definitions(EndstoneManager PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+target_link_libraries(EndstoneManager PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::Svg
+    miniz yaml-cpp::yaml-cpp tomlplusplus::tomlplusplus)
 if(WIN32)
     target_link_libraries(EndstoneManager PRIVATE psapi bcrypt)
 endif()
@@ -67,7 +95,7 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(EndstoneServerFixture tests/ServerFixture.cpp)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
-        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp)
+        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -83,6 +111,8 @@ if(BUILD_TESTING)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" RUN_SERIAL ON TIMEOUT 120)
     add_test(NAME phase5-protocol COMMAND EndstoneManager --bridge-protocol)
     add_test(NAME phase5-player-model COMMAND EndstoneManager --player-model)
+    add_test(NAME phase6-content COMMAND EndstoneManager --content-test)
+    set_tests_properties(phase6-content PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     set_tests_properties(phase5-protocol phase5-player-model PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     set(ENDSTONE_TEST_PYTHON "" CACHE FILEPATH "Python for opt-in official Endstone integration tests")
     if(ENDSTONE_TEST_PYTHON)

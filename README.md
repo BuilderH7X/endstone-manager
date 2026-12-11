@@ -86,6 +86,28 @@ Matched console repeats with resource monitoring enabled reached 1,005 paced lin
 
 These are local idle and fixture measurements. The paired and unpaired process readings used six-second windows. The first unpaired run also loaded a fresh world. A real Bedrock client was unavailable, so live join, quit, kick, ban, and operator behavior with connected players remains unverified. A synthetic player list measures model and pipe handling. Display presentation and long-running, populated-server behavior require separate measurements.
 
+## Phase 6 content management and performance
+
+**Plugins** lists packages on disk and merges authenticated metadata when a running companion reports it. Import a native DLL or an Endstone Python wheel, review compatibility and SHA-256, then approve installation. The repository picker uses a public GitHub repository’s releases or a direct HTTPS package address. To update an installed package, select it and choose **Update from file** or **Update from release**. Enable, disable, update, and remove packages while the server is stopped. Updates preserve disabled status. Configuration and plugin data remain in their directories. Endstone’s own loader handles Python wheels and their dependencies in the server environment on launch. Native DLL headers and exports provide static evidence. SDK and ABI compatibility require a successful load by the target runtime. [Endstone plugin documentation](https://endstone.dev/v0.11/tutorials/create-your-first-plugin/)
+
+**Add-ons** accepts MCPACK, MCADDON, ZIP, and unpacked folders. It analyzes stable format-2 manifests for pack type, UUIDs, versions, engine requirements, dependency versions and script entry points. **Checks Passed** refers to the implemented static checks. **Unknown**, **Unsupported**, and other classifications explain the available evidence. An optional deeper scan finds overlapping content paths and identifiers. Such overlaps can be intentional overrides. The Script API catalog, checked December 11, 2026, covers the documented stable `@minecraft/server` 2.11.0 API for Bedrock 26.60–26.65. Other mappings are reported as unknown, and beta requirements are flagged for runtime verification. [Manifest reference](https://learn.microsoft.com/en-us/minecraft/creator/reference/content/addonsreference/packmanifest) · [Script API versioning](https://learn.microsoft.com/en-us/minecraft/creator/documents/scripting/versioning) · [Bedrock 26.60 changes](https://feedback.minecraft.net/hc/en-us/articles/49852828563853-Minecraft-Bedrock-Edition-26-60-Changelog)
+
+1. Stop the selected server and import a package. Review the report and choose **Install only** or an existing world.
+2. Use **World pack order** to activate dependencies, deactivate entries or drag rows into the desired file order. Existing reference fields are retained. Check the pending list before saving. World activation and order changes require a consistent offline world backup.
+3. Use **Validate a world copy** to inspect startup and content messages from a temporary world running on separate ports. Approval covers execution of the selected world’s scripts. Review the runtime log for content warnings and failures.
+
+The archive reader stages extraction away from the server, checks traversal, reparse points, unsafe Windows paths and collisions, and bounds nesting and expansion. Offline operations use the server lock and save a journal before moving affected paths. **Rollback latest change** restores files and references. A pack reinstall or activation rollback does not undo gameplay changes to a world. The world snapshot is retained in the transaction directory.
+
+**Server Performance** charts real TPS and MSPT with 20 TPS and 50 ms references, sampled p95 and p99 MSPT, and process measurements. Capture a baseline and an after window on the same server. The comparison records world, pack versions, plugins, distances, player counts and workload notes. Export JSON for context and samples, or CSV for the summary. Differences describe the whole server across the recorded conditions.
+
+**Configuration** offers grouped Bedrock server properties, advanced text editing, and plugin configuration files with JSON, YAML, TOML, INI and properties validation. Review the before and after text before saving. The transaction verifies that the original file has not changed since it was opened. Changes take effect after the next server start. [Bedrock server properties](https://learn.microsoft.com/en-us/minecraft/creator/documents/bedrockserver/server-properties)
+
+## Linux x86-64 preview
+
+The preview targets Ubuntu 24.04 x86-64. Extract the Linux archive into a directory and run `./launch.sh`. The package bundles Qt and uses the system display libraries. It supports local Endstone launcher processes, console and configuration, Bedrock add-on files, platform-matched Python wheels and Linux ELF plugin packages. Process monitoring uses Linux process groups and `/proc`. The authenticated gameplay companion and official Windows bundle are available on Windows. Equivalent Linux gameplay telemetry is unavailable in the first preview.
+
+To build on Linux with a Qt 6.8.3 development kit, set `CMAKE_PREFIX_PATH` to the Qt directory. Run `cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release`, `cmake --build build/linux`, and `ctest --test-dir build/linux -E '^phase4-monitoring$' --output-on-failure`. The Windows-specific Job Object fixture remains in the Windows suite. The next public Linux release is planned for the completion of the project’s phases.
+
 ## Build on Windows
 
 1. Install [Visual Studio 2022 or Build Tools](https://visualstudio.microsoft.com/downloads/) with **Desktop development with C++** and the Windows SDK. Install [CMake 3.21 or later](https://cmake.org/download/).
@@ -106,6 +128,12 @@ These are local idle and fixture measurements. The paired and unpaired process r
    ```
 
 The default CTest suite uses Qt's offscreen platform and temporary files. It checks UI navigation, server lifecycle, console parsing, pause and search, command entry, disk rotation, exports, and resource monitoring. Run `ctest --preset windows-release -L benchmark -V` for matched console workloads with monitoring disabled and enabled. Run `ctest --preset windows-release -R phase4-monitoring -V` for process-tree, storage, alert, and animation checks. To exercise the Windows Qt backend in a desktop session, set `QT_QPA_PLATFORM=windows` and pass `--monitor-test` followed by the absolute path to the built fixture executable. Set `BUILD_TESTING=OFF` to omit test entry points and the fixture.
+
+Phase 6 pins miniz 3.1.2 for ZIP, yaml-cpp 0.8.0 for YAML, and toml++ 3.4.0 for TOML. CMake verifies the source archive hashes at configure time. Use `ctest --preset windows-release -R phase6-content -V` for synthetic package, world activation, rollback, configuration, and inventory checks.
+
+On the Windows Phase 6 test machine, the monitored console sustained 1,005 paced lines/s and reached the final marker of a 65,000-line burst in 713 ms, with 750 ms of manager CPU time and a 76.2 MiB peak working set. A synthetic nested two-pack import preview took 24 ms including extraction and compatibility analysis, and a 500-manifest inventory and analysis pass took 551 ms. One five-server offscreen graph run recorded 68.7 widget paints/s and an 18.86 ms p95 interval. These are individual fixture runs.
+
+On Endstone 0.11.16 and Bedrock 26.65, the server enabled the original native DLL and Python wheel, and the controlled Behavior Pack initialized its Script API code with the companion active. Paired six-second idle profiles recorded 20.00 TPS and 0.45 ms MSPT before activating the add-on, then 20.00 TPS and 0.62 ms MSPT with it active. The manager used up to 42.6 MiB of working set and 0.108% of host CPU capacity in the idle profiles. This startup fixture does not establish add-on impact under load. Resource Pack rendering and player interactions require a Bedrock client. The first preview uses manual update checks, lists dependency diagnostics in the package report, and covers a limited Script API catalog.
 
 For opt-in tests of the real distribution, configure with `-DENDSTONE_TEST_PYTHON=C:/path/to/python.exe`, rebuild, then run `ctest --preset windows-release -L endstone-online`. These tests download official packages into temporary directories. The PyPI test also downloads and runs Bedrock on test ports.
 
@@ -157,7 +185,8 @@ The offscreen five-server run observed a 33 ms worst interval on the 16 ms GUI t
 | `src/server/` | Instance configuration, JSON registry, process state, recovery, and logs |
 | `src/console/` | Structured logs, search, disk writer, export, and preferences |
 | `src/monitoring/` | Sampling, per-server history, session statistics, preferences, and alert state |
-| `src/services/` and `src/platform/` | Endstone installer, Windows process-tree ownership, and native resource queries |
+| `src/services/` and `src/platform/` | Endstone installer, process-tree ownership, and Windows and Linux resource queries |
+| `src/content/` | Package inspection, plugin and pack management, configuration validation, and rollback |
 | `src/ui/` | Window, pages, reusable widgets, animations, and themes |
 | `resources/` | SVG icons and Qt style sheet |
 | `tests/` | UI smoke test, process fixture, and opt-in upstream integration |

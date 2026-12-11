@@ -1,0 +1,41 @@
+name: Publish Phase 6 public preview
+
+on:
+  push:
+    branches: [codex/phase6-preview]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase6-public-preview
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+  linux:
+    uses: ./.github/workflows/linux.yml
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          path: downloads
+      - name: Publish the first preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=v0.6.0-preview.1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          cp downloads/EndstoneManager-Windows-x64/*.zip .
+          cp downloads/EndstoneManager-Linux-x86_64/*.tar.gz .
+          cp downloads/endstone-manager-bridge-windows-x64/endstone_manager_bridge.dll .
+          sha256sum EndstoneManager-Windows-x64.zip EndstoneManager-Linux-x86_64.tar.gz endstone_manager_bridge.dll > SHA256SUMS
+          gh release create "$tag" EndstoneManager-Windows-x64.zip EndstoneManager-Linux-x86_64.tar.gz endstone_manager_bridge.dll SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Endstone Manager 0.6.0 Public Preview" \
+            --notes "Public preview for testing while development continues. Windows and Ubuntu 24.04 x86-64 builds are included. Linux includes native server launching and process measurements. The authenticated companion DLL is for Windows."

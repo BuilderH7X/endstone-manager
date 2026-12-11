@@ -1,0 +1,41 @@
+#pragma once
+
+#include "monitoring/MonitoringService.hpp"
+#include "ui/themes/Theme.hpp"
+#include <QJsonObject>
+#include <QWidget>
+
+class ServerManager;
+class QLabel;
+class QComboBox;
+class QLineEdit;
+class QListWidget;
+class PerformanceGraph;
+
+class ServerPerformance final : public QWidget {
+public:
+    ServerPerformance(ServerManager &manager, MonitoringService &monitor);
+    void setAppearance(const Theme &theme, bool animated);
+protected:
+    void showEvent(QShowEvent *event) override;
+private:
+    struct Capture {
+        QString serverId, conditions;
+        QJsonObject context, summary;
+        std::deque<ResourceSample> gameplay;
+    };
+    void refresh();
+    void refreshTimeline();
+    void capture(bool baseline);
+    void exportReport();
+    ServerManager &manager_;
+    MonitoringService &monitor_;
+    PerformanceGraph *tps_, *mspt_;
+    PerformanceGraph *beforeGraph_, *afterGraph_;
+    QLabel *summary_, *comparison_;
+    QComboBox *range_;
+    QLineEdit *workload_;
+    QListWidget *timeline_;
+    QHash<QString, QStringList> liveEvents_;
+    std::optional<Capture> baseline_, after_;
+};

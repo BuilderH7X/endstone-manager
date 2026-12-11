@@ -5,6 +5,10 @@
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+#elif defined(Q_OS_LINUX)
+#include <signal.h>
+#include <sys/types.h>
+#include <unistd.h>
 #endif
 
 struct ProcessTree::Native {
@@ -22,6 +26,8 @@ struct ProcessTree::Native {
         if (job)
             CloseHandle(job);
     }
+#elif defined(Q_OS_LINUX)
+    qint64 group = 0;
 #endif
 };
 
@@ -61,10 +67,24 @@ bool ProcessTree::prepare(QProcess &process)
         args->startupInfo = &native_->startup.StartupInfo;
         args->flags |= EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;
     });
+#elif defined(Q_OS_LINUX)
+    native_ = std::make_unique<Native>();
+    process.setChildProcessModifier([] {
+        if (::setsid() == -1) ::_exit(126);
+    });
 #else
     Q_UNUSED(process);
 #endif
     return true;
+}
+
+void ProcessTree::started(qint64 pid)
+{
+#ifdef Q_OS_LINUX
+    if (native_ && pid > 1) native_->group = pid;
+#else
+    Q_UNUSED(pid);
+#endif
 }
 
 void ProcessTree::terminate()
@@ -72,6 +92,8 @@ void ProcessTree::terminate()
 #ifdef Q_OS_WIN
     if (native_)
         TerminateJobObject(native_->job, 1);
+#elif defined(Q_OS_LINUX)
+    if (native_ && native_->group > 1) ::kill(-static_cast<pid_t>(native_->group), SIGKILL);
 #endif
 }
 
@@ -90,6 +112,8 @@ JobResourceQuery ProcessTree::resourceQuery() const
     if (native_ && DuplicateHandle(GetCurrentProcess(), native_->job, GetCurrentProcess(), &copy,
                                    JOB_OBJECT_QUERY, FALSE, 0))
         query.handle_ = std::shared_ptr<void>(copy, [](void *handle) { CloseHandle(handle); });
+#elif defined(Q_OS_LINUX)
+    if (native_) query.group_ = native_->group;
 #endif
     return query;
 }

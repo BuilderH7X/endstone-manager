@@ -35,6 +35,7 @@ target_link_libraries(manager_bridge PRIVATE bridge_transport)
 
 include(CTest)
 if(BUILD_TESTING)
+    endstone_add_plugin(phase6_fixture tests/ContentPlugin.cpp)
     add_executable(BridgePipeTest tests/PipeTest.cpp)
     target_link_libraries(BridgePipeTest PRIVATE bridge_transport)
     add_test(NAME companion-pipe COMMAND BridgePipeTest)

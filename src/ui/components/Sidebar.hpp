@@ -10,7 +10,7 @@
 class QLabel;
 class QToolButton;
 
-enum class Page { Dashboard, Console, Servers, Players, Plugins, Configuration,
+enum class Page { Dashboard, Console, Servers, Players, Plugins, Addons, Performance, Configuration,
                   Worlds, Files, Backups, Scheduler, Settings, Count };
 
 QString pageTitle(Page page);

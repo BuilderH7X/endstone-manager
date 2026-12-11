@@ -172,12 +172,12 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
     }
     p.save();
     p.setClipRect(area.adjusted(-1, -2, 1, 2));
-    if (metric_ == Metric::Mspt) {
-        const auto budget = area.bottom() - area.height() * 50 / scale_[0];
+    if (metric_ == Metric::Mspt || metric_ == Metric::Tps) {
+        const auto budget = area.bottom() - area.height() * (metric_ == Metric::Mspt ? 50 : 20) / scale_[0];
         p.setPen(QPen(theme_.warning, 1, Qt::DashLine));
         p.drawLine(QPointF(area.left(), budget), QPointF(area.right(), budget));
         p.drawText(QRectF(area.left() + 5, budget - 18, area.width() - 10, 16), Qt::AlignRight,
-                   tr("50 ms tick budget"));
+                   metric_ == Metric::Mspt ? tr("50 ms tick budget") : tr("20 TPS target"));
     }
     if (running && previousNow_ == now_) p.setOpacity(0.25 + 0.75 * t);
     const QColor series[]{theme_.accent, theme_.info};

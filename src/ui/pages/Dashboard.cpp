@@ -173,6 +173,11 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     range_->setCurrentIndex(range_->findData(monitor_.preferences().range));
     performanceHeading->addWidget(metric_);
     performanceHeading->addWidget(range_);
+    auto *performancePage = new ActionButton(tr("Performance"));
+    performanceHeading->addWidget(performancePage);
+    connect(performancePage, &QPushButton::clicked, this, [this] {
+        if (performanceRequested) performanceRequested();
+    });
     performanceLayout->addLayout(performanceHeading);
     gameplayValues_ = label({}, "caption");
     gameplayValues_->setObjectName("dashboardGameplayReadings");
