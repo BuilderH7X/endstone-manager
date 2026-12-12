@@ -5,6 +5,7 @@
 #include "server/ServerManager.hpp"
 #include "services/Maintenance.hpp"
 #include "ui/MainWindow.hpp"
+#include "ui/pages/MaintenancePage.hpp"
 
 #include <QApplication>
 #include <QDir>
@@ -70,12 +71,30 @@ int runLiveDatabaseBackup(const QString &fixture)
     const QJsonObject task{{"name","Automatic database fixture"},{"server",id},{"action","backup"},
         {"trigger","once"},{"anchor",due.toMSecsSinceEpoch()},{"enabled",true},{"verify",true}};
     if (const auto error = scheduler.saveTask(task); !error.isEmpty()) return fail(error);
+    const auto captures = qEnvironmentVariable("ENDSTONE_TEST_SCREENSHOTS");
+    std::unique_ptr<MaintenancePage> showcase;
+    if (!captures.isEmpty()) {
+        showcase = std::make_unique<MaintenancePage>(manager, scheduler, false);
+        const auto theme = Theme::make(false);
+        theme.apply(showcase.get());
+        showcase->setAutoFillBackground(true);
+        showcase->resize(1600, 900);
+        showcase->show();
+        QObject::connect(&scheduler, &Maintenance::databaseProgressChanged, showcase.get(),
+                         [page = showcase.get(), captures](const QString &, int progress) {
+            if (progress < 0) return;
+            if (auto *summary = page->findChild<QLabel *>("maintenancePageSummary"))
+                summary->setText("Fixture server · world database backup");
+            page->grab().save(QDir(captures).filePath(QString("release-backup-%1.png").arg(progress, 3, 10, QChar('0'))));
+        });
+    }
     scheduler.advance(due);
     if (!wait([&] { return !scheduler.busy(); }) || server->pid() != pid || server->state() != ServerProcess::State::Online)
         return fail("Database backup interrupted the server or never finished.");
     const auto history = scheduler.history().first().toObject();
     if (history.value("status") != "Completed")
         return fail(history.value("detail").toString());
+    showcase.reset();
     QString error;
     const auto saved = history.value("backup").toString();
     const auto manifest = repository.manifest(saved,error);

@@ -2,7 +2,7 @@ name: Linux build
 
 on:
   push:
-    branches-ignore: [codex/phase6-preview]
+    branches-ignore: [codex/phase6-preview, 'codex/release-v*']
   pull_request:
   workflow_call:
 
@@ -17,39 +17,62 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+      - name: Install Linux runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libpulse0 libssl3t64 libva2 libva-drm2 libva-x11-2 \
+            libwayland-cursor0 libwayland-egl1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxkbcommon-x11-0
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
         with:
-          version: '6.8.3'
+          version: '6.12.1'
           arch: linux_gcc_64
           modules: qtmultimedia
+          aqtversion: '==3.3.0'
+          archives: qtbase qtsvg qtwayland qtdeclarative qtmultimedia icu
           cache: true
       - name: Build
         run: |
-          cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DENDSTONE_RELEASE_BUILD=ON
           cmake --build build/linux --parallel 3
       - name: Test
         run: ctest --test-dir build/linux -E '^phase4-monitoring$' --output-on-failure
-      - name: Package Linux x86-64 preview
+      - name: Package and test Linux x86-64
         run: |
           mkdir -p preview/lib preview/plugins
-          cp build/linux/EndstoneManager README.md preview/
-          for lib in Core Gui Widgets Network Concurrent Svg DBus XcbQpa WaylandClient WaylandEglClientHwIntegration Multimedia; do
-            file="$QT_ROOT_DIR/lib/libQt6$lib.so.6"
-            if test -f "$file"; then cp "$file" preview/lib/; fi
-          done
+          pwsh -NoProfile -File installer/copy-notices.ps1 -Destination preview
+          test -d preview/sbom
+          cp build/linux/EndstoneManager installer/launch.sh installer/install-desktop.sh installer/*.desktop preview/
+          cp resources/branding/icon_256.png preview/io.github.BuilderH7X.EndstoneManager.png
           for file in "$QT_ROOT_DIR"/lib/libicu*.so.*; do
             if test -f "$file"; then cp -L "$file" preview/lib/; fi
           done
-          for lib in "$QT_ROOT_DIR"/lib/libav*.so.* "$QT_ROOT_DIR"/lib/libsw*.so.*; do
+          for lib in "$QT_ROOT_DIR"/lib/libav*.so.* "$QT_ROOT_DIR"/lib/libsw*.so.* "$QT_ROOT_DIR"/lib/libQt6FFmpegStub*.so.*; do
             if test -f "$lib"; then cp -L "$lib" preview/lib/; fi
           done
-          for plugin in platforms xcbglintegrations iconengines imageformats multimedia; do
+          mkdir -p preview/plugins/platforms
+          cp "$QT_ROOT_DIR/plugins/platforms/"{libqoffscreen,libqwayland,libqxcb}.so preview/plugins/platforms/
+          for plugin in xcbglintegrations iconengines imageformats multimedia tls wayland-graphics-integration-client wayland-shell-integration; do
             if test -d "$QT_ROOT_DIR/plugins/$plugin"; then cp -r "$QT_ROOT_DIR/plugins/$plugin" preview/plugins/; fi
           done
+          mapfile -d '' shipped_plugins < <(find preview/plugins -type f -name '*.so' -print0)
+          LD_LIBRARY_PATH="$QT_ROOT_DIR/lib" ldd preview/EndstoneManager "${shipped_plugins[@]}" > dependencies.txt
+          while IFS= read -r soname; do
+            cp -L "$QT_ROOT_DIR/lib/$soname" preview/lib/
+          done < <(awk '$1 ~ /^libQt6.*\.so\.6$/ { print $1 }' dependencies.txt | sort -u)
           printf '[Paths]\nPlugins = plugins\n' > preview/qt.conf
-          printf '#!/bin/sh\nroot=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1\nexport LD_LIBRARY_PATH="$root/lib"\nexec "$root/EndstoneManager" "$@"\n' > preview/launch.sh
-          chmod +x preview/launch.sh
+          chmod +x preview/launch.sh preview/install-desktop.sh
+          test -s preview/licenses/Qt-LGPL-3.0-only.txt
+          test -s preview/licenses/Qt-6.12.1-upstream-notices.zip
+          test -s preview/THIRD-PARTY-NOTICES.txt
+          mv "$QT_ROOT_DIR" "$QT_ROOT_DIR.package-test"
+          trap 'mv "$QT_ROOT_DIR.package-test" "$QT_ROOT_DIR"' EXIT
+          if LD_LIBRARY_PATH="$PWD/preview/lib" ldd preview/EndstoneManager "${shipped_plugins[@]}" | grep 'not found'; then exit 1; fi
+          env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH QT_QPA_PLATFORM=offscreen preview/launch.sh --release-test
           env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH QT_QPA_PLATFORM=offscreen preview/launch.sh --bridge-protocol
+          mv "$QT_ROOT_DIR.package-test" "$QT_ROOT_DIR"
+          trap - EXIT
+          XDG_DATA_HOME="$RUNNER_TEMP/endstone-desktop-test" preview/install-desktop.sh
+          test -f "$RUNNER_TEMP/endstone-desktop-test/applications/io.github.BuilderH7X.EndstoneManager.desktop"
           tar -czf EndstoneManager-Linux-x86_64.tar.gz -C preview .
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         with:

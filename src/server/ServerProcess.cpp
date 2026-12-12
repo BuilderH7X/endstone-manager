@@ -190,7 +190,7 @@ void ServerProcess::begin()
     setState(State::Starting);
     record("MANAGER", tr("Launching %1").arg(executable.fileName()));
     timeout_.start(definition_.startupSeconds * 1000);
-    process_.start(definition_.executable, definition_.arguments);
+    tree_.startServer(process_, definition_.executable, definition_.arguments);
 }
 
 void ServerProcess::stop()

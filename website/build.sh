@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+mkdir -p build/site/assets
+cp website/index.html website/styles.css build/site/
+cp resources/branding/favicon.ico build/site/assets/
+cp resources/artwork/dashboard_landscape.jpg build/site/assets/landscape.jpg
+cp docs/showcase/brand-icon.webp build/site/assets/icon.webp
+cp docs/showcase/screenshots/dashboard.webp docs/showcase/screenshots/console.webp \
+   docs/showcase/screenshots/addons.webp docs/showcase/screenshots/backup.webp build/site/assets/

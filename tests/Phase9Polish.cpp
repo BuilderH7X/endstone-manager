@@ -188,6 +188,15 @@ int runPhase9Interaction(const QString &fixture, int seconds)
             if (!capture(*dialog, "diagnostics-themed")) return fail("Could not capture themed diagnostics.");
             dialog->close();
         }
+        profile->setCurrentIndex(1);
+        for (int i = 0; i < 12; ++i) {
+            if (i == 0) nav("dashboard");
+            if (i == 4) nav("console");
+            if (i == 8) nav("dashboard");
+            wait([] { return false; }, 60);
+            if (!window.grab().save(QDir(captures).filePath(QString("release-nav-%1.png").arg(i, 2, 10, QChar('0')))))
+                return fail("Could not save the navigation demonstration.");
+        }
     }
     auto *theme = window.findChild<QComboBox *>("themeOptions");
     FeedbackParticles *particles = nullptr;

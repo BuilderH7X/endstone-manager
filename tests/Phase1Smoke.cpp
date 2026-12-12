@@ -93,8 +93,14 @@ int runPhase1SmokeTest(const QString &fixture)
                 if (!quick || !quick->isVisible() || quick->text() != "Download and set up")
                     return false;
             }
-            if (capture && !dialog->grab().save(screenshots.filePath(QString::fromLatin1(action) + ".png")))
-                return false;
+            if (capture) {
+                auto *directory = dialog->findChild<QLineEdit *>("wizardDirectory");
+                if (!directory) return false;
+                directory->setText("D:/Bedrock/Harbor Workshop");
+                QApplication::processEvents();
+                if (!dialog->grab().save(screenshots.filePath(QString::fromLatin1(action) + ".png")))
+                    return false;
+            }
             auto *next = dialog->findChild<QPushButton *>("wizardNext");
             dialog->findChild<QLineEdit *>("wizardName")->setText(QFileInfo(path).fileName());
             dialog->findChild<QLineEdit *>("wizardDirectory")->setText(path);

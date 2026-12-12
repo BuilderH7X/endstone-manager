@@ -2,49 +2,94 @@ name: Windows build
 
 on:
   push:
-    branches-ignore: [codex/phase6-preview, codex/phase8-preview]
+    branches-ignore: [codex/phase6-preview, codex/phase8-preview, 'codex/release-v*']
   pull_request:
   workflow_call:
+    inputs:
+      installer:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    needs: companion
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
-        with:
-          version: '6.8.3'
-          arch: win64_msvc2022_64
-          modules: qtmultimedia
-          cache: true
+      # Qt 6.12 Windows uses architecture-specific feeds.
+      - name: Install the Qt 6.12.1 MSVC kit
+        shell: pwsh
+        run: ./installer/prepare-windows-qt.ps1 -Destination "$env:RUNNER_TEMP/endstone-qt"
       - name: Configure
         shell: pwsh
         run: |
           $env:QT_ROOT = $env:QT_ROOT_DIR
-          cmake --preset windows-msvc
+          cmake --preset windows-msvc -DENDSTONE_RELEASE_BUILD=ON
       - name: Build
         run: cmake --build --preset windows-release --parallel
       - name: Smoke test
         run: ctest --preset windows-release
-      - name: Package Windows preview
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: endstone-manager-bridge-windows-x64
+          path: preview/companion
+      - name: Package and test Windows portable build
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path preview | Out-Null
+          New-Item -ItemType Directory -Force -Path preview | Out-Null
           Copy-Item build/msvc/Release/EndstoneManager.exe preview/
-          Copy-Item README.md preview/
-          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations preview/EndstoneManager.exe
+          ./installer/copy-notices.ps1 -Destination preview
+          if (!(Test-Path preview/sbom -PathType Container)) { throw 'The Qt supplier SBOM is missing.' }
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations --no-compiler-runtime --no-ffmpeg --exclude-plugins ffmpegmediaplugin preview/EndstoneManager.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem "$vs/VC/Redist/MSVC" -Directory |
+            Where-Object Name -Match '^\d+\.\d+(\.\d+){0,2}$' | Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64/Microsoft.VC143.CRT' } |
+            Where-Object {Test-Path -LiteralPath $_} | Select-Object -First 1
+          if (!$crt) { throw 'Official x64 VC143 redistributable files were not found.' }
+          Copy-Item "$crt/*.dll" preview/
+          New-Item -ItemType Directory -Path preview/multimedia -Force | Out-Null
+          Copy-Item -LiteralPath "$env:QT_ROOT_DIR/plugins/multimedia/windowsmediaplugin.dll" -Destination preview/multimedia/
+          Copy-Item -LiteralPath "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" -Destination preview/platforms/
+          if (!(Test-Path preview/multimedia/windowsmediaplugin.dll) -or !(Test-Path preview/Qt6Multimedia.dll)) {
+            throw 'Windows audio deployment is incomplete.'
+          }
+          foreach ($file in @('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'licenses/Qt-LGPL-3.0-only.txt',
+                              'licenses/Qt-6.12.1-upstream-notices.zip', 'companion/SHA256SUMS')) {
+            if (!(Test-Path -LiteralPath "preview/$file" -PathType Leaf)) { throw "Missing package file $file." }
+          }
+          if (Get-ChildItem preview -Recurse -File | Where-Object Name -Match '^(av(codec|format|util)-|sw(resample|scale)-|ffmpegmediaplugin)') {
+            throw 'Unexpected FFmpeg libraries in the Windows Media Foundation deployment.'
+          }
+          $exe = (Get-Item preview/EndstoneManager.exe).FullName
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:QT_PLUGIN_PATH = ''
+          $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
+          $p = Start-Process -FilePath $exe -ArgumentList '--release-test' -WindowStyle Hidden -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Package smoke test failed with $($p.ExitCode)." }
           Compress-Archive preview/* EndstoneManager-Windows-x64.zip
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         with:
           name: EndstoneManager-Windows-x64
           path: EndstoneManager-Windows-x64.zip
+          if-no-files-found: error
+      - name: Build and verify Windows installer
+        if: inputs.installer || github.ref == 'refs/heads/codex/phase10-validation'
+        shell: pwsh
+        run: ./installer/build-installer.ps1 -PackageDir preview -OutputDir installer-output
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: inputs.installer || github.ref == 'refs/heads/codex/phase10-validation'
+        with:
+          name: EndstoneManager-Windows-Installer
+          path: installer-output/*.exe
           if-no-files-found: error
   companion:
     runs-on: windows-2022

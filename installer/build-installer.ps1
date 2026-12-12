@@ -1,0 +1,55 @@
+param(
+    [Parameter(Mandatory)][string]$PackageDir,
+    [Parameter(Mandatory)][string]$OutputDir
+)
+
+$ErrorActionPreference = 'Stop'
+$package = (Get-Item -LiteralPath $PackageDir).FullName
+$output = (New-Item -ItemType Directory -Force $OutputDir).FullName
+$version = (Get-Item -LiteralPath "$package/EndstoneManager.exe").VersionInfo.ProductVersion
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Unexpected product version $version." }
+
+$compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+if ($compiler) {
+    $iscc = $compiler.Source
+} else {
+    $toolRoot = Join-Path $env:RUNNER_TEMP 'endstone-inno-6.7.3'
+    New-Item -ItemType Directory -Force $toolRoot | Out-Null
+    $download = Join-Path $toolRoot 'innosetup-6.7.3.exe'
+    Invoke-WebRequest -UseBasicParsing 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' -OutFile $download
+    if ((Get-FileHash -LiteralPath $download).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') {
+        throw 'Inno Setup archive failed the pinned checksum check.'
+    }
+    $bootstrap = Start-Process -FilePath $download -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES',
+        '/CURRENTUSER', '/NORESTART', '/PORTABLE=1', ('/DIR="' + $toolRoot + '/compiler"')) -WindowStyle Hidden -Wait -PassThru
+    if ($bootstrap.ExitCode -ne 0) { throw "Inno Setup bootstrap exited with $($bootstrap.ExitCode)." }
+    $iscc = Join-Path $toolRoot 'compiler/ISCC.exe'
+}
+& $iscc "/DAppVersion=$version" "/DPackageDir=$package" "/DOutputDir=$output" "$PSScriptRoot/EndstoneManager.iss"
+if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
+
+$setup = Join-Path $output "EndstoneManager-$version-Windows-x64-Setup.exe"
+$sandbox = Join-Path $env:RUNNER_TEMP ('endstone-install-test-' + [guid]::NewGuid().ToString('N'))
+$program = Join-Path $sandbox 'program'
+$data = Join-Path $sandbox 'existing-server'
+New-Item -ItemType Directory -Force $data | Out-Null
+$fixture = Join-Path $data 'restore-marker.txt'
+Set-Content -LiteralPath $fixture -Value 'User server data'
+$expected = (Get-FileHash -LiteralPath $fixture).Hash
+$env:QT_QPA_PLATFORM = 'offscreen'
+$env:QT_PLUGIN_PATH = ''
+$env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
+foreach ($cycle in @('fresh', 'upgrade')) {
+    $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+        ('/DIR="' + $program + '"')) -WindowStyle Hidden -Wait -PassThru
+    if ($result.ExitCode -ne 0) { throw "$cycle setup exited with $($result.ExitCode)." }
+    $result = Start-Process -FilePath "$program/EndstoneManager.exe" -ArgumentList '--release-test' -WindowStyle Hidden -Wait -PassThru
+    if ($result.ExitCode -ne 0) { throw "$cycle installed executable failed its smoke test." }
+    if (!(Test-Path -LiteralPath "$program/licenses/Qt-LGPL-3.0-only.txt")) { throw 'Installed Qt license is missing.' }
+    if (!(Test-Path -LiteralPath "$program/licenses/Qt-6.12.1-upstream-notices.zip")) { throw 'Installed Qt notices are missing.' }
+}
+$uninstall = Get-ChildItem -LiteralPath $program -Filter 'unins*.exe' | Select-Object -First 1
+if (!$uninstall) { throw 'Uninstaller is missing.' }
+$result = Start-Process -FilePath $uninstall.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -WindowStyle Hidden -Wait -PassThru
+if ($result.ExitCode -ne 0 -or (Test-Path "$program/EndstoneManager.exe") -or
+    ((Get-FileHash -LiteralPath $fixture).Hash -ne $expected)) { throw 'Uninstall did not preserve external server data.' }

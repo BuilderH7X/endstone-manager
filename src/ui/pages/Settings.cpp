@@ -14,6 +14,7 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
                            std::function<void()> resourceSettings, std::function<void()> companionSettings,
                            std::function<void()> visualChanged,
                            std::function<void()> audioSettings, std::function<void()> diagnosticsCenter,
+                           std::function<void()> about,
                            QWidget *parent) : QWidget(parent)
 {
     setObjectName("pageRoot");
@@ -122,10 +123,13 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     auto *additional = new QHBoxLayout;
     auto *audio = new ActionButton(tr("Audio and sound effects"));
     auto *diagnostics = new ActionButton(tr("Diagnostics Center (F12)"));
+    auto *product = new ActionButton(tr("About and updates"));
     connect(audio, &QPushButton::clicked, this, std::move(audioSettings));
     connect(diagnostics, &QPushButton::clicked, this, std::move(diagnosticsCenter));
+    connect(product, &QPushButton::clicked, this, std::move(about));
     additional->addWidget(audio);
     additional->addWidget(diagnostics);
+    additional->addWidget(product);
     additional->addStretch();
     layout->addLayout(additional);
     layout->addStretch();

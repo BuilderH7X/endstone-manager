@@ -20,11 +20,16 @@
 #include "ui/pages/Worlds.hpp"
 #include "ui/pages/MaintenancePage.hpp"
 #include "ui/pages/DiagnosticsCenter.hpp"
+#include "ui/pages/ReleaseInfo.hpp"
 
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QCloseEvent>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QDir>
 #include <QPointer>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
@@ -171,6 +176,57 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     navigate(Page::Dashboard);
     observeCompanion();
     applyAppearance();
+    if (dataDirectory.isEmpty() && !Diagnostics::safeMode() && manager_.error().isEmpty()
+        && !settings_.value("onboarding/seen", false).toBool()
+        && !QDir(manager_.dataDirectory()).exists("servers.json"))
+        QTimer::singleShot(0, this, [this] {
+            auto *welcome = new QDialog(this);
+            welcome->setObjectName("productDialog");
+            welcome->setWindowTitle(tr("Welcome to Endstone Manager"));
+            welcome->setAttribute(Qt::WA_DeleteOnClose);
+            auto *layout = new QVBoxLayout(welcome);
+            auto *mark = label({});
+            mark->setPixmap(windowIcon().pixmap(72, 72));
+            layout->addWidget(mark);
+            layout->addWidget(label(tr("Your server. Your world. Your control."), "section"));
+            layout->addWidget(label(tr("Create a Bedrock server with Quick Setup or import an existing server.\n"
+                                       "Configure regular backups after your first successful start."), "caption"));
+            auto *light = new QCheckBox(tr("Use light theme"));
+            light->setChecked(light_);
+            layout->addWidget(light);
+            auto *sound = new QCheckBox(tr("Enable sound effects"));
+            sound->setChecked(settings_.value("audio/enabled", true).toBool());
+            layout->addWidget(sound);
+            auto *effects = new QComboBox;
+            effects->setAccessibleName(tr("Effects profile"));
+            effects->addItem(tr("Minimal"), "minimal");
+            effects->addItem(tr("Balanced"), "balanced");
+            effects->addItem(tr("Cinematic"), "cinematic");
+            effects->addItem(tr("Extreme"), "extreme");
+            effects->setCurrentIndex(qMax(0, effects->findData(settings_.value("appearance/effectsProfile", "balanced"))));
+            layout->addWidget(effects);
+            auto *actions = new QDialogButtonBox;
+            auto *create = actions->addButton(tr("Quick Setup"), QDialogButtonBox::AcceptRole);
+            auto *import = actions->addButton(tr("Import server"), QDialogButtonBox::AcceptRole);
+            auto *skip = actions->addButton(tr("Skip"), QDialogButtonBox::RejectRole);
+            layout->addWidget(actions);
+            connect(skip, &QPushButton::clicked, welcome, &QDialog::reject);
+            connect(welcome, &QDialog::finished, this, [this] { settings_.setValue("onboarding/seen", true); });
+            const auto begin = [=, this](const char *button) {
+                light_ = light->isChecked();
+                settings_.setValue("appearance/light", light_);
+                settings_.setValue("appearance/effectsProfile", effects->currentData());
+                settings_.setValue("audio/enabled", sound->isChecked());
+                sounds_->reload();
+                welcome->accept();
+                applyAppearance();
+                navigate(Page::Servers);
+                if (auto *action = serversPage_->findChild<QPushButton *>(button)) action->click();
+            };
+            connect(create, &QPushButton::clicked, welcome, [begin] { begin("createServer"); });
+            connect(import, &QPushButton::clicked, welcome, [begin] { begin("importServer"); });
+            welcome->open();
+        });
     if (!manager_.error().isEmpty())
         QTimer::singleShot(0, this, [this] { showToast(manager_.error()); });
     if (Diagnostics::active() && Diagnostics::active()->recoveredSession())
@@ -278,7 +334,8 @@ QWidget *MainWindow::makePage(Page page)
             showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
         }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
             [this] { if (editCompanionSettings(this)) showToast(tr("Companion settings saved")); },
-            [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); }));
+            [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
+            [this] { showAbout(this); }));
         return scroll;
     }
     if (page == Page::Dashboard) {
@@ -390,8 +447,7 @@ void MainWindow::applyAppearance()
         theme_.hoverAccent = theme_.accent.lighter(112);
     }
     theme_.apply(this);
-    setWindowIcon(QIcon(":/icons/app_logo.svg"));
-    logo_->setPixmap(windowIcon().pixmap(QSize(24, 24), devicePixelRatioF()));
+    logo_->setPixmap(QIcon(":/branding/logo.svg").pixmap(QSize(24, 24), devicePixelRatioF()));
     minimize_->setIcon(interfaceIcon("minimize", theme_.muted));
     close_->setIcon(interfaceIcon("close", theme_.muted));
     updateMaximizeButton();

@@ -38,6 +38,8 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     scroll->setWidgetResizable(true);
     outer->addWidget(scroll);
     auto *page = new QWidget;
+    page->setObjectName("pageRoot");
+    page->setAttribute(Qt::WA_StyledBackground);
     scroll->setWidget(page);
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(25, 18, 25, 18);

@@ -1,6 +1,6 @@
 QWidget { color: @TEXT@; font-family: "Segoe UI"; font-size: 13px; }
 QWidget#shell, QWidget#pageHost, QWidget#pageRoot { background: @BACKGROUND@; }
-QDialog#diagnosticsCenter, QDialog#diagnosticsBundle, QDialog#soundSettings { background: @BACKGROUND@; }
+QDialog#diagnosticsCenter, QDialog#diagnosticsBundle, QDialog#soundSettings, QDialog#productDialog { background: @BACKGROUND@; }
 QDialog#soundSettings QTimeEdit, QLineEdit#diagnosticsSearch {
     background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; padding: 5px 8px;
 }
@@ -13,6 +13,10 @@ QDialog#diagnosticsCenter QTabBar::tab {
     background: @INSET@; color: @MUTED@; padding: 6px 10px; border: 1px solid @BORDER@;
 }
 QDialog#diagnosticsCenter QTabBar::tab:selected { background: @SELECTION@; color: @TEXT@; }
+QTabBar#playerTabs::tab {
+    background: @CARD@; color: @MUTED@; border: 1px solid @BORDER@; padding: 6px 11px;
+}
+QTabBar#playerTabs::tab:selected { background: @SELECTION@; color: @TEXT@; border-color: @ACCENT@; }
 QProgressBar#backupProgress { background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; max-height: 11px; }
 QProgressBar#backupProgress::chunk { background: @ACCENT@; border-radius: 4px; }
 QWidget#titleBar { background: @SIDEBAR@; border-bottom: 1px solid @BORDER@; }

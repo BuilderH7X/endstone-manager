@@ -13,6 +13,7 @@ public:
     void play(const char *effect, bool preview = false);
     static void feedback(QWidget *widget, const char *effect);
     void settings();
+    void reload();
     void toggleMute();
     bool available() const;
 
@@ -20,7 +21,6 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
-    void reload();
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

@@ -2,12 +2,17 @@
 #include "platform/WindowsResources.hpp"
 
 #include <QProcess>
+#include <QCoreApplication>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #elif defined(Q_OS_LINUX)
+#include <cerrno>
+#include <cstdlib>
 #include <signal.h>
+#include <sys/prctl.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -77,6 +82,58 @@ bool ProcessTree::prepare(QProcess &process)
 #endif
     return true;
 }
+
+void ProcessTree::startServer(QProcess &process, const QString &program, const QStringList &arguments)
+{
+#ifdef Q_OS_LINUX
+    process.start(QCoreApplication::applicationFilePath(),
+                  QStringList{"--supervise-linux", QString::number(QCoreApplication::applicationPid()), program} + arguments);
+#else
+    process.start(program, arguments);
+#endif
+}
+
+#ifdef Q_OS_LINUX
+int ProcessTree::superviseLinux(int argc, char **argv)
+{
+    if (argc < 4 || getpgrp() != getpid()) return 125;
+    char *end = nullptr;
+    const auto expectedParent = std::strtol(argv[2], &end, 10);
+    if (!end || *end || expectedParent < 2) return 125;
+    sigset_t watched, previous;
+    sigemptyset(&watched);
+    sigaddset(&watched, SIGTERM);
+    sigaddset(&watched, SIGCHLD);
+    if (sigprocmask(SIG_BLOCK, &watched, &previous) || prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != expectedParent)
+        return 125;
+    const auto child = fork();
+    if (child < 0) return 125;
+    if (child == 0) {
+        sigprocmask(SIG_SETMASK, &previous, nullptr);
+        execv(argv[3], argv + 3);
+        _exit(127);
+    }
+    for (;;) {
+        int event = 0;
+        if (sigwait(&watched, &event) != 0 || event == SIGTERM) {
+            // Qt's process group contains only this server and its launcher.
+            kill(0, SIGKILL);
+            return 125;
+        }
+        int status = 0;
+        pid_t result;
+        do { result = waitpid(child, &status, WNOHANG); } while (result == -1 && errno == EINTR);
+        if (result == 0) continue;
+        if (result == -1) return 125;
+        if (WIFEXITED(status)) return WEXITSTATUS(status);
+        if (WIFSIGNALED(status)) {
+            sigprocmask(SIG_SETMASK, &previous, nullptr);
+            raise(WTERMSIG(status));
+            return 128 + WTERMSIG(status);
+        }
+    }
+}
+#endif
 
 void ProcessTree::started(qint64 pid)
 {

@@ -1,0 +1,56 @@
+Endstone Manager third-party notices
+
+The Apache 2.0 license applies to original Endstone Manager source code.
+The components below retain their upstream rights and license terms.
+
+Desktop build dependencies
+  miniz 3.1.2 — MIT, Rich Geldreich and contributors.
+  yaml-cpp 0.8.0 — MIT, Jesse Beder and contributors.
+  toml++ 3.4.0 — MIT, Mark Gillard and contributors.
+  Source versions and SHA-256 values are pinned in CMakeLists.txt.
+
+Qt desktop runtime
+  Qt 6.12.1 Core, Gui, Widgets, Network, Concurrent, SVG, Multimedia,
+  platform integration, and Qt-supplied plugins are dynamically linked.
+  The Linux FFmpeg backend also links to Qt Quick and QML libraries.
+  Applicable library terms include GNU LGPL 3.0. The copy of LGPL 3.0,
+  the referenced GPL 3.0 text, and additional notices are in licenses/.
+  The package includes the Qt supplier's SPDX reports. Original Qt and
+  embedded library notices are in licenses/Qt-6.12.1-upstream-notices.zip.
+  Corresponding Qt source and build files are available at the same release
+  version from https://download.qt.io/archive/qt/6.12/6.12.1/submodules/
+  See docs/redistribution.md for artifacts, attribution, and how to replace
+  or debug the dynamically linked Qt libraries.
+
+Linux Qt supplier dependencies
+  The Linux Qt package can include Unicode ICU (Unicode/ICU license) and
+  FFmpeg libraries (LGPL 2.1 or later for the applicable Qt media distribution,
+  plus component notices). This software is based in part on the work of
+  the Independent JPEG Group via FFmpeg. Endstone Manager makes no changes
+  to those FFmpeg files. See licenses/ and the packaged Qt SBOM.
+  Qt's release-specific FFmpeg attribution and source are documented in
+  docs/redistribution.md. Linux system libraries are supplied by the distribution.
+
+Windows build
+  Official CI uses the Microsoft Visual C++ runtime through its permitted
+  redistributable files or installer. Microsoft ownership is unchanged.
+  The installer uses Inno Setup. Its installer engine retains its license.
+  Local MinGW development builds use GNU libstdc++, libgcc, and winpthreads.
+  They have separate runtime distribution terms and are not official MSVC builds.
+
+Optional Windows companion
+  Endstone SDK 0.11.16 — Apache 2.0, Endstone contributors.
+  expected-lite — Boost Software License 1.0, Martin Moene and contributors.
+  JSON for Modern C++ — MIT, Niels Lohmann and contributors.
+  Dependency versions are pinned in endstone-plugin/CMakeLists.txt.
+
+Downloads offered by Quick Setup
+  Standalone Python is downloaded from the upstream python-build-standalone
+  release. Python (PSF and the applicable bundled notices), Endstone and its
+  Python dependencies retain their respective licenses. Their executables are
+  not bundled with this application. Bedrock Dedicated Server is downloaded
+  through the official setup flow and retains Microsoft's terms.
+
+Artwork, sound and branding
+  See BRANDING.md, resources/artwork/ATTRIBUTION.md, and
+  resources/audio/ATTRIBUTION.md for provenance and asset terms.

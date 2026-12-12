@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1117">
+  <meta name="description" content="Native desktop management for Minecraft Bedrock servers powered by Endstone.">
+  <title>Endstone Manager</title>
+  <link rel="icon" href="assets/favicon.ico">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="nav">
+    <a class="brand" href="#"><img src="assets/icon.webp" alt="" width="34" height="34">Endstone Manager</a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#platforms">Platforms</a>
+      <a href="https://github.com/BuilderH7X/endstone-manager">GitHub ↗</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="intro">
+        <p class="eyebrow">Native desktop server management</p>
+        <h1>Your server.<br>Your world.<br><em>Your control.</em></h1>
+        <p>Manage Minecraft Bedrock servers powered by Endstone. See what happens in real time, automate maintenance, and back up the world while it’s running.</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/BuilderH7X/endstone-manager/releases">Download</a>
+          <a class="secondary" href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/getting-started.md">Quick Start</a>
+        </div>
+      </div>
+      <figure class="hero-window">
+        <img src="assets/dashboard.webp" alt="Endstone Manager dashboard showing measured Bedrock server TPS, MSPT, CPU and memory" width="1600" height="900" fetchpriority="high">
+        <figcaption>Live telemetry from a Bedrock integration server</figcaption>
+      </figure>
+    </section>
+    <section class="section" id="features">
+      <h2>Run the server from one workspace</h2>
+      <div class="cards">
+        <article><img src="assets/console.webp" alt="" loading="lazy" width="800" height="480"><h3>See what’s running</h3><p>Search the live console, export logs, and monitor the server’s CPU, memory, and gameplay measurements.</p></article>
+        <article><img src="assets/addons.webp" alt="" loading="lazy" width="800" height="480"><h3>Manage your content</h3><p>Review plugins and add-on dependencies, manage worlds, and edit server files in the desktop app.</p></article>
+        <article><img src="assets/backup.webp" alt="" loading="lazy" width="800" height="480"><h3>Back up without a restart</h3><p>Schedule active-world database backups and inspect verification, retention, and recovery history.</p></article>
+      </div>
+      <p class="muted">Feature cards use controlled test fixtures. <a href="https://github.com/BuilderH7X/endstone-manager/tree/main/docs/showcase">View the gallery and demonstrations ↗</a></p>
+    </section>
+    <section class="section split" id="platforms">
+      <div><h2>Available for Windows and Linux</h2><p>Use the Windows x64 installer or portable ZIP, or extract the Linux x86-64 package and register its desktop launcher.</p><p>Real TPS, MSPT, and player administration currently use the Windows companion for Endstone 0.11.16 and Bedrock 26.65.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/compatibility.md">View compatibility ↗</a></div>
+      <div><h2>Get your first server online</h2><ol><li>Download and launch Endstone Manager.</li><li>Choose Quick Setup or import a server.</li><li>Start the server and watch the console.</li></ol><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/installation.md">Installation and upgrades ↗</a></div>
+    </section>
+    <section class="section split">
+      <div><h2>65,000 console entries</h2><p>The Phase 9 Windows fixture processed a 65,000-entry burst in 736 ms with monitoring enabled. Timing comes from an offscreen benchmark.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/phase10.md#verification">See validation and benchmark conditions ↗</a></div>
+      <div><h2>Learn or contribute</h2><p>Read the documentation, report an issue, or help improve the desktop manager.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/CONTRIBUTING.md">Contribution guide ↗</a></div>
+    </section>
+    <section class="section faq">
+      <h2>Common questions</h2>
+      <details><summary>Can I back up a running server?</summary><p>Yes. Choose an active-world database backup. Restore the database into its existing world while the server is stopped.</p></details>
+      <details><summary>Does the app upload my data?</summary><p>Server files and diagnostic bundles are stored locally. Quick Setup contacts upstream download sites, and update checks read public GitHub Releases metadata.</p></details>
+      <details><summary>Where can I report a problem?</summary><p>Use the project’s issue form. Review any diagnostics before sharing them.</p><a href="https://github.com/BuilderH7X/endstone-manager/issues/new/choose">Report a problem ↗</a></details>
+    </section>
+  </main>
+  <footer>Maintained by BuilderH7X and contributors · <a href="https://github.com/BuilderH7X/endstone-manager/blob/main/LICENSE">Apache 2.0 source</a> · <a href="https://github.com/BuilderH7X/endstone-manager/blob/main/BRANDING.md">Brand terms</a></footer>
+</body>
+</html>

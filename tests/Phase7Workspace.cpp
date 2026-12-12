@@ -8,6 +8,8 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QLabel>
+#include <QLineEdit>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QtEndian>
@@ -43,7 +45,7 @@ int runPhase7Workspace()
     const QDir root(temp.filePath("Server"));
     if (!QDir().mkdir(root.absolutePath())) return fail("Could not prepare the server fixture.");
     ServerDefinition server;
-    server.name = "Phase 7 fixture";
+    server.name = "Harbor Workshop";
     server.directory = root.absolutePath();
     server.executable = QApplication::applicationFilePath();
     server.id = "phase7-fixture";
@@ -136,11 +138,24 @@ int runPhase7Workspace()
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
     const auto screenshots = qEnvironmentVariable("ENDSTONE_TEST_SCREENSHOTS");
     const auto capture = [&](MainWindow &window, const QString &name) {
-        return screenshots.isEmpty() || window.grab().save(QDir(screenshots).filePath("phase7-" + name + ".png"));
+        if (screenshots.isEmpty()) return true;
+        const auto clean = [&](QString text) {
+            return text.replace(temp.path(), "D:/Bedrock/Fixture")
+                .replace(QDir::toNativeSeparators(temp.path()), "D:\\Bedrock\\Fixture");
+        };
+        for (auto *entry : window.findChildren<QLabel *>()) {
+            const auto safe = clean(entry->text());
+            if (safe != entry->text()) entry->setText(safe);
+        }
+        for (auto *entry : window.findChildren<QLineEdit *>()) {
+            const auto safe = clean(entry->text());
+            if (safe != entry->text()) entry->setText(safe);
+        }
+        return window.grab().save(QDir(screenshots).filePath("phase7-" + name + ".png"));
     };
     QSettings().setValue("appearance/animations", false);
     MainWindow window(nullptr, temp.filePath("registry"));
-    window.resize(1536, 1024);
+    window.resize(1600, 900);
     window.show();
     QApplication::processEvents();
     const Page pages[]{Page::Dashboard, Page::Console, Page::Servers, Page::Players, Page::Plugins, Page::Addons,

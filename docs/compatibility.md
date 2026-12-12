@@ -1,0 +1,14 @@
+# Platform compatibility
+
+| Feature | Windows x64 | Linux x86-64 |
+| --- | --- | --- |
+| Native desktop manager | Windows 10/11 x64 package | Ubuntu 24.04 x86-64 tested package |
+| Create or import servers | Yes | Yes, with a supported local launcher or Python |
+| Quick Setup | Windows portal runtime setup and official Bedrock download | Use a supported 64-bit Python or existing runtime |
+| Real TPS, MSPT, player counts and moderation | Windows companion with Endstone 0.11.16 and Bedrock 26.65 | Windows companion required |
+| Console, CPU/RAM monitoring, files, worlds and backups | Yes | Yes |
+| Live database backups | Yes, on a manager-controlled Bedrock process | Yes, on a manager-controlled Bedrock process |
+| Original audio | Qt Multimedia and an audio output device | Qt Multimedia and a working system audio service |
+| Installer | Per-user Inno Setup | Portable archive with desktop launcher registration |
+
+Linux companions, macOS, and other CPU architectures are outside the supported release package matrix. Real-player multiplayer actions and Resource Pack rendering depend on a connected Bedrock client. See the [Phase 9 notes](phase9.md) for the compatibility audit.

@@ -25,6 +25,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QListView>
+#include <QPlainTextEdit>
 #include <QTemporaryDir>
 #include <QUdpSocket>
 #include <QToolButton>
@@ -32,6 +33,9 @@
 #include <QSettings>
 #include <cstdio>
 #include <miniz.h>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 namespace {
 using State = ServerProcess::State;
@@ -174,6 +178,41 @@ int runPhase2Integration(const QString &fixture)
         return failure("Registry did not restore configuration and offline state.");
     return 0;
 }
+
+#ifdef Q_OS_WIN
+int runHeldSaveFixture(const QString &executable, const QString &directory)
+{
+    const QDir root(directory);
+    ServerManager manager(root.filePath("registry"));
+    auto definition = makeServer(root.filePath("world"), executable, 43972, {"live-database"});
+    if (!manager.store(definition).isEmpty()) return failure("Could not register the held-save fixture.");
+    auto *server = manager.active();
+    server->start();
+    if (!until([&] { return server->state() == State::Online; }) || !server->beginDatabaseSnapshot()
+        || !until([&] { return containsLog(*server, "Saving..."); })
+        || !content::saveBytes(root.filePath("held"), QByteArray::number(server->pid())))
+        return failure("The process did not reach a held save.");
+    return QApplication::exec();
+}
+
+int runBackupManagerCrashTest(const QString &fixture)
+{
+    const QTemporaryDir temporary;
+    if (!temporary.isValid()) return failure("Could not create the crash test directory.");
+    QProcess owner;
+    owner.start(QApplication::applicationFilePath(), {"--held-save-fixture", fixture, temporary.path()});
+    if (!owner.waitForStarted() || !until([&] { return QFileInfo::exists(temporary.filePath("held")); }, 10000))
+        return failure("The manager fixture did not enter a held save.");
+    const DWORD pid = content::boundedRead(temporary.filePath("held"), 32).toUInt();
+    if (!pid) return failure("Fixture server PID was unavailable.");
+    const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!process) return failure("Fixture server was unavailable before terminating its manager.");
+    owner.kill();
+    const bool stopped = owner.waitForFinished(5000) && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0;
+    CloseHandle(process);
+    return stopped ? 0 : failure("The server process survived its manager while saving was held.");
+}
+#endif
 
 int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock, const QString &bridgeDll, bool portable)
 {
@@ -383,6 +422,12 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             Dashboard dashboard(monitor);
             dashboard.setServer(server);
             dashboard.resize(1260, 760);
+            if (qEnvironmentVariableIsSet("ENDSTONE_TEST_SCREENSHOTS")) {
+                const auto theme = Theme::make(false);
+                theme.apply(&dashboard);
+                dashboard.setAutoFillBackground(true);
+                dashboard.setAppearance(theme, false);
+            }
             dashboard.show();
             auto *graphMode = dashboard.findChild<QComboBox *>("dashboardMetric");
             auto *readings = dashboard.findChild<QLabel *>("dashboardGameplayReadings");
@@ -392,9 +437,10 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             graphMode->setCurrentText("MSPT");
             if (graphMode->currentText() != "MSPT") return failure("MSPT graph selection failed.");
             if (qEnvironmentVariableIsSet("ENDSTONE_TEST_SCREENSHOTS")) {
-                dashboard.resize(1320, 880);
+                dashboard.resize(1600, 900);
                 QApplication::processEvents();
-                const auto capture = QDir(qEnvironmentVariable("ENDSTONE_TEST_SCREENSHOTS")).filePath("phase7-live-endstone.png");
+                for (auto *output : dashboard.findChildren<QPlainTextEdit *>()) output->clear();
+                const auto capture = QDir(qEnvironmentVariable("ENDSTONE_TEST_SCREENSHOTS")).filePath("release-dashboard-real.png");
                 if (!dashboard.grab().save(capture)) return failure("Could not capture the live Endstone dashboard.");
             }
         }

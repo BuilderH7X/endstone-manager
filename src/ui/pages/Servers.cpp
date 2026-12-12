@@ -323,7 +323,10 @@ ServersPage::ServersPage(ServerManager &manager, MonitoringService &monitor, QWi
 
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
+    scroll->viewport()->setAutoFillBackground(false);
     content_ = new QWidget;
+    content_->setObjectName("pageRoot");
+    content_->setAttribute(Qt::WA_StyledBackground);
     cardsLayout_ = new QVBoxLayout(content_);
     cardsLayout_->setContentsMargins(0, 0, 4, 0);
     cardsLayout_->setSpacing(12);

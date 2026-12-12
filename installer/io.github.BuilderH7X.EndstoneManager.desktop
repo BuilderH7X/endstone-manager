@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Endstone Manager
+Comment=Manage Minecraft Bedrock servers powered by Endstone
+Categories=Game;Utility;
+Exec=endstone-manager
+Icon=io.github.BuilderH7X.EndstoneManager
+Terminal=false

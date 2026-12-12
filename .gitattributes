@@ -1,1 +1,3 @@
 * text=auto eol=lf
+LICENSE -text
+licenses/** -text whitespace=-trailing-space

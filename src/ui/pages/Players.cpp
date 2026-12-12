@@ -135,6 +135,7 @@ PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool pl
     summary_ = label({}, "caption");
     layout->addWidget(summary_);
     tabs_ = new QTabBar;
+    tabs_->setObjectName("playerTabs");
     if (!plugins_) {
         for (const auto &title : {tr("Online"), tr("History"), tr("Banned"), tr("Allowlist"), tr("Activity"), tr("Audit")})
             tabs_->addTab(title);

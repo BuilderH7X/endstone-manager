@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 0.9.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 1.0.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -20,6 +20,10 @@ set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(miniz yaml-cpp tomlplusplus)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Concurrent Network Widgets Svg OPTIONAL_COMPONENTS Multimedia)
+option(ENDSTONE_RELEASE_BUILD "Require components shipped in official packages" OFF)
+if(ENDSTONE_RELEASE_BUILD AND (Qt6_VERSION VERSION_LESS "6.12.1" OR NOT TARGET Qt6::Multimedia))
+    message(FATAL_ERROR "Official packages require Qt 6.12.1 or newer and Qt Multimedia")
+endif()
 qt_standard_project_setup()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -83,6 +87,7 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ServerWizard.cpp
     src/ui/pages/Settings.cpp
     src/ui/pages/DiagnosticsCenter.cpp
+    src/ui/pages/ReleaseInfo.cpp
     src/ui/themes/Theme.cpp
 )
 target_include_directories(EndstoneManager PRIVATE src shared)
@@ -96,9 +101,9 @@ endif()
 if(WIN32)
     enable_language(RC)
     target_sources(EndstoneManager PRIVATE resources/icons/application.rc)
-    target_include_directories(EndstoneManager PRIVATE resources/icons)
+    target_include_directories(EndstoneManager PRIVATE resources/branding)
     set_source_files_properties(resources/icons/application.rc PROPERTIES
-        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/endstone_manager.ico")
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/branding/endstone_manager.ico")
     target_link_libraries(EndstoneManager PRIVATE psapi bcrypt)
 endif()
 target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_VERSION="${PROJECT_VERSION}")
@@ -111,7 +116,9 @@ endif()
 qt_add_resources(EndstoneManager "interface"
     PREFIX "/"
     BASE resources
-    FILES resources/styles/interface.qss resources/icons/interface.svg resources/icons/app_logo.svg resources/icons/app_logo_mono.svg
+    FILES resources/styles/interface.qss resources/icons/interface.svg resources/branding/logo.svg
+          resources/branding/icon_master.png resources/branding/icon_32.png resources/branding/icon_64.png
+          resources/branding/icon_128.png resources/branding/icon_256.png
         resources/artwork/dashboard_landscape.jpg resources/artwork/sidebar_voxel_cave.jpg
         resources/artwork/world_overworld.jpg resources/artwork/world_nether.jpg resources/artwork/world_end.jpg
         resources/artwork/server_default.png
@@ -150,6 +157,19 @@ if(BUILD_TESTING)
     add_test(NAME phase8-maintenance COMMAND EndstoneManager --maintenance-test)
     add_test(NAME live-database-backup COMMAND EndstoneManager --live-database-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase9-polish COMMAND EndstoneManager --polish-test)
+    add_test(NAME release-check COMMAND EndstoneManager --release-test)
+    set_tests_properties(release-check PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME linux-crash-cleanup COMMAND Python3::Interpreter
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/LinuxCrashCleanup.py" $<TARGET_FILE:EndstoneManager>)
+            set_tests_properties(linux-crash-cleanup PROPERTIES TIMEOUT 15)
+        endif()
+    elseif(WIN32)
+        add_test(NAME windows-backup-crash-cleanup COMMAND EndstoneManager --backup-manager-crash-test $<TARGET_FILE:EndstoneServerFixture>)
+        set_tests_properties(windows-backup-crash-cleanup PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 35)
+    endif()
     add_test(NAME phase9-interaction COMMAND EndstoneManager --polish-interaction $<TARGET_FILE:EndstoneServerFixture> 2)
     set_tests_properties(phase6-content phase7-workspace phase8-maintenance phase9-polish phase9-interaction live-database-backup PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)

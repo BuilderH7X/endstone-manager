@@ -10,6 +10,6 @@ public:
                  std::function<void()> resourceSettings,
                  std::function<void()> companionSettings,
                  std::function<void()> visualChanged, std::function<void()> audioSettings,
-                 std::function<void()> diagnosticsCenter,
+                 std::function<void()> diagnosticsCenter, std::function<void()> about,
                  QWidget *parent = nullptr);
 };

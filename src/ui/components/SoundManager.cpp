@@ -26,8 +26,10 @@
 
 #ifdef ENDSTONE_HAS_MULTIMEDIA
 #include <QAudioDevice>
+#include <QFutureWatcher>
 #include <QMediaDevices>
 #include <QSoundEffect>
+#include <QtConcurrentRun>
 #endif
 
 namespace {
@@ -64,6 +66,7 @@ struct SoundManager::Impl {
     };
     std::vector<Cached> sounds;
     std::unique_ptr<QMediaDevices> devices;
+    QFutureWatcher<QAudioDevice> discovery;
     qint64 lastPlayed = -10000;
     bool hasDevice = false;
 #endif
@@ -75,10 +78,8 @@ SoundManager::SoundManager(QWidget *window) : QObject(window), impl_(std::make_u
     qApp->installEventFilter(this);
 #ifdef ENDSTONE_HAS_MULTIMEDIA
     if (Diagnostics::safeMode() || QApplication::platformName() == "offscreen") return;
-    impl_->devices = std::make_unique<QMediaDevices>();
-    const auto refresh = [this] {
+    const auto loadSounds = [this](const QAudioDevice &device) {
         impl_->sounds.clear();
-        const auto device = QMediaDevices::defaultAudioOutput();
         impl_->hasDevice = !device.isNull();
         if (!impl_->hasDevice) {
             Diagnostics::record(Diagnostics::Level::Notice, Diagnostics::Area::Audio, mediaCode,
@@ -92,12 +93,24 @@ SoundManager::SoundManager(QWidget *window) : QObject(window), impl_(std::make_u
             impl_->sounds.push_back({path, std::move(sound)});
         }
     };
-    connect(impl_->devices.get(), &QMediaDevices::audioOutputsChanged, this, refresh);
-    QTimer::singleShot(0, this, refresh);
+    connect(&impl_->discovery, &QFutureWatcher<QAudioDevice>::finished, this, [this, loadSounds] {
+        impl_->devices = std::make_unique<QMediaDevices>();
+        connect(impl_->devices.get(), &QMediaDevices::audioOutputsChanged, this,
+                [loadSounds] { loadSounds(QMediaDevices::defaultAudioOutput()); });
+        loadSounds(impl_->discovery.result());
+    });
+    QTimer::singleShot(0, this, [this] {
+        impl_->discovery.setFuture(QtConcurrent::run(&QMediaDevices::defaultAudioOutput));
+    });
 #endif
 }
 
-SoundManager::~SoundManager() = default;
+SoundManager::~SoundManager()
+{
+#ifdef ENDSTONE_HAS_MULTIMEDIA
+    if (impl_->discovery.isRunning()) impl_->discovery.waitForFinished();
+#endif
+}
 
 void SoundManager::reload()
 {

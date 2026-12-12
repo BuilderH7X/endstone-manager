@@ -1,13 +1,14 @@
 #include "ui/MainWindow.hpp"
 #include "services/Diagnostics.hpp"
+#include "ui/pages/ReleaseInfo.hpp"
 
 #include <QApplication>
 #include <QFontDatabase>
 #include <QDir>
-#include <QPainter>
-#include <QSplashScreen>
+#include <QSslSocket>
 #include <QStyleFactory>
 #include <QStandardPaths>
+#include <cstring>
 
 #ifdef ENDSTONE_SMOKE_TEST
 int runPhase1SmokeTest(const QString &fixture);
@@ -25,15 +26,29 @@ int runPhase8Benchmark(int mebibytes);
 int runPhase9Polish();
 int runPhase9Audio();
 int runPhase9Interaction(const QString &fixture, int seconds);
+#ifdef Q_OS_WIN
+int runHeldSaveFixture(const QString &executable, const QString &directory);
+int runBackupManagerCrashTest(const QString &fixture);
+#endif
 #endif
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_LINUX
+    if (argc > 1 && std::strcmp(argv[1], "--supervise-linux") == 0)
+        return ProcessTree::superviseLinux(argc, argv);
+#endif
     QApplication application(argc, argv);
     application.setOrganizationName(QStringLiteral("EndstoneManager"));
     application.setApplicationName(QStringLiteral("EndstoneManager"));
     application.setApplicationDisplayName(QStringLiteral("Endstone Manager"));
     application.setApplicationVersion(QStringLiteral(ENDSTONE_VERSION));
+    application.setDesktopFileName(QStringLiteral("io.github.BuilderH7X.EndstoneManager"));
+#ifdef Q_OS_WIN
+    if (qEnvironmentVariableIsEmpty("QT_MEDIA_BACKEND")
+        && QDir(application.applicationDirPath()).exists("multimedia/windowsmediaplugin.dll"))
+        qputenv("QT_MEDIA_BACKEND", "windows");
+#endif
     application.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 
 #ifdef ENDSTONE_SMOKE_TEST
@@ -44,6 +59,10 @@ int main(int argc, char *argv[])
         for (const auto &file : {"segoeui.ttf", "segoeuib.ttf", "consola.ttf"})
             QFontDatabase::addApplicationFont(fonts.filePath(QString::fromLatin1(file)));
     }
+    if (arguments.value(1) == "--held-save-fixture")
+        return runHeldSaveFixture(arguments.value(2), arguments.value(3));
+    if (arguments.value(1) == "--backup-manager-crash-test")
+        return runBackupManagerCrashTest(arguments.value(2));
 #endif
     if (arguments.value(1) == "--smoke-test")
         return runPhase1SmokeTest(arguments.value(2));
@@ -73,6 +92,16 @@ int main(int argc, char *argv[])
         return runPhase8Benchmark(arguments.value(2) == "1024" ? 1024 : 100);
     if (arguments.value(1) == "--polish-test")
         return runPhase9Polish();
+    if (arguments.value(1) == "--release-test")
+        return QPixmap(":/branding/icon_master.png").size() == QSize(1024, 1024)
+            && QSslSocket::supportsSsl()
+            && newerRelease("0.9.0", "v1.0.0")
+            && newerRelease("1.0.0-preview.10", "v1.0.0")
+            && newerRelease("1.0.0-preview.9", "v1.0.0-preview.10")
+            && !newerRelease("1.0.0", "v1.0.0-preview.10")
+            && !newerRelease("1.0.0", "v2.1.0/../../file")
+            && !newerRelease("1.0.0", "v2.1.0\n")
+            && !newerRelease("1.0.0", "v1.0.0") ? 0 : 1;
     if (arguments.value(1) == "--audio-test")
         return runPhase9Audio();
     if (arguments.value(1) == "--polish-interaction")
@@ -85,29 +114,14 @@ int main(int argc, char *argv[])
         qBound(1, settings.value("diagnostics/totalMiB", 100).toInt(), 1024) * 1024LL * 1024,
         settings.value("diagnostics/retentionDays", 14).toInt()
     });
-    const bool artwork = !Diagnostics::safeMode() && settings.value("appearance/artwork", true).toBool()
-        && !settings.value("appearance/lowResource", false).toBool();
-    QPixmap startup(350, 145);
-    startup.fill(QColor("#101a22"));
-    QPainter painter(&startup);
-    const QIcon icon(":/icons/app_logo.svg");
-    icon.paint(&painter, QRect(31, 48, 50, 50));
-    painter.setPen(QColor("#f1f5f9"));
-    auto font = painter.font();
-    font.setPixelSize(21);
-    font.setBold(true);
-    painter.setFont(font);
-    painter.drawText(QRect(97, 44, 245, 36), Qt::AlignVCenter, QObject::tr("Endstone Manager"));
-    font.setPixelSize(12);
-    font.setBold(false);
-    painter.setFont(font);
-    painter.setPen(QColor("#9eadbc"));
-    painter.drawText(QRect(98, 79, 220, 22), Qt::AlignVCenter, QStringLiteral("v" ENDSTONE_VERSION));
-    painter.end();
-    QSplashScreen splash(startup);
-    if (artwork) splash.show();
+    QIcon icon(":/branding/icon_32.png");
+    icon.addFile(":/branding/icon_64.png");
+    icon.addFile(":/branding/icon_128.png");
+    icon.addFile(":/branding/icon_256.png");
+    application.setWindowIcon(icon);
     MainWindow window;
     window.show();
-    if (artwork) splash.finish(&window);
+    if (!Diagnostics::safeMode() && settings.value("updates/automatic", false).toBool())
+        QTimer::singleShot(4000, &window, [&window] { checkForAppUpdates(&window, false); });
     return application.exec();
 }

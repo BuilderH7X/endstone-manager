@@ -6,6 +6,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDir>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -21,6 +22,7 @@
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -99,6 +101,16 @@ QString downloadOfficialCompanion(ServerProcess &server, QWidget *parent)
 #else
     constexpr qint64 size = 610816;
     constexpr char sha256[] = "00471f0ac65db43d5c81296b4f6d4d44fdc58064c541dcb3790203756924c50f";
+    const QDir bundled(QCoreApplication::applicationDirPath() + "/companion");
+    const auto library = bundled.filePath(companionFileName);
+    const auto hashes = bundled.filePath("SHA256SUMS");
+    if (QFileInfo::exists(library) || QFileInfo::exists(hashes)) {
+        static const QRegularExpression checksum(QStringLiteral(R"(^([a-f0-9]{64})  endstone_manager_bridge\.dll\s*$)"));
+        const auto expected = checksum.match(QString::fromLatin1(content::boundedRead(hashes, 256)));
+        if (!expected.hasMatch() || QFileInfo(library).isSymLink() || QFileInfo(hashes).isSymLink())
+            return tr("The packaged companion or its verification manifest is incomplete.");
+        return installCompanion(server, library, expected.captured(1).toLatin1());
+    }
     const QPointer<ServerProcess> selected(&server);
     QNetworkAccessManager network;
     QNetworkRequest request(QUrl("https://github.com/BuilderH7X/endstone-manager/releases/download/v0.6.0-preview.1/endstone_manager_bridge.dll"));
@@ -149,7 +161,7 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
     window.setTextFormat(Qt::PlainText);
     auto *install = window.addButton(installed ? tr("Update DLL…") : tr("Install DLL…"), QMessageBox::ActionRole);
 #ifdef Q_OS_WIN
-    auto *download = window.addButton(tr("Download official DLL…"), QMessageBox::ActionRole);
+    auto *download = window.addButton(tr("Install official DLL…"), QMessageBox::ActionRole);
     download->setEnabled(!server.busy() && def.endstone == QLatin1String(companionSdk));
 #endif
     auto *remove = window.addButton(tr("Remove DLL"), QMessageBox::DestructiveRole);
@@ -174,7 +186,7 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
 #ifdef Q_OS_WIN
     if (window.clickedButton() == download) {
         if (QMessageBox::question(parent, tr("Install Windows companion"),
-            tr("Download the official release artifact and allow it to run with %1?").arg(def.name)) != QMessageBox::Yes || !selected) return;
+            tr("Install the verified release artifact and allow it to run with %1?").arg(def.name)) != QMessageBox::Yes || !selected) return;
         result = downloadOfficialCompanion(*selected, parent);
     } else
 #endif
