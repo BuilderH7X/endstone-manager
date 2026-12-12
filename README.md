@@ -132,10 +132,12 @@ Use **Backups** to create and verify offline server, world, configuration, or cu
 
 Use **Scheduler** for recurring backups, maintenance, commands, restarts, and telemetry-based advisories. Keep Endstone Manager open while schedules need to run. Review consistency, recovery, privacy, and testing details in the [Phase 8 guide](docs/phase8.md).
 
+Phase 9 adds an **F12 Diagnostics Center**, local support ZIP export, visual effects profiles and original sound effects. See the [Phase 9 guide](docs/phase9.md) for settings, Safe Mode and the source audit.
+
 ## Build on Windows
 
 1. Install [Visual Studio 2022 or Build Tools](https://visualstudio.microsoft.com/downloads/) with **Desktop development with C++** and the Windows SDK. Install [CMake 3.21 or later](https://cmake.org/download/).
-2. Install [Qt 6.8 or later](https://www.qt.io/development/download) for **MSVC 2022 64-bit**. Include Qt Widgets and Qt SVG. Set `QT_ROOT` to the kit directory in PowerShell. Use your installed Qt version in the path.
+2. Install [Qt 6.8 or later](https://www.qt.io/development/download) for **MSVC 2022 64-bit**. Include Qt Widgets, Qt SVG and Qt Multimedia for sound effects. Set `QT_ROOT` to the kit directory in PowerShell. Use your installed Qt version in the path.
 
    ```powershell
    $env:QT_ROOT = 'C:\Qt\6.8.3\msvc2022_64'

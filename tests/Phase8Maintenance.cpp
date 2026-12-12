@@ -25,6 +25,101 @@ int fail(const QString &error)
 }
 }
 
+int runLiveDatabaseBackup(const QString &fixture)
+{
+    const QTemporaryDir temp;
+    const QDir root(temp.filePath("server"));
+    const QString database = "worlds/Fixture world/db";
+    if (!temp.isValid() || !root.mkpath(database)
+        || !content::saveBytes(root.filePath(database + "/CURRENT"), "MANIFEST-000001\n")
+        || !content::saveBytes(root.filePath(database + "/MANIFEST-000001"), "manifest")
+        || !content::saveBytes(root.filePath(database + "/000001.log"), "backupextra data")
+        || !content::saveBytes(root.filePath(database + "/000002.ldb"), "unreported file")
+        || !content::saveBytes(root.filePath("worlds/Fixture world/level.dat"), "metadata")
+        || !writeServerProperties(root.path(), {{"level-name", "Fixture world"}}).isEmpty())
+        return fail("Could not prepare the live database fixture.");
+    ServerManager manager(temp.filePath("registry"));
+    ServerDefinition definition;
+    definition.name = "Live database";
+    definition.directory = root.path();
+    definition.executable = fixture;
+    definition.arguments = {"live-database"};
+    definition.port = 45940;
+    definition.ipv6Port = 45941;
+    if (const auto error = manager.store(definition); !error.isEmpty()) return fail(error);
+    auto *server = manager.active();
+    const auto id = server->definition().id;
+    MonitoringService monitor(manager);
+    Maintenance scheduler(manager, monitor);
+    if (const auto error = scheduler.setRepository(id, temp.filePath("backups")); !error.isEmpty()) return fail(error);
+    const content::BackupRepository repository(scheduler.repository(id));
+    const auto wait = [](const auto &condition) {
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (!condition() && elapsed.elapsed() < 16000) {
+            QEventLoop loop;
+            QTimer::singleShot(25, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+        return condition();
+    };
+    server->start();
+    if (!wait([&] { return server->state() == ServerProcess::State::Online; })) return fail("Fixture did not start.");
+    const auto pid = server->pid();
+    const auto due = QDateTime::currentDateTimeUtc().addSecs(60);
+    const QJsonObject task{{"name","Automatic database fixture"},{"server",id},{"action","backup"},
+        {"trigger","once"},{"anchor",due.toMSecsSinceEpoch()},{"enabled",true},{"verify",true}};
+    if (const auto error = scheduler.saveTask(task); !error.isEmpty()) return fail(error);
+    scheduler.advance(due);
+    if (!wait([&] { return !scheduler.busy(); }) || server->pid() != pid || server->state() != ServerProcess::State::Online)
+        return fail("Database backup interrupted the server or never finished.");
+    const auto history = scheduler.history().first().toObject();
+    if (history.value("status") != "Completed")
+        return fail(history.value("detail").toString());
+    QString error;
+    const auto saved = history.value("backup").toString();
+    const auto manifest = repository.manifest(saved,error);
+    if (!error.isEmpty() || manifest.value("consistency") != "bedrock-live"
+        || manifest.value("roots").toArray() != QJsonArray{database})
+        return fail("The automatic database backup recorded the wrong scope or consistency.");
+    if (content::boundedRead(root.filePath(database + "/000001.log"), 64) != "backupextra data")
+        return fail("Live capture modified the source file.");
+    if (const auto error = scheduler.runManual({{"name","Cancel live backup"},{"server",id},{"action","backup"},
+        {"kind",int(content::BackupKind::Database)}}); !error.isEmpty()) return fail(error);
+    scheduler.cancel(id);
+    if (!wait([&] { return !scheduler.busy(); }) || scheduler.history().first().toObject().value("status") != "Cancelled"
+        || repository.backups(id).size() != 1 || server->pid() != pid)
+        return fail("Cancelled live backup failed to resume saving or published a new backup.");
+    const auto beforeBad = server->sequence();
+    if (!server->submitCommand("bad snapshot")
+        || !scheduler.runManual({{"name","Short-source fixture"},{"server",id},{"action","backup"},
+            {"kind",int(content::BackupKind::Database)}}).isEmpty()
+        || !wait([&] { return !scheduler.busy(); })
+        || scheduler.history().first().toObject().value("status") != "Failed" || repository.backups(id).size() != 1
+        || std::none_of(server->logs().begin(), server->logs().end(), [beforeBad](const auto &entry) {
+            return entry->sequence > beforeBad && entry->message == "Changes to the world are resumed.";
+        }))
+        return fail("A short source produced a backup or failed to resume saving.");
+    if (!scheduler.runManual({{"name","Crash fixture"},{"server",id},{"action","backup"},
+            {"kind",int(content::BackupKind::Database)}}).isEmpty() || !server->submitCommand("crash")
+        || !wait([&] { return !scheduler.busy(); })
+        || scheduler.history().first().toObject().value("status") != "Failed" || repository.backups(id).size() != 1)
+        return fail("A server crash during a live backup produced a backup or left the task active.");
+    if (!wait([&] { return !server->running(); }) || !repository.restore(saved, server->definition()).isEmpty()
+        || content::boundedRead(root.filePath(database + "/000001.log"), 64) != "backup"
+        || QFileInfo::exists(root.filePath(database + "/000002.ldb"))
+        || content::boundedRead(root.filePath("worlds/Fixture world/level.dat"), 64) != "metadata")
+        return fail("Database restore did not replace db atomically or preserve world metadata.");
+    const auto archive = temp.filePath("world-database.zip");
+    if (!repository.exportData(saved, archive).isEmpty()) return fail("Database archive export failed.");
+    const auto portable = repository.importData(server->definition(), archive);
+    if (!portable.error.isEmpty() || repository.manifest(portable.id, error).value("kind").toInt() != int(content::BackupKind::Database)
+        || !repository.restore(portable.id, server->definition()).isEmpty()
+        || content::boundedRead(root.filePath("worlds/Fixture world/level.dat"), 64) != "metadata")
+        return fail("Portable database round trip did not preserve database-only scope.");
+    return 0;
+}
+
 int runPhase8Maintenance()
 {
     const QTemporaryDir temp;

@@ -73,6 +73,15 @@ int runPhase7Workspace()
         || !content::Transaction::rollbackLatest(server.directory).isEmpty()
         || !QFileInfo(root.filePath("expanded/copy/renamed.json")).isFile())
         return fail("File operation, validation, ZIP round trip, or recovery failed.");
+    const auto importDirectory = temp.filePath("external-import");
+    const auto importFile = temp.filePath("external.txt");
+    if (!QDir().mkdir(importDirectory) || !content::saveBytes(importDirectory + "/readme.txt", "folder import")
+        || !content::saveBytes(importFile, "file import")
+        || !file(F::Import, {importFile, importDirectory}, "notes")
+        || content::boundedRead(root.filePath("notes/external.txt"), 64) != "file import"
+        || content::boundedRead(root.filePath("notes/external-import/readme.txt"), 64) != "folder import"
+        || content::changeServerFiles(server, F::Import, {temp.path()}, "notes").isEmpty())
+        return fail("External file and folder import regression.");
     if (content::fileAccess(server, "../outside") || content::fileAccess(server, "worlds/Level/db")
         || content::fileAccess(server, ".endstone-manager-content/credential") || content::fileAccess(server, "notes/password.txt"))
         return fail("The file manager accepted a protected path.");

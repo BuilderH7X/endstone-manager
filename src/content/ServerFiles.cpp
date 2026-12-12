@@ -111,6 +111,23 @@ QString editServerFile(const ServerDefinition &server, const QString &path, cons
 QString changeServerFiles(const ServerDefinition &server, FileAction action, const QStringList &paths,
                           const QString &destination, const std::atomic_bool *cancel)
 {
+    if (action == FileAction::Import) {
+        if (paths.isEmpty()) return QStringLiteral("Select at least one file or folder to import.");
+        for (const auto &path : paths) {
+            const QFileInfo source(path);
+            const auto canonicalSource = source.canonicalFilePath();
+            if (!source.isAbsolute() || canonicalSource.isEmpty() || source.isSymLink() || source.isJunction()
+                || QDir::cleanPath(source.absoluteFilePath()).compare(QDir::cleanPath(canonicalSource),
+#ifdef Q_OS_WIN
+                       Qt::CaseInsensitive
+#else
+                       Qt::CaseSensitive
+#endif
+                   ) != 0
+                || inside(server.directory, canonicalSource) || inside(canonicalSource, server.directory))
+                return QStringLiteral("Select an external file or folder outside the server with no overlapping paths or links.");
+        }
+    }
     if (action != FileAction::Import && action != FileAction::CreateFile && action != FileAction::CreateFolder) {
         if (paths.isEmpty()) return QStringLiteral("Select at least one file or folder.");
         for (const auto &path : paths)

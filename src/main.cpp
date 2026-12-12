@@ -1,4 +1,5 @@
 #include "ui/MainWindow.hpp"
+#include "services/Diagnostics.hpp"
 
 #include <QApplication>
 #include <QFontDatabase>
@@ -6,6 +7,7 @@
 #include <QPainter>
 #include <QSplashScreen>
 #include <QStyleFactory>
+#include <QStandardPaths>
 
 #ifdef ENDSTONE_SMOKE_TEST
 int runPhase1SmokeTest(const QString &fixture);
@@ -18,7 +20,11 @@ int runPhase5PlayerModel();
 int runPhase6Content();
 int runPhase7Workspace();
 int runPhase8Maintenance();
+int runLiveDatabaseBackup(const QString &fixture);
 int runPhase8Benchmark(int mebibytes);
+int runPhase9Polish();
+int runPhase9Audio();
+int runPhase9Interaction(const QString &fixture, int seconds);
 #endif
 
 int main(int argc, char *argv[])
@@ -61,12 +67,25 @@ int main(int argc, char *argv[])
         return runPhase7Workspace();
     if (arguments.value(1) == "--maintenance-test")
         return runPhase8Maintenance();
+    if (arguments.value(1) == "--live-database-test")
+        return runLiveDatabaseBackup(arguments.value(2));
     if (arguments.value(1) == "--maintenance-benchmark")
         return runPhase8Benchmark(arguments.value(2) == "1024" ? 1024 : 100);
+    if (arguments.value(1) == "--polish-test")
+        return runPhase9Polish();
+    if (arguments.value(1) == "--audio-test")
+        return runPhase9Audio();
+    if (arguments.value(1) == "--polish-interaction")
+        return runPhase9Interaction(arguments.value(2), qBound(2, arguments.value(3).toInt(), 3600));
 #endif
 
     const QSettings settings;
-    const bool artwork = settings.value("appearance/artwork", true).toBool()
+    Diagnostics diagnostics(QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("diagnostics"), {
+        qBound(1, settings.value("diagnostics/fileMiB", 10).toInt(), 100) * 1024LL * 1024,
+        qBound(1, settings.value("diagnostics/totalMiB", 100).toInt(), 1024) * 1024LL * 1024,
+        settings.value("diagnostics/retentionDays", 14).toInt()
+    });
+    const bool artwork = !Diagnostics::safeMode() && settings.value("appearance/artwork", true).toBool()
         && !settings.value("appearance/lowResource", false).toBool();
     QPixmap startup(350, 145);
     startup.fill(QColor("#101a22"));

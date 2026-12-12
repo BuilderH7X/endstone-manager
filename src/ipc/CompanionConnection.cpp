@@ -1,4 +1,5 @@
 #include "ipc/CompanionConnection.hpp"
+#include "services/Diagnostics.hpp"
 #include "services/CompanionInstaller.hpp"
 
 #include <QJsonDocument>
@@ -133,6 +134,9 @@ QString CompanionConnection::status() const
 void CompanionConnection::setState(State state)
 {
     if (state_ == state) return;
+    if (state == State::Incompatible)
+        Diagnostics::record(Diagnostics::Level::Error, Diagnostics::Area::Companion, "IPC-001",
+                            "Companion compatibility or authentication verification failed. Check the installed companion.");
     state_ = state;
     emit stateChanged();
 }

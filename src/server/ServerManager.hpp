@@ -14,7 +14,7 @@ public:
     ServerProcess *active() const { return find(activeId_); }
     void select(const QString &id);
     QString validateDirectory(const QString &directory, const QString &exceptId = {}) const;
-    QString store(ServerDefinition definition);
+    QString store(ServerDefinition definition, QString *savedId = nullptr);
     QString remove(const QString &id);
     QString error() const { return error_; }
     QString dataDirectory() const { return directory_; }

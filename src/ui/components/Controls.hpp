@@ -23,6 +23,7 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     void animateHover(double target);
@@ -31,6 +32,8 @@ private:
     bool animated_ = true;
     Theme theme_ = Theme::make(false);
     QVariantAnimation hover_;
+    QVariantAnimation ripple_;
+    QPoint rippleOrigin_;
     double hoverAmount_ = 0;
 };
 

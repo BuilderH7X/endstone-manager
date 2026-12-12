@@ -145,6 +145,16 @@ int runPhase2Integration(const QString &fixture)
         first->start();
         if (first->state() != State::Error || first->detail().contains("UDP") == false)
             return failure("Port conflict was missed.");
+        blocker.close();
+        if (!blocker.bind(QHostAddress("127.0.0.2"), 43810, QUdpSocket::DontShareAddress)
+            || !writeServerProperties(config.directory, {{"server-ip", "127.0.0.1"}}).isEmpty())
+            return failure("Could not configure distinct IPv4 binding fixtures.");
+        first->start();
+        if (!until([&] { return first->state() == State::Online; }))
+            return failure("An exclusive port on another IPv4 address blocked startup.");
+        first->stop();
+        if (!until([&] { return first->state() == State::Offline; }))
+            return failure("Server failed to stop after the IPv4 binding test.");
         auto missing = first->definition();
         QFile missingFile(dir.filePath("missing.exe"));
         if (!missingFile.open(QIODevice::WriteOnly))
@@ -551,12 +561,43 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
                 return QString{};
             }
             if (!until([&]{ return !maintenance.busy(); },85000) || maintenance.history().size() <= previous) return QString{};
-            return maintenance.history().first().toObject().value("status").toString();
+            const auto entry = maintenance.history().first().toObject();
+            if (entry.value("status") == "Failed")
+                std::fprintf(stderr, "Maintenance test failure: %s\n", qPrintable(entry.value("detail").toString()));
+            return entry.value("status").toString();
         };
         if (task("command",{{"commands",QJsonArray{"list"}}}) != "Outcome unknown"
             || task("backup",{{"allowStop",true},{"restart",true},{"verify",true}}) != "Completed"
             || task("restart",{}) != "Completed")
             return failure("Scheduled command transport, verified backup, or restart failed on the real server.");
+        const auto liveSession = server->session();
+        if (task("backup",{{"kind",int(content::BackupKind::Database)},{"verify",true}}) != "Completed"
+            || server->session() != liveSession || server->state() != State::Online)
+            return failure("The live LevelDB backup did not finish in the same Bedrock session.");
+        const auto live = maintenance.history().first().toObject();
+        const auto liveId = live.value("backup").toString();
+        QString manifestError;
+        const content::BackupRepository liveRepo(maintenance.repository(serverId));
+        const auto liveManifest = liveRepo.manifest(liveId, manifestError);
+        if (!manifestError.isEmpty() || liveManifest.value("consistency") != "bedrock-live"
+            || live.value("telemetrySamples").toInt() <= 0)
+            return failure("The live backup failed to record its snapshot mode or in-flight TPS and MSPT.");
+        std::fprintf(stderr, "Live database backup: save hold confirmed and released in %lld ms. %d samples, minimum %.2f TPS, peak %.3f MSPT.\n",
+                     static_cast<long long>(live.value("saveHoldMs").toInteger()), live.value("telemetrySamples").toInt(),
+                     live.value("minimumTps").toDouble(), live.value("peakMspt").toDouble());
+        server->stop();
+        if (!until([&] { return server->state() == State::Offline; }, 28000)
+            || task("restore", {{"backup", liveId}}) != "Completed")
+            return failure("Could not restore the captured live database offline.");
+        const auto bootLine = server->sequence();
+        server->start();
+        if (!until([&] { return server->state() == State::Online && server->session() != liveSession
+            && server->companion().supports("telemetry"); }, 60000)
+            || std::none_of(server->logs().begin(), server->logs().end(), [bootLine](const auto &line) {
+                return line->sequence > bootLine && line->message.contains("Level Name: App imported world");
+            }))
+            return failure("Bedrock failed to load the database recovered from the live backup.");
+        std::fprintf(stderr, "Bedrock reopened the live backup database after an offline restore.\n");
         if (!until([&]{
             const auto snapshot = server->companion().snapshot();
             return snapshot.value("tps").isDouble() && snapshot.value("mspt").isDouble();

@@ -1,4 +1,5 @@
 #include "ui/pages/ContentPage.hpp"
+#include "ui/components/SoundManager.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
 #include "server/ServerManager.hpp"
@@ -539,6 +540,7 @@ void ContentPage::mutate(std::function<QString()> work)
     setBusy(true, tr("Applying offline changes…"));
     run(this, std::move(work), [this](const QString &error) {
         setBusy(false, error.isEmpty() ? tr("Changes committed. Restart required.") : error);
+        SoundManager::feedback(this, error.isEmpty() ? "content/install" : "notifications/error");
         if (!error.isEmpty()) { detail_->setPlainText(error); return; }
         refresh();
     });
@@ -720,16 +722,15 @@ void ContentPage::validateRuntime()
         if (!result.second.isEmpty()) { setBusy(false, result.second); return; }
         const auto &temporary = result.first;
         int port4 = 0, port6 = 0;
-        {
-            QUdpSocket first, second;
-            QTcpServer tcp;
-            for (int attempt = 0; attempt < 10 && !port4; ++attempt) {
-                if (first.bind(QHostAddress::AnyIPv4, quint16(0)) && tcp.listen(QHostAddress::AnyIPv4, first.localPort()))
-                    port4 = first.localPort();
-                else { first.close(); tcp.close(); }
-            }
-            if (second.bind(QHostAddress::AnyIPv6, quint16(0))) port6 = second.localPort();
+        QUdpSocket first, second;
+        QTcpServer tcp;
+        for (int attempt = 0; attempt < 10 && !port4; ++attempt) {
+            if (first.bind(QHostAddress::LocalHost, quint16(0), QUdpSocket::DontShareAddress)
+                && tcp.listen(QHostAddress::LocalHost, first.localPort()))
+                port4 = first.localPort();
+            else { first.close(); tcp.close(); }
         }
+        if (second.bind(QHostAddress::AnyIPv6, quint16(0), QUdpSocket::DontShareAddress)) port6 = second.localPort();
         if (!port4 || !port6 || port4 == port6) { setBusy(false, tr("Could not reserve isolated test ports.")); return; }
         definition.directory = temporary->path();
         definition.workingDirectory = definition.directory;
@@ -792,7 +793,12 @@ void ContentPage::validateRuntime()
             if (!validation.running()) report.accept();
             else validation.stop();
         });
-        QTimer::singleShot(0, &validation, &ServerProcess::start);
+        QTimer::singleShot(0, &validation, [&] {
+            first.close();
+            second.close();
+            tcp.close();
+            validation.start();
+        });
         report.exec();
         setBusy(false, ready ? tr("The staged Bedrock process reached readiness. See its runtime log for content warnings.")
                              : tr("The validation did not reach Bedrock readiness."));

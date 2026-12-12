@@ -1,4 +1,5 @@
 #include "ui/pages/MaintenancePage.hpp"
+#include "services/Diagnostics.hpp"
 #include "ui/components/Artwork.hpp"
 #include "ui/components/Controls.hpp"
 #include "content/BedrockPacks.hpp"
@@ -25,6 +26,9 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProgressBar>
+#include <QSettings>
+#include <QTimer>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTabWidget>
@@ -76,6 +80,19 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
     summary_->setTextFormat(Qt::PlainText);
     summary_->setWordWrap(true);
     layout->addWidget(summary_);
+    progressStatus_ = label({}, "caption");
+    progressStatus_->setWordWrap(true);
+    progress_ = new QProgressBar;
+    progress_->setObjectName("backupProgress");
+    progress_->setTextVisible(false);
+    progressAnimation_.setTargetObject(progress_);
+    progressAnimation_.setPropertyName("value");
+    progressAnimation_.setDuration(250);
+    progressAnimation_.setEasingCurve(QEasingCurve::OutCubic);
+    layout->addWidget(progressStatus_);
+    layout->addWidget(progress_);
+    progressStatus_->hide();
+    progress_->hide();
     auto *bar = new QHBoxLayout;
     const auto button = [&](const QString &name,const auto &action) {
         auto *control = new QPushButton(name);
@@ -212,6 +229,9 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
     });
     connect(&servers_,&ServerManager::activeChanged,this,[this]{ if (isVisible()) refresh(); });
     connect(&service_,&Maintenance::changed,this,[this]{ if (isVisible()) refresh(); });
+    connect(&service_, &Maintenance::databaseProgressChanged, this, [this](const QString &server, int percent) {
+        if (isVisible() && server == serverId()) refreshBackupProgress(percent);
+    });
 }
 
 void MaintenancePage::showEvent(QShowEvent *event)
@@ -239,6 +259,7 @@ void MaintenancePage::run(QJsonObject task)
 
 void MaintenancePage::refresh()
 {
+    refreshBackupProgress();
     const int ticket = ++generation_;
     const auto id = serverId();
     const auto selectedId = value(selected(),"id");
@@ -264,7 +285,8 @@ void MaintenancePage::refresh()
             if (scheduler_) fields = {value(entry,"name"),value(entry,"action"),
                 entry.value("enabled").toBool() ? tr("Yes") : tr("No"),when(entry.value("next").toInteger())};
             else fields = {value(entry,"description").isEmpty() ? value(entry,"id") : value(entry,"description"),
-                QStringList{tr("Server"),tr("World"),tr("Configuration"),tr("Custom")}.value(entry.value("kind").toInt()),
+                value(entry,"consistency") == "bedrock-live" ? tr("Live world database") :
+                    QStringList{tr("Full server"),tr("World"),tr("Configuration"),tr("Custom"),tr("Offline world database")}.value(entry.value("kind").toInt()),
                 when(entry.value("created").toInteger()),formatBytes(entry.value("bytes").toInteger()),formatBytes(newBytes),status};
             if (entry.value("pinned").toBool()) fields[0].prepend(tr("Pinned · "));
             for (qsizetype column = 0; column < fields.size(); ++column) table_->setItem(int(row),int(column),new QTableWidgetItem(fields[column]));
@@ -289,21 +311,59 @@ void MaintenancePage::refresh()
     },[render](const auto &result){ render(result.first,result.second); });
 }
 
+void MaintenancePage::refreshBackupProgress(int finalPercent)
+{
+    const auto [activePercent, status] = service_.databaseProgress(serverId());
+    if (activePercent < 0 && finalPercent != 100) {
+        if (progress_->value() >= 82 && !progressStatus_->text().isEmpty() && progress_->isVisible()
+            && progressStatus_->text() == tr("Live database backup completed.")) return;
+        progressAnimation_.stop();
+        progress_->hide();
+        progressStatus_->hide();
+        progress_->reset();
+        return;
+    }
+    const int percent = finalPercent == 100 ? 100 : activePercent;
+    progressStatus_->setText(percent == 100 ? tr("Live database backup completed.") : status);
+    progressStatus_->show();
+    progress_->show();
+    QSettings settings;
+    const bool motion = !Diagnostics::safeMode() && settings.value("appearance/animations", true).toBool()
+        && !settings.value("appearance/lowResource", false).toBool()
+        && settings.value("appearance/effectsProfile") != "minimal";
+    if (progressAnimation_.endValue().toInt() != percent || progressAnimation_.state() != QAbstractAnimation::Running) {
+        progressAnimation_.stop();
+        if (motion && progress_->value() != percent) {
+            progressAnimation_.setStartValue(qMax(0, progress_->value()));
+            progressAnimation_.setEndValue(percent);
+            progressAnimation_.start();
+        } else progress_->setValue(percent);
+    }
+    if (percent == 100) QTimer::singleShot(1300, this, [this] {
+        if (service_.databaseProgress(serverId()).first >= 0) return;
+        progressAnimation_.stop();
+        progress_->hide();
+        progressStatus_->hide();
+        progress_->reset();
+    });
+}
+
 void MaintenancePage::createBackup()
 {
     auto *server = servers_.active();
     if (!server) return;
     const auto id = server->definition().id;
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Create offline backup"));
+    dialog.setWindowTitle(tr("Create backup"));
     dialog.resize(535,440);
     QFormLayout form(&dialog);
     auto *kind = new QComboBox;
-    kind->addItems({tr("Server data"),tr("Selected worlds"),tr("Configuration"),tr("Custom files")});
+    kind->addItems({tr("Server data"),tr("Selected worlds"),tr("Configuration"),tr("Custom files"),tr("Active world database")});
+    kind->setCurrentIndex(int(content::BackupKind::Database));
     auto *selection = new QPlainTextEdit;
     selection->setPlaceholderText(tr("Enter a world folder name or server-relative path per line"));
     selection->setFixedHeight(88);
-    auto *description = new QLineEdit(tr("Server backup"));
+    auto *description = new QLineEdit(tr("World database backup"));
     auto *compression = new QComboBox;
     for (const auto &[name,level] : {std::pair{tr("Store"),0},{tr("Fast"),1},{tr("Balanced"),3},{tr("Maximum"),9}})
         compression->addItem(name,level);
@@ -317,11 +377,23 @@ void MaintenancePage::createBackup()
     form.addRow(tr("Server"),label(server->definition().name + " · " + server->status()));
     form.addRow(tr("Repository"),label(service_.repository(id),"caption"));
     form.addRow(tr("Type"),kind);
+    auto *scope = label(tr("Database backups include the active world's db folder and can run while the server is online."), "caption");
+    scope->setWordWrap(true);
+    form.addRow(scope);
     form.addRow(tr("Selection"),selection);
     form.addRow(tr("Description"),description);
     form.addRow(tr("Compression"),compression);
     for (auto *option : {stop,restart,verify,logs,retain}) form.addRow(option);
-    if (!applyDialog(dialog,form,tr("Create offline backup")) || serverId() != id) return;
+    const auto updateScope = [=](int index) {
+        scope->setVisible(index == int(content::BackupKind::Database));
+        selection->setEnabled(index == int(content::BackupKind::World) || index == int(content::BackupKind::Custom));
+        stop->setEnabled(index != int(content::BackupKind::Database));
+        restart->setEnabled(stop->isEnabled());
+        logs->setEnabled(index == int(content::BackupKind::Server));
+    };
+    connect(kind, &QComboBox::currentIndexChanged, &dialog, updateScope);
+    updateScope(kind->currentIndex());
+    if (!applyDialog(dialog,form,tr("Create backup")) || serverId() != id) return;
     run({{"name",description->text()},{"action","backup"},{"kind",kind->currentIndex()},
         {"paths",QJsonArray::fromStringList(lines(selection->toPlainText()))},{"allowStop",stop->isChecked()},
         {"restart",restart->isChecked()},{"verify",verify->isChecked()},{"logs",logs->isChecked()},
@@ -473,7 +545,7 @@ void MaintenancePage::editTask(const QJsonObject &existing)
     };
     actionForm->addRow(tr("Task name"),title);
     actionForm->addRow(tr("Server"),server);
-    auto *action = choices(actionForm,tr("Action"),"action",{{tr("Create backup"),"backup"},{tr("Verify backups"),"verify"},
+    auto *action = choices(actionForm,tr("Action"),"action",{{tr("Back up active world database"),"backup"},{tr("Verify backups"),"verify"},
         {tr("Apply retention"),"retention"},{tr("Start server"),"start"},{tr("Graceful stop"),"stop"},{tr("Restart"),"restart"},
         {tr("Minecraft commands"),"command"},{tr("Announcement"),"announce"},{tr("Check add-on compatibility"),"compatibility"},
         {tr("Record performance report"),"diagnostic"},{tr("Export console logs"),"exportLogs"},
@@ -483,7 +555,11 @@ void MaintenancePage::editTask(const QJsonObject &existing)
     for (const auto &entry : existing.value("paths").toArray()) worldNames.append(entry.toString());
     worlds->setText(worldNames.join(','));
     worlds->setPlaceholderText(tr("Optional world folder names separated by commas"));
-    actionForm->addRow(tr("World backup scope"),worlds);
+    actionForm->addRow(tr("Maintenance backup scope"),worlds);
+    connect(action, &QComboBox::currentIndexChanged, &dialog, [action, worlds] {
+        worlds->setEnabled(action->currentData() == "maintenance");
+    });
+    worlds->setEnabled(action->currentData() == "maintenance");
     auto *message = new QPlainTextEdit(value(existing,"message"));
     if (value(existing,"action") == "command") {
         QStringList commands;
@@ -534,6 +610,13 @@ void MaintenancePage::editTask(const QJsonObject &existing)
     auto *restart = new QCheckBox(tr("Restore prior online state after successful backup"));
     stop->setChecked(existing.value("allowStop").toBool());
     restart->setChecked(existing.value("restart").toBool());
+    const auto updateStop = [action, stop, restart] {
+        const auto actionName = action->currentData().toString();
+        stop->setEnabled(actionName == "maintenance");
+        restart->setEnabled(actionName == "maintenance");
+    };
+    connect(action, &QComboBox::currentIndexChanged, &dialog, updateStop);
+    updateStop();
     conditionForm->addRow(stop);
     conditionForm->addRow(restart);
     auto *conflict = choices(conditionForm,tr("If busy or conditions fail"),"conflict",{{tr("Skip this run"),"skip"},{tr("Retry after delay"),"retry"}});

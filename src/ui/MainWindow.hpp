@@ -4,12 +4,14 @@
 #include "monitoring/MonitoringService.hpp"
 #include "players/PlayerRecords.hpp"
 #include "services/Maintenance.hpp"
+#include "services/Diagnostics.hpp"
 #include "ui/components/Sidebar.hpp"
 
 #include <QMainWindow>
 #include <QPropertyAnimation>
 #include <QSettings>
 
+class ActionButton;
 class ConsolePage;
 class Dashboard;
 class QLabel;
@@ -20,6 +22,8 @@ class QToolButton;
 class StatusDot;
 class ServersPage;
 class QCloseEvent;
+class FeedbackParticles;
+class SoundManager;
 
 class MainWindow final : public QMainWindow {
 public:
@@ -39,8 +43,11 @@ private:
     void navigate(Page page);
     void applyAppearance();
     void updateStatus();
+    void lifecycleFeedback(ServerProcess::State state);
+    void observeCompanion();
+    void openDiagnostics();
     void updateMaximizeButton();
-    bool animationsEnabled() const { return animated_ && !settings_.value("appearance/lowResource", false).toBool(); }
+    bool animationsEnabled() const { return animated_ && !Diagnostics::safeMode() && !lowResource_; }
     void confirmForceStop(ServerProcess *server);
     void consoleSettings();
     void resourceSettings(const QString &serverId = {});
@@ -48,6 +55,7 @@ private:
     void confirm(const QString &title, const QString &body, const QString &action,
                  std::function<void(bool)> decision);
     void showToast(const QString &text);
+    void showDiagnosticToast(const QString &text, const QColor &color);
     QPoint toastPosition() const;
     Qt::Edges resizeEdges(const QPoint &point) const;
 
@@ -58,12 +66,20 @@ private:
     Maintenance maintenance_{manager_,monitoring_};
     bool light_ = settings_.value("appearance/light", false).toBool();
     bool animated_ = settings_.value("appearance/animations", true).toBool();
+    bool lowResource_ = settings_.value("appearance/lowResource", false).toBool();
     Theme theme_ = Theme::make(light_);
     QWidget *shell_ = nullptr;
     QWidget *dragArea_ = nullptr;
     Sidebar *sidebar_;
     QStackedWidget *stack_;
     PageTransition *transition_ = nullptr;
+    FeedbackParticles *particles_ = nullptr;
+    SoundManager *sounds_ = nullptr;
+    QMetaObject::Connection companionState_, companionPlayer_, companionAction_;
+    QString feedbackServer_;
+    ServerProcess::State feedbackState_ = ServerProcess::State::Offline;
+    bool restartFeedback_ = false;
+    int particleCount_ = 20;
     Dashboard *dashboard_ = nullptr;
     ConsolePage *console_ = nullptr;
     ServersPage *serversPage_ = nullptr;
@@ -80,6 +96,8 @@ private:
     QLabel *statusName_;
     QFrame *toast_ = nullptr;
     QLabel *toastMessage_;
+    ActionButton *toastDetails_ = nullptr;
+    QElapsedTimer lastDiagnosticToast_;
     QPropertyAnimation toastAnimation_;
     QTimer toastTimer_;
 };

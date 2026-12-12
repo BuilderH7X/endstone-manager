@@ -45,7 +45,32 @@ int main(int argc, char **argv)
     std::cout << "ted.\r\n" << std::flush;
     std::cerr << "fixture stderr\n";
     std::string command;
+    bool held = false;
+    bool badSnapshot = false;
     while (std::getline(std::cin, command)) {
+        if (mode == "live-database") {
+            if (command == "bad snapshot") {
+                badSnapshot = true;
+                continue;
+            }
+            if (command == "save hold") {
+                std::cout << (held ? "A previous save has not been completed.\n" : "Saving...\n") << std::flush;
+                held = true;
+                continue;
+            }
+            if (command == "save query" && held) {
+                std::cout << "Data saved. Files are now ready to be copied.\n"
+                          << "Fixture world/db/CURRENT:16, Fixture world/db/MANIFEST-000001:8, "
+                          << "Fixture world/db/000001.log:" << (badSnapshot ? 900 : 6)
+                          << ", Fixture world/level.dat:8\n" << std::flush;
+                continue;
+            }
+            if (command == "save resume" && held) {
+                held = false;
+                std::cout << "Changes to the world are resumed.\n" << std::flush;
+                continue;
+            }
+        }
 #ifdef _WIN32
         if (command == "spawn-child" && !child) {
             std::wstring path(32768, L'\0');

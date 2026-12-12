@@ -1,4 +1,5 @@
 #include "ui/pages/Worlds.hpp"
+#include "ui/components/SoundManager.hpp"
 #include "server/ServerManager.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/Artwork.hpp"
@@ -172,13 +173,18 @@ void WorldsPage::operation(content::WorldAction action, const QString &world, co
     progress->setMinimumDuration(200);
     connect(progress, &QProgressDialog::canceled, this, [flag] { flag->store(true); });
     auto *watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, progress, def, start, world] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, progress, def, start, flag, world, action] {
         const auto error = watcher->result();
         watcher->deleteLater();
         progress->deleteLater();
         cancel_.reset();
         refresh();
-        if (!error.isEmpty()) { QMessageBox::warning(this, tr("World operation"), error); return; }
+        if (!error.isEmpty()) {
+            if (!flag->load()) SoundManager::feedback(this, "notifications/error");
+            QMessageBox::warning(this, tr("World operation"), error);
+            return;
+        }
+        SoundManager::feedback(this, action == content::WorldAction::Activate ? "files/world_switch" : "files/world_transfer");
         if (auto *server = manager_.find(def.id); server && start) {
             status_->setText(tr("Starting the server with %1…").arg(world));
             auto connection = std::make_shared<QMetaObject::Connection>();
@@ -295,7 +301,7 @@ void WorldsPage::menu(const QPoint &position)
         if (!external.isEmpty() && QMessageBox::question(this, tr("External pack references"),
             tr("The exported world needs packs supplied separately. Continue?\n%1").arg(external.mid(0, 8).join('\n'))) != QMessageBox::Yes) return;
         const auto path = QFileDialog::getSaveFileName(this, tr("Export world"), world.directory + ".mcworld",
-            tr("Bedrock world (*.mcworld);;ZIP archive (*.zip)"));
+            tr("Bedrock world (*.mcworld);;ZIP archive (*.zip)"), nullptr, QFileDialog::DontConfirmOverwrite);
         if (!path.isEmpty()) operation(A::Export, world.directory, path);
     });
     actions.addAction(tr("Export as folder"), this, [&] {

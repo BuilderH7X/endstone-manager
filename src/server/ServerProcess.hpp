@@ -62,6 +62,12 @@ public:
     void cancelRetry();
     void answerPrompt(bool accepted);
     bool submitCommand(QString command, bool echoCommand = true);
+    bool beginDatabaseSnapshot();
+    void endDatabaseSnapshot();
+    void recoverDatabaseSaving();
+    bool snapshotCommand(const QString &command);
+    static QString bedrockMessage(QString text);
+    quint64 snapshotLineDrops() const { return snapshotLineDrops_; }
     void setInstalling(bool installing);
     void record(const QString &level, const QString &message);
     void setLaunchGuard(std::function<QString()> guard) { launchGuard_ = std::move(guard); }
@@ -93,7 +99,7 @@ private:
     ProcessTree tree_;
     QProcess process_;
     std::unique_ptr<QLockFile> directoryLock_;
-    QTimer timeout_, retry_, heartbeat_, batch_, diskTimer_, captureTimer_;
+    QTimer timeout_, retry_, heartbeat_, batch_, diskTimer_, captureTimer_, snapshotRecovery_;
     CompanionConnection companion_;
     QElapsedTimer onlineSince_;
     std::deque<LogPtr> logs_;
@@ -108,6 +114,9 @@ private:
     QDate diskDate_;
     quint64 diskEntries_ = 0;
     QString detail_, prompt_;
+    quint64 snapshotLineDrops_ = 0;
+    int resumeRetries_ = 0;
+    bool snapshotActive_ = false;
     State state_ = State::Offline;
     bool userStop_ = false, restartAfter_ = false, ready_ = false, promptHandled_ = false;
     bool forceRequested_ = false, promptDeclined_ = false;

@@ -1,4 +1,5 @@
 #include "server/ServerProcess.hpp"
+#include "services/Diagnostics.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -18,6 +19,15 @@ ServerProcess::ServerProcess(ServerDefinition definition, QObject *parent)
     diskTimer_.setSingleShot(true);
     diskTimer_.setInterval(700);
     connect(&diskTimer_, &QTimer::timeout, this, &ServerProcess::flushDiskLog);
+    connect(&snapshotRecovery_, &QTimer::timeout, this, [this] {
+        if (resumeRetries_ >= 8) {
+            endDatabaseSnapshot();
+            record("MANAGER ERROR", tr("Bedrock did not confirm saving resumed. Use save resume in the server console."));
+            return;
+        }
+        ++resumeRetries_;
+        snapshotCommand("save resume");
+    });
     captureTimer_.setSingleShot(true);
     connect(&captureTimer_, &QTimer::timeout, this, &ServerProcess::drainOutput);
     connect(&batch_, &QTimer::timeout, this, &ServerProcess::logsChanged);
@@ -263,6 +273,13 @@ bool ServerProcess::submitCommand(QString command, bool echoCommand)
     static const QRegularExpression unsafe(QStringLiteral(R"([\x00-\x08\x0a-\x1f\x7f\x{2028}\x{2029}])"));
     if (state_ != State::Online || command.isEmpty() || command.size() > 4096 || command.contains(unsafe))
         return false;
+    if (snapshotActive_) {
+        if (snapshotRecovery_.isActive() && command.compare("save resume", Qt::CaseInsensitive) == 0)
+            return snapshotCommand("save resume");
+        static const QRegularExpression separator(QStringLiteral("\\s+"));
+        if (command.section(separator, 0, 0).section(':', -1).compare("save", Qt::CaseInsensitive) == 0)
+            return false;
+    }
     if (process_.bytesToWrite() > 65536) {
         record("MANAGER ERROR", tr("Server input is busy. Try again after it catches up."));
         return false;
@@ -280,6 +297,40 @@ bool ServerProcess::submitCommand(QString command, bool echoCommand)
         record("CMD", echo);
     }
     return true;
+}
+
+bool ServerProcess::beginDatabaseSnapshot()
+{
+    if (snapshotActive_ || state_ != State::Online || process_.bytesToWrite() > 65536 || !sendLine("save hold"))
+        return false;
+    snapshotActive_ = true;
+    snapshotLineDrops_ = 0;
+    return true;
+}
+
+void ServerProcess::endDatabaseSnapshot()
+{
+    snapshotRecovery_.stop();
+    snapshotActive_ = false;
+}
+
+QString ServerProcess::bedrockMessage(QString text)
+{
+    static const QRegularExpression headers(QStringLiteral(R"(^(?:\[(?:[\d. /:-]+\s+)?(?:INFO|WARN(?:ING)?|ERROR)\]:?\s*)+)"));
+    return text.trimmed().remove(headers);
+}
+
+void ServerProcess::recoverDatabaseSaving()
+{
+    if (!snapshotActive_ || !running()) return;
+    resumeRetries_ = 0;
+    snapshotRecovery_.start(2000);
+}
+
+bool ServerProcess::snapshotCommand(const QString &command)
+{
+    return snapshotActive_ && running() && process_.bytesToWrite() <= 65536
+        && ((state_ == State::Online && command == "save query") || command == "save resume") && sendLine(command);
 }
 
 bool ServerProcess::sendLine(const QString &line)
@@ -413,7 +464,7 @@ void ServerProcess::drainOutput()
 void ServerProcess::readOutput(QByteArray bytes, QByteArray &pending, const QString &source)
 {
     pending.append(bytes);
-    constexpr qsizetype limit = 32768;
+    const qsizetype limit = snapshotActive_ ? 4 * 1024 * 1024 : 32768;
     qsizetype offset = 0, cursor = 0;
     while (cursor < pending.size()) {
         const char byte = pending.at(cursor);
@@ -426,6 +477,7 @@ void ServerProcess::readOutput(QByteArray bytes, QByteArray &pending, const QStr
             cursor += byte == '\r' && pending.at(cursor + 1) == '\n' ? 2 : 1;
             offset = cursor;
         } else if (cursor - offset >= limit && (static_cast<unsigned char>(byte) & 0xc0) != 0x80) {
+            if (snapshotActive_) ++snapshotLineDrops_;
             handleLine(QString::fromUtf8(pending.constData() + offset, cursor - offset), source);
             offset = cursor;
         } else {
@@ -445,6 +497,14 @@ void ServerProcess::handleLine(QString line, const QString &source)
         R"(^\[(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2}(?::\d+)? INFO\]:?\s*Server started\.$)"));
     if (line.isEmpty())
         return;
+    if (snapshotRecovery_.isActive()) {
+        const auto response = bedrockMessage(line);
+        if (response == "Changes to the world are resumed." || response == "Changes to the level are resumed.") {
+            endDatabaseSnapshot();
+            Diagnostics::record(Diagnostics::Level::Notice, Diagnostics::Area::Maintenance, "BACKUP-007",
+                                "Bedrock confirmed world saving resumed during automatic recovery.");
+        }
+    }
     record(source, line);
     if (ready_ && !line.contains(QStringLiteral("Endstone version:")))
         return;
@@ -520,6 +580,7 @@ void ServerProcess::finished(int code, QProcess::ExitStatus exit)
 
 void ServerProcess::cleanup()
 {
+    endDatabaseSnapshot();
     companion_.stop();
     process_.setProcessEnvironment({});
     if (sessionClock_.isValid()) {
@@ -538,7 +599,7 @@ void ServerProcess::cleanup()
 
 void ServerProcess::scheduleRetry()
 {
-    if (!definition_.autoRestart || attempts_ >= definition_.restartLimit)
+    if (Diagnostics::safeMode() || !definition_.autoRestart || attempts_ >= definition_.restartLimit)
         return;
     const int delay = qMin(300, definition_.restartSeconds * (1 << attempts_));
     ++attempts_;
@@ -550,6 +611,12 @@ void ServerProcess::scheduleRetry()
 
 void ServerProcess::setState(State state, const QString &detail)
 {
+    if (state == State::Crashed)
+        Diagnostics::record(Diagnostics::Level::Error, Diagnostics::Area::Server, "SRV-001",
+                            "A server process exited unexpectedly. Review its live console.");
+    else if (state == State::Error)
+        Diagnostics::record(Diagnostics::Level::Error, Diagnostics::Area::Server, "SRV-002",
+                            "A server operation failed. Review the Manager entries in its console.");
     state_ = state;
     detail_ = detail;
     if (!detail.isEmpty())

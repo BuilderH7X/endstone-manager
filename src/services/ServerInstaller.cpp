@@ -1,4 +1,5 @@
 #include "services/ServerInstaller.hpp"
+#include "services/Diagnostics.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -417,6 +418,9 @@ void ServerInstaller::finish(const QString &error)
     step_ = Step::Idle;
     const auto message = cancelled_ ? tr("Installation cancelled.") : error;
     const bool success = message.isEmpty();
+    if (!success && !cancelled_)
+        Diagnostics::record(Diagnostics::Level::Error, Diagnostics::Area::Setup, "SETUP-001",
+                            "A runtime installation failed. Review the result in the server setup wizard.");
     const auto executable = success ? (method_ == Method::Existing ? existing_ : interpreter()) : QString{};
     const QStringList args = method_ == Method::Existing ? QStringList{"--server-folder", ".", "--no-interactive"}
         : QStringList{"-I", "-B", "-m", "endstone", "--server-folder", ".", "--no-interactive"};

@@ -1,4 +1,5 @@
 #include "ui/pages/Files.hpp"
+#include "ui/components/SoundManager.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
 #include "server/ServerManager.hpp"
@@ -365,11 +366,17 @@ void FilesPage::operation(content::FileAction action, QStringList sources, const
     connect(progress, &QProgressDialog::canceled, this, [flag = cancel_] { flag->store(true); });
     background(this, [def, action, sources = std::move(sources), destination, flag = cancel_] {
         return content::changeServerFiles(def, action, sources, destination, flag.get());
-    }, [this, progress](const QString &error) {
+    }, [this, progress, flag = cancel_, action](const QString &error) {
         cancel_.reset();
         progress->deleteLater();
         refresh();
-        if (!error.isEmpty()) QMessageBox::warning(this, tr("File operation"), error);
+        if (!error.isEmpty()) {
+            if (!flag->load()) SoundManager::feedback(this, "notifications/error");
+            QMessageBox::warning(this, tr("File operation"), error);
+        } else {
+            using Action = content::FileAction;
+            SoundManager::feedback(this, action == Action::Extract || action == Action::Compress ? "files/archive" : "files/change");
+        }
     });
 }
 

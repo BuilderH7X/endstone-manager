@@ -1,4 +1,5 @@
 #include "services/Maintenance.hpp"
+#include "services/Diagnostics.hpp"
 #include "content/BedrockPacks.hpp"
 #include "content/ContentTransaction.hpp"
 #include "console/LogExport.hpp"
@@ -28,7 +29,6 @@ bool diskAction(const QString &action)
         || action == "maintenance" || action == "exportBackup" || action == "importBackup" || action == "recoverRestore" || action == "exportLogs"
         || action == "diagnostic" || action == "compatibility";
 }
-QJsonArray items(const QStringList &values) { return QJsonArray::fromStringList(values); }
 }
 
 Maintenance::Maintenance(ServerManager &servers, MonitoringService &monitor)
@@ -57,13 +57,33 @@ Maintenance::Maintenance(ServerManager &servers, MonitoringService &monitor)
     }
     connect(&clock_, &QTimer::timeout, this, [this] { advance(QDateTime::currentDateTimeUtc()); });
     connect(&servers_, &ServerManager::changed, this, &Maintenance::attach);
+    connect(&monitor_, &MonitoringService::gameplaySampled, this, [this](const QString &id) {
+        const auto run = active_.value(id);
+        const auto *data = run && run->percent >= 0 ? monitor_.data(id) : nullptr;
+        if (!data || data->gameplayHistory.empty()) return;
+        const auto &sample = data->gameplayHistory.back();
+        const auto *server = servers_.find(id);
+        if (!server || sample.session != server->session() || !sample.gameplay
+            || !sample.gameplay->tps || !sample.gameplay->mspt) return;
+        ++run->samples;
+        run->minTps = qMin(run->minTps.value_or(*sample.gameplay->tps), *sample.gameplay->tps);
+        run->peakMspt = qMax(run->peakMspt.value_or(*sample.gameplay->mspt), *sample.gameplay->mspt);
+        emit databaseProgressChanged(id, run->percent);
+    });
     attach();
     clock_.start(1000);
 }
 
 Maintenance::~Maintenance()
 {
-    for (const auto &run : std::as_const(active_)) run->cancel->store(true);
+    for (auto it = active_.cbegin(); it != active_.cend(); ++it) {
+        const auto &run = it.value();
+        run->cancel->store(true);
+        if (auto *server = servers_.find(it.key()); server && run->saveSession && server->session() == run->saveSession) {
+            server->snapshotCommand("save resume");
+            server->endDatabaseSnapshot();
+        }
+    }
 }
 
 QDateTime Maintenance::nextOccurrence(const QJsonObject &task, const QDateTime &after)
@@ -238,7 +258,7 @@ void Maintenance::attach()
         connect(server, &ServerProcess::stateChanged, this, [this,server,id] {
             const auto previous = observed_.value(id);
             observed_[id] = {server->session(), int(server->state())};
-            if (paused_ || active_.contains(id)) return;
+            if (paused_ || Diagnostics::safeMode() || active_.contains(id)) return;
             const auto trigger = server->state() == ServerProcess::State::Online && previous.second != int(ServerProcess::State::Online)
                 ? QStringLiteral("startup") : server->state() == ServerProcess::State::Offline
                 && previous.second == int(ServerProcess::State::Stopping) ? QStringLiteral("shutdown") : QString{};
@@ -313,7 +333,7 @@ bool Maintenance::triggered(const QJsonObject &task, ServerProcess &server)
 void Maintenance::advance(const QDateTime &now)
 {
     tickRuns();
-    if (paused_) return;
+    if (paused_ || Diagnostics::safeMode()) return;
     for (qsizetype i = 0; i < tasks_.size(); ++i) {
         auto task = tasks_[i].toObject();
         if (!task.value("enabled").toBool()) continue;
@@ -367,13 +387,17 @@ QString Maintenance::invoke(const QJsonObject &task, const QDateTime &scheduled,
     if (!ready(task,*server)) return tr("Required server conditions are unavailable or unmet.");
     if ((action == "command" || action == "announce") && server->state() != ServerProcess::State::Online)
         return tr("The server must be online.");
-    const bool snapshot = action == "backup" || action == "restore" || action == "maintenance" || action == "recoverRestore";
+    const bool database = action == "backup" && (!manual || !string(task,"id").isEmpty()
+        || task.value("kind").toInt() == int(content::BackupKind::Database));
+    const bool snapshot = (action == "backup" && !database) || action == "restore" || action == "maintenance" || action == "recoverRestore";
     const bool lifecycle = snapshot || action == "restart" || action == "stop" || action == "start";
     const bool online = server->running();
     if (lifecycle && server->busy() && server->state() != ServerProcess::State::Online)
         return tr("Wait for the current lifecycle operation.");
     if (snapshot && online && !task.value("allowStop").toBool())
         return tr("Offline backup or restore requires permission to stop the server.");
+    if (database && online && server->state() != ServerProcess::State::Online)
+        return tr("Wait for the server to finish starting or stopping.");
     if (action == "command") {
         const auto commands = task.value("commands").toArray();
         if (commands.isEmpty() || commands.size() > 20) return tr("Enter one to twenty Minecraft commands.");
@@ -388,12 +412,13 @@ QString Maintenance::invoke(const QJsonObject &task, const QDateTime &scheduled,
     }
     const auto run = std::make_shared<Run>();
     run->task = task;
+    if (database) run->task.insert("kind", int(content::BackupKind::Database));
     run->execution = identifier();
     run->disk = disk;
     run->wasOnline = online;
     run->companion = server->companion().supports("telemetry");
     run->timer.start();
-    if (lifecycle && action != "start") {
+    if ((lifecycle && action != "start") || database) {
         run->reserved = servers_.reserveMaintenance(id);
         if (!run->reserved) return tr("The server is reserved.");
     }
@@ -410,8 +435,26 @@ QString Maintenance::invoke(const QJsonObject &task, const QDateTime &scheduled,
     active_.insert(id,run);
     if (disk) ++diskJobs_;
     emit event(id,tr("%1 started").arg(string(task,"name")));
+    emit operationFeedback(id, action, true, false);
     emit changed();
-    if (action == "command" || action == "announce") run->step = Step::Sending;
+    if (database && online) {
+        run->database = content::activeWorldDatabase(server->definition().directory);
+        if (run->database.isEmpty()) {
+            finish(id, "Failed", tr("The active world database directory is missing or unsafe."));
+        } else {
+            run->saveSequence = server->sequence();
+            run->consoleDrops = server->captureDrops();
+            if (!server->beginDatabaseSnapshot())
+                finish(id, "Failed", tr("Bedrock could not begin the live database snapshot."));
+            else {
+                run->saveSession = server->session();
+                run->step = Step::Holding;
+                run->saveDeadline = 20000;
+                snapshotProgress(id, *run, 12, tr("Waiting for Bedrock to prepare the world database"),
+                                 "BACKUP-001", "Sent save hold to the running Bedrock server.");
+            }
+        }
+    } else if (action == "command" || action == "announce") run->step = Step::Sending;
     else if (action == "start" || (action == "restart" && !online)) start(id);
     else if ((snapshot || action == "restart" || action == "stop") && online) {
         const auto countdown = qBound(0,task.value("countdown").toInt(),600);
@@ -426,6 +469,134 @@ QString Maintenance::invoke(const QJsonObject &task, const QDateTime &scheduled,
         finish(id,"Completed",action == "notify" ? string(task,"message").left(240) : tr("Server is offline."));
     } else work(id);
     return {};
+}
+
+void Maintenance::resumeSnapshot(ServerProcess &server, const std::shared_ptr<Run> &run, const QString &error)
+{
+    run->snapshotError = error;
+    run->step = Step::Resuming;
+    run->saveDeadline = run->timer.elapsed() + 10000;
+    run->resumeSequence = server.sequence();
+    run->resumeSent = server.snapshotCommand("save resume");
+    snapshotProgress(server.definition().id, *run, 64, tr("Waiting for Bedrock to resume saving"),
+                     "BACKUP-003", "Snapshot capture ended. Resuming Bedrock world saving before archive work.");
+}
+
+void Maintenance::tickSnapshot(ServerProcess &server, const std::shared_ptr<Run> &run)
+{
+    const auto id = server.definition().id;
+    const auto elapsed = run->timer.elapsed();
+    if (server.session() != run->saveSession || !server.running()) {
+        run->cancel->store(true);
+        if (run->step == Step::Copying) return;
+        finish(id, "Failed", tr("The server session changed before the live backup completed."));
+        return;
+    }
+    const bool interrupted = server.state() != ServerProcess::State::Online;
+    if (run->step == Step::Copying && (interrupted || elapsed > run->saveDeadline)) run->cancel->store(true);
+    const bool abortHold = run->step == Step::Holding && (interrupted || run->cancel->load() || elapsed > run->saveDeadline
+        || server.captureDrops() != run->consoleDrops || server.snapshotLineDrops());
+    const auto &logs = server.logs();
+    auto entry = std::upper_bound(logs.cbegin(), logs.cend(), run->saveSequence,
+        [](quint64 sequence, const LogPtr &entry) { return sequence < entry->sequence; });
+    for (; entry != logs.cend(); ++entry) {
+        const auto &log = **entry;
+        run->saveSequence = log.sequence;
+        if (log.session != run->saveSession || log.category == LogCategory::Command || log.category == LogCategory::Chat
+            || log.category == LogCategory::Plugin || log.category == LogCategory::Manager) continue;
+        const auto message = ServerProcess::bedrockMessage(log.message);
+        if (message == "Changes to the world are resumed." || message == "Changes to the level are resumed.") {
+            if (run->step == Step::Copying) {
+                run->cancel->store(true);
+                run->snapshotError = tr("Saving resumed before the database copy completed.");
+                continue;
+            }
+            if (run->step != Step::Resuming || !run->resumeSent || log.sequence <= run->resumeSequence) continue;
+            server.endDatabaseSnapshot();
+            run->saveSession = 0;
+            run->holdMs = elapsed;
+            if (run->cancel->load()) finish(id, "Cancelled", run->snapshotError);
+            else if (!run->snapshotError.isEmpty()) finish(id, "Failed", run->snapshotError);
+            else {
+                snapshotProgress(id, *run, 82, tr("Saving resumed. Compressing and deduplicating the snapshot"),
+                                 "BACKUP-004", "Bedrock confirmed world saving resumed. Starting repository processing.");
+                work(id);
+            }
+            return;
+        }
+        if (!run->sawHold && message.contains("previous save has not been completed", Qt::CaseInsensitive)) {
+            server.endDatabaseSnapshot();
+            run->saveSession = 0;
+            finish(id, "Failed", tr("Bedrock reports an existing held save. Finish the other backup first."));
+            return;
+        }
+        if (run->step != Step::Holding || abortHold) continue;
+        if (message == "Saving...") run->sawHold = true;
+        else if (run->sawHold && message == "Data saved. Files are now ready to be copied.") run->sawReady = true;
+        else if (run->sawReady) {
+            const auto files = content::parseDatabaseSnapshot(run->database, message);
+            if (files.isEmpty()) continue;
+            run->snapshot = std::make_shared<QTemporaryDir>();
+            if (!run->snapshot->isValid()) {
+                resumeSnapshot(server, run, tr("Could not prepare a temporary live snapshot directory."));
+                break;
+            }
+            run->step = Step::Copying;
+            snapshotProgress(id, *run, 38, tr("Copying %1 LevelDB files at Bedrock's reported lengths").arg(files.size()),
+                             "BACKUP-002", "Bedrock published its snapshot file list. Copying the reported byte ranges.");
+            run->saveDeadline = qBound(30, run->task.value("timeout").toInt(420), 7200) * 1000LL;
+            auto *watcher = new QFutureWatcher<QString>(this);
+            connect(watcher, &QFutureWatcherBase::finished, this, [this, id, watcher, run] {
+                const auto result = watcher->result();
+                watcher->deleteLater();
+                auto *server = servers_.find(id);
+                if (!server || server->session() != run->saveSession || !server->running()) {
+                    finish(id, "Failed", tr("The server exited before the database snapshot could be finalized."));
+                    return;
+                }
+                resumeSnapshot(*server, run, run->snapshotError.isEmpty() ? result : run->snapshotError);
+                tickSnapshot(*server, run);
+            });
+            const auto directory = server.definition().directory;
+            watcher->setFuture(QtConcurrent::run([directory, run, files] {
+                return content::stageDatabaseSnapshot(directory, run->snapshot->path(), run->database, files, *run->cancel);
+            }));
+            return;
+        }
+    }
+    if (abortHold) {
+        resumeSnapshot(server, run, tr("Bedrock did not provide a complete database snapshot in time."));
+        return;
+    }
+    if (run->step == Step::Holding && run->sawHold) server.snapshotCommand("save query");
+    if (run->step != Step::Resuming) return;
+    if (elapsed > run->saveDeadline) {
+        server.recoverDatabaseSaving();
+        run->saveSession = 0;
+        finish(id, "Failed", tr("Bedrock did not confirm saving resumed. The manager is retrying for this server session."));
+    } else if (!run->resumeSent) {
+        run->resumeSequence = server.sequence();
+        run->resumeSent = server.snapshotCommand("save resume");
+    }
+}
+
+void Maintenance::snapshotProgress(const QString &id, Run &run, int percent, const QString &text,
+                                   const char *code, const char *diagnostic)
+{
+    run.percent = percent;
+    run.snapshotStatus = text;
+    Diagnostics::record(Diagnostics::Level::Info, Diagnostics::Area::Maintenance, code, diagnostic, run.timer.elapsed());
+    emit databaseProgressChanged(id, percent);
+}
+
+QPair<int, QString> Maintenance::databaseProgress(const QString &id) const
+{
+    const auto run = active_.value(id);
+    if (!run || run->percent < 0) return {-1, {}};
+    auto status = run->snapshotStatus;
+    if (run->samples) status += tr(" · Minimum %1 TPS · Peak %2 MSPT")
+        .arg(*run->minTps, 0, 'f', 2).arg(*run->peakMspt, 0, 'f', 2);
+    return {run->percent, status};
 }
 
 void Maintenance::start(const QString &id)
@@ -449,6 +620,10 @@ void Maintenance::tickRuns()
         const auto run = active_.value(id);
         auto *server = servers_.find(id);
         if (!run || !server || run->step == Step::Working) continue;
+        if (run->saveSession) {
+            tickSnapshot(*server, run);
+            continue;
+        }
         const auto action = string(run->task,"action");
         if (run->cancel->load()) {
             finish(id,run->step == Step::Sending && run->command ? "Outcome unknown" : "Cancelled");
@@ -504,7 +679,8 @@ void Maintenance::work(const QString &id)
     const auto run = active_.value(id);
     auto *server = servers_.find(id);
     if (!run || !server) return;
-    const auto def = server->definition();
+    auto def = server->definition();
+    if (run->snapshot) def.directory = run->snapshot->path();
     const auto task = run->task;
     const auto action = string(task,"action");
     const auto policy = retention(id);
@@ -536,20 +712,27 @@ void Maintenance::work(const QString &id)
         run->backupId = result.id;
         if (!result.error.isEmpty()) {
             finish(id,run->cancel->load() ? "Cancelled" : "Failed",result.error);
-        } else if (!run->cancel->load() && (string(run->task,"action") == "maintenance"
+        } else if (run->task.value("kind").toInt(-1) != int(content::BackupKind::Database)
+            && !run->cancel->load() && (string(run->task,"action") == "maintenance"
             || (run->wasOnline && run->task.value("restart").toBool()))) start(id);
         else finish(id,"Completed");
     });
     const auto flag = run->cancel;
-    watcher->setFuture(QtConcurrent::run([def,task,action,policy,root,logs,capture,flag,data = servers_.dataDirectory()]() -> content::BackupResult {
+    const auto database = run->database;
+    const auto snapshot = run->snapshot;
+    watcher->setFuture(QtConcurrent::run([def,task,action,policy,root,logs,capture,flag,database,snapshot,data = servers_.dataDirectory()]() -> content::BackupResult {
         const content::BackupRepository repo(root);
         const auto backupId = string(task,"backup");
         QStringList paths;
         for (const auto &item : task.value("paths").toArray()) paths.append(item.toString());
         if (action == "backup" || action == "maintenance") {
             content::BackupRequest request;
-            request.kind = static_cast<content::BackupKind>(qBound(0,task.value("kind").toInt(),3));
+            request.kind = static_cast<content::BackupKind>(qBound(0,task.value("kind").toInt(),int(content::BackupKind::Database)));
             request.selections = paths;
+            if (snapshot) {
+                request.liveSnapshot = true;
+                request.selections = {database};
+            }
             request.description = string(task,"name");
             request.compression = task.value("compression").toInt(3);
             request.logs = task.value("logs").toBool();
@@ -598,6 +781,10 @@ void Maintenance::finish(const QString &id, const QString &status, const QString
 {
     const auto run = active_.take(id);
     if (!run) return;
+    if (status == "Failed" || status == "Timed out" || status == "Outcome unknown")
+        Diagnostics::record(Diagnostics::Level::Error, Diagnostics::Area::Maintenance, "MAINT-001",
+                            "A maintenance operation failed or could not confirm its outcome. Review operation history.",
+                            run->timer.elapsed());
     if (run->reserved) servers_.releaseMaintenance(id);
     if (run->disk) --diskJobs_;
     for (qsizetype i = 0; i < history_.size(); ++i) {
@@ -607,11 +794,25 @@ void Maintenance::finish(const QString &id, const QString &status, const QString
         item.insert("completed",QDateTime::currentMSecsSinceEpoch());
         item.insert("durationMs",run->timer.elapsed());
         item.insert("detail",detail);
+        if (run->holdMs >= 0) item.insert("saveHoldMs", run->holdMs);
+        if (run->samples) {
+            item.insert("minimumTps", *run->minTps);
+            item.insert("peakMspt", *run->peakMspt);
+            item.insert("telemetrySamples", run->samples);
+        }
         if (!run->backupId.isEmpty()) item.insert("backup",run->backupId);
         history_[i] = item;
         break;
     }
     if (const auto error = persist(); !error.isEmpty()) emit event(id,error);
+    if (run->percent >= 0) {
+        Diagnostics::record(Diagnostics::Level::Info, Diagnostics::Area::Maintenance, "BACKUP-005",
+                            "The live world database operation has finished. Its result is in maintenance history.",
+                            run->timer.elapsed());
+        emit databaseProgressChanged(id, status == "Completed" ? 100 : -1);
+    }
+    if (status != "Cancelled")
+        emit operationFeedback(id, string(run->task,"action"), false, status == "Completed" || status == "Sent");
     emit event(id,tr("%1 · %2").arg(string(run->task,"name"),status) + (detail.isEmpty() ? QString{} : " · " + detail));
     emit changed();
 }

@@ -1,4 +1,5 @@
 #include "ui/pages/Servers.hpp"
+#include "content/ContentTransaction.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "ui/pages/CompanionSettings.hpp"
 #include "ui/pages/Dashboard.hpp"
@@ -480,26 +481,42 @@ void ServersPage::remove(ServerProcess *server, bool permanent)
             report(tr("This directory cannot be safely deleted."));
             return;
         }
+        auto lock = content::lockOfflineDirectory(resolved);
+        if (!lock) { report(tr("Another operation is using this server directory.")); return; }
+        QDir parent = QFileInfo(resolved).absoluteDir();
+        const auto leaf = QFileInfo(resolved).fileName();
+        const auto staging = QStringLiteral(".endstone-delete-%1").arg(id);
+#ifdef Q_OS_WIN
+        // An open QLockFile handle blocks renaming its parent on Windows.
+        // A competing operation that opens the lock again also prevents the move.
+        lock.reset();
+        if (QFileInfo::exists(QDir(resolved).filePath(".endstone-manager.lock"))) {
+            report(tr("Another operation is using this server directory."));
+            return;
+        }
+#endif
+        if (parent.exists(staging) || !parent.rename(leaf, staging)) {
+            report(tr("Could not move the server directory into deletion staging."));
+            return;
+        }
+        const auto path = parent.filePath(staging);
+        const auto error = manager_.remove(id);
+        if (!error.isEmpty()) {
+            if (!parent.rename(staging, leaf))
+                report(tr("Registry write failed. Server data is intact at %1.").arg(path));
+            else report(error);
+            return;
+        }
+        lock.reset();
         deleting_ = true;
-        guarded->setInstalling(true);
-        QThreadPool::globalInstance()->start([this, guarded, id, resolved] {
-            // Moving first keeps a failed rename from partially deleting the live server directory.
-            QDir parent = QFileInfo(resolved).absoluteDir();
-            const QString leaf = QFileInfo(resolved).fileName();
-            const QString staging = QStringLiteral(".endstone-delete-%1").arg(id);
-            const bool moved = !parent.exists(staging) && parent.rename(leaf, staging);
-            const bool deleted = moved && QDir(parent.filePath(staging)).removeRecursively();
-            QMetaObject::invokeMethod(this, [this, guarded, id, moved, deleted, path = parent.filePath(staging)] {
+        QThreadPool::globalInstance()->start([this, path] {
+            const QFileInfo staging(path);
+            const bool deleted = staging.isDir() && !staging.isSymLink() && !staging.isJunction()
+                && staging.canonicalFilePath() == staging.absoluteFilePath() && QDir(path).removeRecursively();
+            QMetaObject::invokeMethod(this, [this, deleted, path] {
                 deleting_ = false;
-                if (guarded)
-                    guarded->setInstalling(false);
-                if (!moved) {
-                    report(tr("Could not move the server directory for deletion."));
-                    return;
-                }
-                const auto error = manager_.remove(id);
-                report(!error.isEmpty() ? error : (deleted ? tr("Server directory deleted.")
-                    : tr("Partial deletion. Check remaining files in %1.").arg(path)));
+                report(deleted ? tr("Server directory deleted.")
+                    : tr("Registry entry removed. Files remain in deletion staging at %1.").arg(path));
             }, Qt::QueuedConnection);
         });
     });

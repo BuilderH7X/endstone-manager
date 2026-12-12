@@ -1,4 +1,5 @@
 #include "ui/pages/Settings.hpp"
+#include "services/Diagnostics.hpp"
 #include "ui/components/Controls.hpp"
 
 #include <QComboBox>
@@ -12,8 +13,11 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
                            std::function<void(bool)> animationsChanged, std::function<void()> consoleSettings,
                            std::function<void()> resourceSettings, std::function<void()> companionSettings,
                            std::function<void()> visualChanged,
+                           std::function<void()> audioSettings, std::function<void()> diagnosticsCenter,
                            QWidget *parent) : QWidget(parent)
 {
+    setObjectName("pageRoot");
+    setAttribute(Qt::WA_StyledBackground);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 23, 28, 24);
     layout->setSpacing(14);
@@ -74,6 +78,7 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
         ++i;
         connect(option, &QCheckBox::toggled, this, [key, visualChanged](bool value) {
             QSettings().setValue(key, value);
+            if (key == "diagnostics/developer") Diagnostics::setDeveloperMode(value);
             visualChanged();
         });
     };
@@ -82,7 +87,25 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     check(tr("Sidebar background"), "appearance/sidebarArtwork", true);
     check(tr("Gradients"), "appearance/gradients", true);
     check(tr("Low-resource mode"), "appearance/lowResource", false);
+    check(tr("Lifecycle particles"), "appearance/particles", true);
+    check(tr("Developer Mode"), "diagnostics/developer", false);
     column->addLayout(effects);
+    auto *profile = new QComboBox;
+    profile->setAccessibleName(tr("Effects profile"));
+    profile->addItem(tr("Minimal"), "minimal");
+    profile->addItem(tr("Balanced"), "balanced");
+    profile->addItem(tr("Cinematic"), "cinematic");
+    profile->addItem(tr("Extreme"), "extreme");
+    profile->setCurrentIndex(qMax(0, profile->findData(QSettings().value("appearance/effectsProfile", "balanced"))));
+    auto *profileRow = new QHBoxLayout;
+    profileRow->addWidget(label(tr("Effects profile")));
+    profileRow->addStretch();
+    profileRow->addWidget(profile);
+    column->addLayout(profileRow);
+    connect(profile, &QComboBox::currentIndexChanged, this, [profile, visualChanged](int index) {
+        QSettings().setValue("appearance/effectsProfile", profile->itemData(index));
+        visualChanged();
+    });
     layout->addWidget(card);
     auto *console = new ActionButton(tr("Console settings"), "console");
     console->setAppearance(Theme::make(light), animations);
@@ -96,5 +119,14 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     companion->setAppearance(Theme::make(light), animations);
     connect(companion, &QPushButton::clicked, this, std::move(companionSettings));
     layout->addWidget(companion, 0, Qt::AlignLeft);
+    auto *additional = new QHBoxLayout;
+    auto *audio = new ActionButton(tr("Audio and sound effects"));
+    auto *diagnostics = new ActionButton(tr("Diagnostics Center (F12)"));
+    connect(audio, &QPushButton::clicked, this, std::move(audioSettings));
+    connect(diagnostics, &QPushButton::clicked, this, std::move(diagnosticsCenter));
+    additional->addWidget(audio);
+    additional->addWidget(diagnostics);
+    additional->addStretch();
+    layout->addLayout(additional);
     layout->addStretch();
 }

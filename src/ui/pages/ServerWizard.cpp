@@ -611,12 +611,9 @@ void ServerWizard::save(ServerDefinition definition)
     definition.address = values.value("server-ip");
     definition.port = values.value("server-port", QString::number(definition.port)).toInt();
     definition.ipv6Port = values.value("server-portv6", QString::number(definition.ipv6Port)).toInt();
-    const auto error = manager_.store(definition);
+    const auto error = manager_.store(definition, &savedId_);
     if (!error.isEmpty())
         return fail(error);
-    if (!definition.id.isEmpty())
-        manager_.select(definition.id);
-    savedId_ = manager_.active() ? manager_.active()->definition().id : QString{};
     if (auto *server = manager_.find(savedId_))
         for (const auto &line : installationOutput_)
             server->record("INSTALL", line);

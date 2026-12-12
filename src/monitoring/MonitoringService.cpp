@@ -1,4 +1,5 @@
 #include "monitoring/MonitoringService.hpp"
+#include "services/Diagnostics.hpp"
 #include "server/ServerManager.hpp"
 
 #include <QSettings>
@@ -209,7 +210,10 @@ MonitoringService::Diagnostics MonitoringService::diagnostics() const
 {
     auto result = diagnostics_;
     result.historyBytes = 0;
-    for (const auto &state : data_) result.historyBytes += qsizetype(state.history.size()) * sizeof(ResourceSample);
+    for (const auto &state : data_) {
+        result.historyBytes += qsizetype(state.history.size()) * sizeof(ResourceSample);
+        result.historyBytes += qsizetype(state.gameplayHistory.size()) * (sizeof(ResourceSample) + sizeof(GameplayCounters));
+    }
     result.sinceSampleMs = lastBatch_ < 0 ? 0 : now() - lastBatch_;
     return result;
 }
@@ -259,13 +263,14 @@ void MonitoringService::recordGameplay(ServerProcess &server)
     const QSettings settings;
     const auto low = qBound(1.0, settings.value("companion/tpsWarning", 18).toDouble(), 20.0);
     const auto high = qBound(15.0, settings.value("companion/msptWarning", 40).toDouble(), 1000.0);
-    if (preferences_.limits.enabled) {
+    const auto limits = limits_.value(id, preferences_.limits);
+    if (limits.enabled) {
         const auto criticalTps = qBound(1.0, settings.value("companion/tpsCritical", 15).toDouble(), low);
         const auto criticalMspt = qBound(high, settings.value("companion/msptCritical", 50).toDouble(), 5000.0);
         const auto pingLimit = qBound(0.0, settings.value("companion/pingWarning", 150).toDouble(), 60000.0);
         const auto update = [&](AlertLatch &latch, bool alarm, bool clear, const QString &raised, const QString &recovered) {
-            const auto change = latch.update(timestamp, alarm, clear, preferences_.limits.seconds * 1000LL,
-                                            preferences_.limits.cooldown * 1000LL);
+            const auto change = latch.update(timestamp, alarm, clear, limits.seconds * 1000LL,
+                                            limits.cooldown * 1000LL);
             if (change == AlertLatch::Change::Raised || change == AlertLatch::Change::Recovered)
                 emit advisory(tr("%1 · %2").arg(server.definition().name, change == AlertLatch::Change::Raised ? raised : recovered));
         };
@@ -281,6 +286,11 @@ void MonitoringService::recordGameplay(ServerProcess &server)
         update(data.highPing, pingLimit > 0 && values->ping && *values->ping > pingLimit,
                !values->ping || *values->ping <= pingLimit * 0.9, tr("High average player ping"), tr("Average player ping recovered"));
         update(data.staleGameplay, false, true, {}, tr("Gameplay telemetry recovered"));
+    } else {
+        data.lag = {};
+        data.criticalLag = {};
+        data.highPing = {};
+        data.staleGameplay = {};
     }
     emit gameplaySampled(id);
 }
@@ -295,11 +305,15 @@ void MonitoringService::sampleNow()
         if (server->running()) {
             targets.append({server->definition().id, server->session(), server->resourceQuery()});
             auto existing = data_.find(server->definition().id);
-            if (preferences_.limits.enabled && existing != data_.end() && existing->gameplaySession == server->session()
+            const auto limits = limits_.value(server->definition().id, preferences_.limits);
+            if (limits.enabled && existing != data_.end() && existing->gameplaySession == server->session()
                 && !existing->gameplayHistory.empty() && now() - existing->gameplayHistory.back().monotonicMs > 16000) {
-                const auto change = existing->staleGameplay.update(now(), true, false, 0, preferences_.limits.cooldown * 1000LL);
-                if (change == AlertLatch::Change::Raised)
+                const auto change = existing->staleGameplay.update(now(), true, false, 0, limits.cooldown * 1000LL);
+                if (change == AlertLatch::Change::Raised) {
+                    ::Diagnostics::record(::Diagnostics::Level::Warning, ::Diagnostics::Area::Monitoring, "MON-001",
+                                        "An online server stopped sending gameplay telemetry.");
                     emit advisory(tr("%1 · Gameplay telemetry is stale").arg(server->definition().name));
+                }
             }
         }
     const auto elapsed = now();

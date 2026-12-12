@@ -94,13 +94,16 @@ QString installCompanion(ServerProcess &server, const QString &source, const QBy
     if (!compatibleDll(bytes) || digest != expectedHash.toLower())
         return translate("The DLL architecture, SDK marker, or trusted SHA-256 did not match.");
     const auto destination = companionPath(def);
-    if (QFileInfo::exists(destination) && !companionInstalled(def))
-        return translate("A DLL exists at the destination without a matching installation record.");
+    const bool alreadyAtDestination = QFileInfo::exists(destination) && checksum(readDll(destination)) == digest;
+    if (QFileInfo::exists(destination) && !alreadyAtDestination && !companionInstalled(def))
+        return translate("A different unverified DLL exists at the destination. Move it out of the plugins folder first.");
     if (!QDir(def.directory).mkpath("plugins"))
         return translate("Could not create the plugins directory.");
-    QSaveFile file(destination);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
-        return file.errorString();
+    if (!alreadyAtDestination) {
+        QSaveFile file(destination);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+            return file.errorString();
+    }
     QSettings settings;
     settings.setValue(key(def), digest);
     settings.sync();

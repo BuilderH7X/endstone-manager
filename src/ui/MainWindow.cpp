@@ -1,5 +1,8 @@
 #include "ui/MainWindow.hpp"
 #include "ui/animations/PageTransition.hpp"
+#include "ui/animations/FeedbackParticles.hpp"
+#include "ui/components/SoundManager.hpp"
+#include "ipc/CompanionConnection.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/Artwork.hpp"
 #include "ui/pages/Dashboard.hpp"
@@ -16,8 +19,11 @@
 #include "ui/pages/Files.hpp"
 #include "ui/pages/Worlds.hpp"
 #include "ui/pages/MaintenancePage.hpp"
+#include "ui/pages/DiagnosticsCenter.hpp"
 
 #include <QDialog>
+#include <QElapsedTimer>
+#include <QJsonObject>
 #include <QCloseEvent>
 #include <QPointer>
 #include <QFrame>
@@ -27,8 +33,10 @@
 #include <QMouseEvent>
 #include <QParallelAnimationGroup>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QStackedWidget>
 #include <QToolButton>
+#include <QThreadPool>
 #include <QVBoxLayout>
 #include <QWindow>
 
@@ -44,12 +52,18 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
                    | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
     setMinimumSize(1010, 620);
     resize(1320, 900);
+    auto *diagnosticsShortcut = new QShortcut(QKeySequence(Qt::Key_F12), this);
+    connect(diagnosticsShortcut, &QShortcut::activated, this, &MainWindow::openDiagnostics);
+    sounds_ = new SoundManager(this);
+    auto *mute = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")), this);
+    connect(mute, &QShortcut::activated, sounds_, &SoundManager::toggleMute);
 
     shell_ = new QWidget;
     shell_->setObjectName("shell");
     shell_->setMouseTracking(true);
     shell_->installEventFilter(this);
     setCentralWidget(shell_);
+    particles_ = new FeedbackParticles(shell_);
     auto *shellLayout = new QVBoxLayout(shell_);
     shellLayout->setContentsMargins(resizeGrip, resizeGrip, resizeGrip, resizeGrip);
     shellLayout->setSpacing(0);
@@ -85,11 +99,14 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
 
     toast_ = panel("toast");
     toast_->setParent(shell_);
-    toast_->setAttribute(Qt::WA_TransparentForMouseEvents);
     auto *toastLayout = new QHBoxLayout(toast_);
     toastLayout->setContentsMargins(14, 9, 14, 9);
     toastMessage_ = label({});
     toastLayout->addWidget(toastMessage_);
+    toastDetails_ = new ActionButton(tr("Details"));
+    toastLayout->addWidget(toastDetails_);
+    toastDetails_->hide();
+    connect(toastDetails_, &QPushButton::clicked, this, &MainWindow::openDiagnostics);
     toast_->hide();
     toastAnimation_.setTargetObject(toast_);
     toastAnimation_.setPropertyName("pos");
@@ -99,6 +116,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     connect(&toastTimer_, &QTimer::timeout, toast_, &QWidget::hide);
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
         dashboard_->setServer(manager_.active());
+        observeCompanion();
         updateStatus();
     });
     connect(&manager_, &ServerManager::gameplayChanged, this, [this](const ServerProcess *server) {
@@ -111,6 +129,23 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     });
     connect(&manager_, &ServerManager::message, this, &MainWindow::showToast);
     connect(&maintenance_, &Maintenance::changed, this, &MainWindow::updateStatus);
+    connect(&maintenance_, &Maintenance::operationFeedback, this, [this](const QString &id, const QString &action,
+                                                                        bool started, bool succeeded) {
+        if (!manager_.active() || manager_.active()->definition().id != id) return;
+        const bool backup = action == "backup" || action == "restore" || action == "verify";
+        if (started) sounds_->play(backup ? "backups/start" : "backups/task");
+        else if (!succeeded) sounds_->play("backups/failed");
+        else if (action == "restore") sounds_->play("backups/restore");
+        else if (action == "verify") sounds_->play("backups/verified");
+        else sounds_->play("backups/completed");
+    });
+    connect(&maintenance_, &Maintenance::databaseProgressChanged, this, [this](const QString &id, int percent) {
+        if (!manager_.active() || id != manager_.active()->definition().id || percent != 100) return;
+        if (animationsEnabled() && particleCount_ > 0) {
+            const auto anchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
+            particles_->burst(anchor, theme_.accent, particleCount_, false);
+        }
+    });
     connect(&maintenance_, &Maintenance::event, this, [this](const QString &id, const QString &text) {
         if (manager_.active() && manager_.active()->definition().id == id) {
             dashboard_->activity(text);
@@ -119,7 +154,10 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         if (auto *page = static_cast<ServerPerformance *>(pages_[static_cast<int>(Page::Performance)]))
             page->recordMaintenance(id,text);
     });
-    connect(&monitoring_, &MonitoringService::advisory, this, &MainWindow::showToast);
+    connect(&monitoring_, &MonitoringService::advisory, this, [this](const QString &text) {
+        sounds_->play("notifications/performance");
+        showDiagnosticToast(text, theme_.warning);
+    });
     connect(&manager_, &ServerManager::decisionRequired, this, [this](ServerProcess *server) {
         const QPointer<ServerProcess> guarded(server);
         confirm(tr("Download Bedrock Dedicated Server"), server->prompt(), tr("Continue download"),
@@ -131,9 +169,12 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     });
 
     navigate(Page::Dashboard);
+    observeCompanion();
     applyAppearance();
     if (!manager_.error().isEmpty())
         QTimer::singleShot(0, this, [this] { showToast(manager_.error()); });
+    if (Diagnostics::active() && Diagnostics::active()->recoveredSession())
+        QTimer::singleShot(0, this, [this] { showToast(tr("Previous session ended unexpectedly. Press F12 for diagnostics.")); });
 }
 
 MainWindow::~MainWindow()
@@ -221,7 +262,11 @@ QWidget *MainWindow::makePage(Page page)
         return serversPage_;
     }
     if (page == Page::Settings) {
-        return new SettingsPage(light_, animated_, [this](bool light) {
+        auto *scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->viewport()->setAutoFillBackground(false);
+        scroll->setWidget(new SettingsPage(light_, animated_, [this](bool light) {
             light_ = light;
             settings_.setValue("appearance/light", light);
             applyAppearance();
@@ -233,7 +278,8 @@ QWidget *MainWindow::makePage(Page page)
             showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
         }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
             [this] { if (editCompanionSettings(this)) showToast(tr("Companion settings saved")); },
-            [this] { applyAppearance(); });
+            [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); }));
+        return scroll;
     }
     if (page == Page::Dashboard) {
         auto *scroll = new QScrollArea;
@@ -315,18 +361,29 @@ void MainWindow::navigate(Page page)
     page_ = page;
     stack_->setCurrentWidget(selected);
     sidebar_->select(page);
-    if (animationsEnabled() && isVisible())
+    const auto pixels = qreal(stack_->width()) * stack_->height() * devicePixelRatioF() * devicePixelRatioF();
+    if (animationsEnabled() && isVisible() && !isMinimized() && pixels <= 4500000) {
+        QElapsedTimer timer;
+        timer.start();
         transition_->play(stack_->grab(), theme_.background, direction);
+        Diagnostics::record(Diagnostics::Level::Debug, Diagnostics::Area::Interface, "UI-002",
+                            "Captured a page transition frame.", timer.elapsed());
+    }
 }
 
 void MainWindow::applyAppearance()
 {
     transition_->finish();
+    particles_->stop();
+    lowResource_ = settings_.value("appearance/lowResource", false).toBool();
+    const auto profile = settings_.value("appearance/effectsProfile", "balanced").toString();
+    particleCount_ = profile == "minimal" ? 0 : profile == "cinematic" ? 32 : profile == "extreme" ? 48 : 20;
+    if (!settings_.value("appearance/particles", true).toBool()) particleCount_ = 0;
     theme_ = Theme::make(light_);
     theme_.gradients = settings_.value("appearance/gradients", true).toBool()
-        && !settings_.value("appearance/lowResource", false).toBool();
+        && !lowResource_ && !Diagnostics::safeMode();
     theme_.artwork = settings_.value("appearance/artwork", true).toBool()
-        && !settings_.value("appearance/lowResource", false).toBool();
+        && !lowResource_ && !Diagnostics::safeMode();
     const auto accent = settings_.value("appearance/accent").toString();
     if (accent == "blue" || accent == "purple") {
         theme_.accent = accent == "blue" ? theme_.info : QColor(light_ ? "#6940A0" : "#A994F5");
@@ -344,9 +401,8 @@ void MainWindow::applyAppearance()
         console_->setAppearance(theme_, animationsEnabled());
     if (serversPage_)
         serversPage_->setAppearance(theme_, animationsEnabled());
-    for (const auto page : {Page::Players, Page::Plugins})
-        if (auto *players = dynamic_cast<PlayersPage *>(pages_[static_cast<int>(page)]))
-            players->setAppearance(theme_, animationsEnabled());
+    if (auto *players = static_cast<PlayersPage *>(pages_[static_cast<int>(Page::Players)]))
+        players->setAppearance(theme_, animationsEnabled());
     for (const auto page : {Page::Plugins, Page::Addons})
         if (auto *content = dynamic_cast<ContentPage *>(pages_[static_cast<int>(page)]))
             content->setAppearance(theme_, animationsEnabled());
@@ -394,6 +450,11 @@ void MainWindow::updateStatus()
     const auto *server = manager_.active();
     if (dashboard_) dashboard_->setMaintenanceSummary(server ? maintenance_.summary(server->definition().id) : QString{});
     const auto state = server ? server->state() : ServerProcess::State::Offline;
+    const auto id = server ? server->definition().id : QString{};
+    if (id == feedbackServer_ && state != feedbackState_) lifecycleFeedback(state);
+    if (id != feedbackServer_) restartFeedback_ = false;
+    feedbackServer_ = id;
+    feedbackState_ = state;
     const auto status = server ? server->status() : tr("Offline");
     statusDot_->setStatus(serverStatusColor(state, theme_), transitionalStatus(state) && animationsEnabled());
     serverStatus_->setText(status);
@@ -403,6 +464,75 @@ void MainWindow::updateStatus()
     const auto sidebarStatus = gameplay && gameplay->players && state == ServerProcess::State::Online
         ? tr("%1 · %2 players").arg(status).arg(*gameplay->players, 0, 'f', 0) : status;
     sidebar_->setServerStatus(server ? server->definition().name : tr("No server selected"), sidebarStatus);
+}
+
+void MainWindow::lifecycleFeedback(ServerProcess::State state)
+{
+    using State = ServerProcess::State;
+    const char *effect = nullptr;
+    bool inward = false;
+    switch (state) {
+    case State::Starting: effect = "server/start"; break;
+    case State::Online: effect = restartFeedback_ ? "server/recovery" : "server/online"; break;
+    case State::Restarting: effect = "server/restart"; restartFeedback_ = true; break;
+    case State::Stopping: effect = "server/shutdown"; inward = true; break;
+    case State::Offline:
+        if (feedbackState_ == State::Stopping || feedbackState_ == State::Online) effect = "server/offline";
+        inward = true;
+        break;
+    case State::Crashed: effect = "server/crash"; break;
+    case State::Error: effect = "server/failure"; break;
+    case State::Installing: break;
+    }
+    if (state == State::Online || state == State::Crashed || state == State::Error) restartFeedback_ = false;
+    if (!effect) return;
+    sounds_->play(effect);
+    if (state == State::Error || state == State::Crashed)
+        showDiagnosticToast(tr("Server operation failed. Review the console and diagnostics."), theme_.error);
+    if (animationsEnabled() && particleCount_ > 0) {
+        const auto anchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
+        particles_->burst(anchor, serverStatusColor(state, theme_), particleCount_, inward);
+    }
+}
+
+void MainWindow::openDiagnostics()
+{
+    showDiagnosticsCenter(this, [this] {
+        const auto data = monitoring_.diagnostics();
+        const auto *server = manager_.active();
+        const auto state = server ? server->status() : tr("No server selected");
+        return tr("Manager CPU %1  ·  RAM %2  ·  Workers %3  ·  Sampling %4 ms  ·  Audio %5\n%6  ·  %7")
+            .arg(formatPercent(data.cpu), formatBytes(data.manager.workingSet))
+            .arg(QThreadPool::globalInstance()->activeThreadCount()).arg(data.workerMs, 0, 'f', 1)
+            .arg(sounds_->available() ? tr("available") : tr("unavailable"), state,
+                 server ? maintenance_.summary(server->definition().id) : QString{});
+    });
+}
+
+void MainWindow::observeCompanion()
+{
+    disconnect(companionState_);
+    disconnect(companionPlayer_);
+    disconnect(companionAction_);
+    auto *server = manager_.active();
+    if (!server) return;
+    auto *companion = &server->companion();
+    companionState_ = connect(companion, &CompanionConnection::stateChanged, this, [this, companion] {
+        if (companion->state() == CompanionConnection::State::Connected) sounds_->play("server/connected");
+        else if (companion->state() == CompanionConnection::State::Reconnecting && !companion->snapshot().isEmpty())
+            sounds_->play("server/disconnected");
+    });
+    companionPlayer_ = connect(companion, &CompanionConnection::playerEvent, this, [this](const QJsonObject &event) {
+        const auto kind = event.value("event").toString();
+        if (kind == "join") sounds_->play("players/join");
+        else if (kind == "quit") sounds_->play("players/leave");
+        else if (kind == "kick") sounds_->play("players/moderation");
+    });
+    companionAction_ = connect(companion, &CompanionConnection::actionResult, this,
+        [this](quint64, const QString &action, const QString &, bool success, const QString &) {
+            if (action == "refresh") return;
+            sounds_->play(success ? "players/moderation" : "notifications/error");
+        });
 }
 
 void MainWindow::updateMaximizeButton()
@@ -527,6 +657,8 @@ QPoint MainWindow::toastPosition() const
 
 void MainWindow::showToast(const QString &text)
 {
+    toastDetails_->hide();
+    toastMessage_->setStyleSheet({});
     toastAnimation_.stop();
     toastMessage_->setText(text);
     toast_->adjustSize();
@@ -540,6 +672,20 @@ void MainWindow::showToast(const QString &text)
         toastAnimation_.start();
     }
     toastTimer_.start(2400);
+}
+
+void MainWindow::showDiagnosticToast(const QString &text, const QColor &color)
+{
+    if (lastDiagnosticToast_.isValid() && lastDiagnosticToast_.elapsed() < 3500) return;
+    lastDiagnosticToast_.start();
+    showToast(text);
+    toastMessage_->setStyleSheet(QString("color: %1").arg(color.name()));
+    toastDetails_->setAppearance(theme_, animationsEnabled());
+    toastDetails_->show();
+    toast_->adjustSize();
+    toastAnimation_.stop();
+    toast_->move(toastPosition());
+    toastTimer_.start(6500);
 }
 
 Qt::Edges MainWindow::resizeEdges(const QPoint &point) const
@@ -596,6 +742,11 @@ void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
     if (event->type() == QEvent::WindowStateChange && shell_ && maximize_) {
+        if (isMinimized()) {
+            transition_->finish();
+            particles_->stop();
+            toastAnimation_.stop();
+        }
         const int margin = isMaximized() ? 0 : resizeGrip;
         shell_->layout()->setContentsMargins(margin, margin, margin, margin);
         updateMaximizeButton();

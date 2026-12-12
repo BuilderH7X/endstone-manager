@@ -2,11 +2,13 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPropertyAnimation>
 #include <QWidget>
 
 class QLabel;
 class QLineEdit;
 class QTableWidget;
+class QProgressBar;
 class ServerManager;
 class Maintenance;
 
@@ -17,6 +19,7 @@ protected:
     void showEvent(QShowEvent *event) override;
 private:
     void refresh();
+    void refreshBackupProgress(int finalPercent = -1);
     void createBackup();
     void editTask(const QJsonObject &existing = {});
     void backupAction();
@@ -30,6 +33,9 @@ private:
     bool scheduler_;
     int generation_ = 0;
     QLabel *summary_, *art_;
+    QLabel *progressStatus_;
+    QProgressBar *progress_;
+    QPropertyAnimation progressAnimation_;
     QLineEdit *search_;
     QTableWidget *table_;
     QJsonArray rows_;

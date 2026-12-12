@@ -1,4 +1,5 @@
 #include "ui/pages/ConfigurationPage.hpp"
+#include "ui/components/SoundManager.hpp"
 #include "content/Configuration.hpp"
 #include "server/ServerManager.hpp"
 #include "ui/components/Controls.hpp"
@@ -306,6 +307,8 @@ void ConfigurationPage::edit(const QString &relative)
         });
         watcher->setFuture(QtConcurrent::run([def, relative, file, updated] { return content::commitConfig(def, relative, file, updated); }));
     });
-    if (dialog.exec() == QDialog::Accepted)
+    if (dialog.exec() == QDialog::Accepted) {
         server_->setText(tr("%1 · configuration saved. Restart required.").arg(def.name));
+        SoundManager::feedback(this, "content/saved");
+    }
 }

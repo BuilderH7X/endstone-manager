@@ -1,4 +1,5 @@
 #include "content/Backups.hpp"
+#include "content/WorldDatabase.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
 
@@ -344,6 +345,13 @@ BackupResult BackupRepository::create(const ServerDefinition &server, const Back
         chosen += request.kind == BackupKind::Server ? groups : QStringList{"plugins", "worlds"};
         if (request.logs && request.kind == BackupKind::Server) chosen.append("logs");
         chosen.removeIf([&](const QString &name) { return !QFileInfo::exists(source.filePath(name)); });
+    } else if (request.kind == BackupKind::Database) {
+        const auto database = request.selections.isEmpty() ? activeWorldDatabase(root) : request.selections.value(0);
+        if (!safeData(database) || database.count('/') != 2 || !database.startsWith("worlds/")
+            || !database.endsWith("/db") || !validWorldDatabase(root, database))
+            return {{}, msg("The active world’s LevelDB database is missing or incomplete.")};
+        chosen = {database};
+        worlds = {database.section('/', 1, 1)};
     } else if (request.kind == BackupKind::World) {
         for (auto &name : chosen) {
             if (name.contains('/') || !safeRelativePath(name)) return {{}, msg("Select valid world names.")};
@@ -377,7 +385,7 @@ BackupResult BackupRepository::create(const ServerDefinition &server, const Back
         {"endstone", server.endstone}, {"bedrock", server.minecraft}, {"application", ENDSTONE_VERSION},
         {"worlds", QJsonArray::fromStringList(worlds)}, {"roots", QJsonArray::fromStringList(roots)},
         {"excluded", QJsonArray::fromStringList(excluded)}, {"bytes", bytes}, {"stored", stored},
-        {"compression", request.compression}, {"consistency", "offline"}, {"entries", entries},
+        {"compression", request.compression}, {"consistency", request.liveSnapshot ? "bedrock-live" : "offline"}, {"entries", entries},
         {"description", request.description.left(400)}, {"trigger", request.trigger}, {"verification", "Not verified"}};
     if (progress) progress(msg("Publishing backup manifest"));
     const auto document = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
@@ -441,6 +449,19 @@ QString BackupRepository::restore(const QString &id, const ServerDefinition &ser
     QSet<QString> existing;
     QStringList replacements;
     const bool configuration = record.value("kind").toInt(-1) == int(BackupKind::Configuration);
+    const bool database = record.value("kind").toInt(-1) == int(BackupKind::Database);
+    QString databaseRoot;
+    if (database) {
+        const auto roots = record.value("roots").toArray();
+        databaseRoot = roots.isEmpty() ? QString{} : roots.first().toString();
+        if (roots.size() != 1 || !safeData(databaseRoot) || databaseRoot.count('/') != 2
+            || !databaseRoot.startsWith("worlds/") || !databaseRoot.endsWith("/db")
+            || (!paths.isEmpty() && paths != QStringList{databaseRoot}))
+            return msg("Restore the complete world database as a single unit.");
+        const auto metadata = databaseRoot.section('/', 0, -2) + "/level.dat";
+        if (!pathWithoutLinks(server.directory, metadata) || !QFileInfo(target.filePath(metadata)).isFile())
+            return msg("The original world requires its level.dat before its database can be restored.");
+    }
     const QStringList mergeable{"plugins","resource_packs","behavior_packs"};
     qint64 selectedSize = 0;
     for (const auto &entry : record.value("entries").toArray()) {
@@ -450,8 +471,8 @@ QString BackupRepository::restore(const QString &id, const ServerDefinition &ser
         const bool folder = fields.value("directory").toBool();
         if (!paths.isEmpty() && std::none_of(paths.cbegin(), paths.cend(), [&](const auto &p) { return contains(p, path); })) continue;
         if (!folder) selectedSize += fields.value("size").toInteger();
-        if (!folder || (!configuration && path.startsWith("worlds/") && path.count('/') == 1)
-            || (folder && paths.isEmpty() && mergeable.contains(path))) {
+        if ((!database && (!folder || (!configuration && path.startsWith("worlds/") && path.count('/') == 1)
+            || (folder && paths.isEmpty() && mergeable.contains(path)))) || (database && folder && path == databaseRoot)) {
             if (std::none_of(replacements.cbegin(), replacements.cend(), [&](const auto &p) { return contains(p, path); }))
                 replacements.append(path);
         }
@@ -468,6 +489,8 @@ QString BackupRepository::restore(const QString &id, const ServerDefinition &ser
         }
     }
     if (const auto issue = materialize(repo, record, staged, paths, cancel); !issue.isEmpty()) return issue;
+    if (database && !validWorldDatabase(staged, databaseRoot))
+        return msg("The staged database is incomplete.");
     for (const auto &path : replacements) {
         const auto output = target.filePath(path);
         const auto reserved = [&](const QString &program) {
@@ -492,6 +515,9 @@ QString BackupRepository::exportData(const QString &id, const QString &destinati
     if (!lock) return error;
     const auto record = readManifest(repo, id, error);
     if (!error.isEmpty()) return error;
+    if (record.value("kind") == int(BackupKind::Database) && !paths.isEmpty()
+        && QJsonArray::fromStringList(paths) != record.value("roots").toArray())
+        return msg("Export the complete world database as a single unit.");
     const QFileInfo output(destination);
     if (output.exists() || output.isSymLink() || !output.absoluteDir().exists()
         || contains(serverPathKey(repo.absolutePath()), serverPathKey(output.absoluteFilePath())))
@@ -536,6 +562,14 @@ BackupResult BackupRepository::importData(const ServerDefinition &server, const 
     BackupRequest options;
     options.kind = BackupKind::Custom;
     options.selections = QDir(stage.path()).entryList(children);
+    if (options.selections == QStringList{"worlds"}) {
+        const QDir worlds(stage.filePath("worlds"));
+        const auto names = worlds.entryList(children);
+        if (names.size() == 1 && QDir(worlds.filePath(names.first())).entryList(children) == QStringList{"db"}) {
+            options.kind = BackupKind::Database;
+            options.selections = {"worlds/" + names.first() + "/db"};
+        }
+    }
     options.description = QFileInfo(source).fileName();
     options.trigger = "Portable data import";
     auto copy = server;

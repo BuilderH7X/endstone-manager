@@ -3,6 +3,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QPainter>
+#include <QPainterPath>
 #include <QToolButton>
 
 namespace {
@@ -55,7 +56,20 @@ ActionButton::ActionButton(const QString &text, const QString &icon, bool primar
         hoverAmount_ = value.toDouble();
         update();
     });
-    connect(this, &QPushButton::pressed, this, [this] { animateHover(1); });
+    ripple_.setDuration(290);
+    ripple_.setStartValue(0.);
+    ripple_.setEndValue(1.);
+    ripple_.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&ripple_, &QVariantAnimation::valueChanged, this, [this] { update(); });
+    connect(&ripple_, &QVariantAnimation::finished, this, qOverload<>(&QWidget::update));
+    connect(this, &QPushButton::pressed, this, [this] {
+        animateHover(1);
+        if (animated_ && isVisible() && !window()->isMinimized()) {
+            rippleOrigin_ = underMouse() ? mapFromGlobal(QCursor::pos()) : rect().center();
+            ripple_.stop();
+            ripple_.start();
+        }
+    });
     connect(this, &QPushButton::released, this, [this] { animateHover(underMouse() ? 1 : 0); });
 }
 
@@ -63,8 +77,10 @@ void ActionButton::setAppearance(const Theme &theme, bool animated)
 {
     theme_ = theme;
     animated_ = animated;
-    if (!animated_)
+    if (!animated_) {
+        ripple_.stop();
         animateHover(underMouse() ? 1 : 0);
+    }
     update();
 }
 
@@ -89,6 +105,20 @@ void ActionButton::paintEvent(QPaintEvent *)
     painter.setBrush(fill);
     painter.setPen(hasFocus() ? theme_.text : (primary_ && isEnabled() ? fill : theme_.border));
     painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
+    if (ripple_.state() == QAbstractAnimation::Running) {
+        const auto progress = ripple_.currentValue().toReal();
+        QPainterPath boundary;
+        boundary.addRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 7, 7);
+        painter.save();
+        painter.setClipPath(boundary);
+        auto wave = theme_.text;
+        wave.setAlphaF((1 - progress) * .21);
+        painter.setBrush(wave);
+        painter.setPen(Qt::NoPen);
+        const auto radius = (width() + height()) * progress;
+        painter.drawEllipse(QPointF(rippleOrigin_), radius, radius);
+        painter.restore();
+    }
 
     const int iconWidth = iconName_.isEmpty() ? 0 : 22;
     const int textWidth = fontMetrics().horizontalAdvance(text());
@@ -114,7 +144,7 @@ void ActionButton::leaveEvent(QEvent *event)
 void ActionButton::animateHover(double target)
 {
     hover_.stop();
-    if (animated_) {
+    if (animated_ && isVisible() && !window()->isMinimized()) {
         hover_.setStartValue(hoverAmount_);
         hover_.setEndValue(target);
         hover_.start();
@@ -122,6 +152,13 @@ void ActionButton::animateHover(double target)
         hoverAmount_ = target;
         update();
     }
+}
+
+void ActionButton::hideEvent(QHideEvent *event)
+{
+    hover_.stop();
+    ripple_.stop();
+    QPushButton::hideEvent(event);
 }
 
 StatusDot::StatusDot(QWidget *parent) : QWidget(parent)

@@ -9,6 +9,7 @@ public:
                  std::function<void(bool)> animationsChanged, std::function<void()> consoleSettings,
                  std::function<void()> resourceSettings,
                  std::function<void()> companionSettings,
-                 std::function<void()> visualChanged,
+                 std::function<void()> visualChanged, std::function<void()> audioSettings,
+                 std::function<void()> diagnosticsCenter,
                  QWidget *parent = nullptr);
 };

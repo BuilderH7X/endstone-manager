@@ -7,7 +7,7 @@
 #include <functional>
 
 namespace content {
-enum class BackupKind { Server, World, Configuration, Custom };
+enum class BackupKind { Server, World, Configuration, Custom, Database };
 enum class BackupCheck { Quick, Full, RecoverFiles };
 
 struct BackupRequest {
@@ -16,6 +16,7 @@ struct BackupRequest {
     QString description, trigger = "Manual";
     int compression = 3;
     bool logs = false;
+    bool liveSnapshot = false;
 };
 
 struct BackupResult {

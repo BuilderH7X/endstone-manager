@@ -21,6 +21,7 @@ jobs:
         with:
           version: '6.8.3'
           arch: linux_gcc_64
+          modules: qtmultimedia
           cache: true
       - name: Build
         run: |
@@ -32,14 +33,17 @@ jobs:
         run: |
           mkdir -p preview/lib preview/plugins
           cp build/linux/EndstoneManager README.md preview/
-          for lib in Core Gui Widgets Network Concurrent Svg DBus XcbQpa WaylandClient WaylandEglClientHwIntegration; do
+          for lib in Core Gui Widgets Network Concurrent Svg DBus XcbQpa WaylandClient WaylandEglClientHwIntegration Multimedia; do
             file="$QT_ROOT_DIR/lib/libQt6$lib.so.6"
             if test -f "$file"; then cp "$file" preview/lib/; fi
           done
           for file in "$QT_ROOT_DIR"/lib/libicu*.so.*; do
             if test -f "$file"; then cp -L "$file" preview/lib/; fi
           done
-          for plugin in platforms xcbglintegrations iconengines imageformats; do
+          for lib in "$QT_ROOT_DIR"/lib/libav*.so.* "$QT_ROOT_DIR"/lib/libsw*.so.*; do
+            if test -f "$lib"; then cp -L "$lib" preview/lib/; fi
+          done
+          for plugin in platforms xcbglintegrations iconengines imageformats multimedia; do
             if test -d "$QT_ROOT_DIR/plugins/$plugin"; then cp -r "$QT_ROOT_DIR/plugins/$plugin" preview/plugins/; fi
           done
           printf '[Paths]\nPlugins = plugins\n' > preview/qt.conf

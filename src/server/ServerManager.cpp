@@ -91,7 +91,7 @@ QString ServerManager::validateDirectory(const QString &directory, const QString
     return {};
 }
 
-QString ServerManager::store(ServerDefinition definition)
+QString ServerManager::store(ServerDefinition definition, QString *savedId)
 {
     if (maintenanceReserved(definition.id)) return tr("An active maintenance operation is using this server.");
     if (!error_.isEmpty())
@@ -114,6 +114,7 @@ QString ServerManager::store(ServerDefinition definition)
             current->replaceDefinition(old);
             return error;
         }
+        if (savedId) *savedId = old.id;
     } else {
         definition.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         definition.created = QDateTime::currentDateTimeUtc();
@@ -126,6 +127,7 @@ QString ServerManager::store(ServerDefinition definition)
             activeId_ = oldActive;
             return error;
         }
+        if (savedId) *savedId = id;
         emit activeChanged();
     }
     emit changed();
@@ -221,7 +223,8 @@ bool ServerManager::directoryInUse(const QString &directory)
     bool found = false;
     if (Process32FirstW(snapshot, &entry)) {
         do {
-            if (QString::fromWCharArray(entry.szExeFile).compare("bedrock_server.exe", Qt::CaseInsensitive) != 0)
+            const auto image = QString::fromWCharArray(entry.szExeFile).toLower();
+            if (image != "bedrock_server.exe" && image != "endstone.exe")
                 continue;
             const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
             if (!process)
@@ -243,7 +246,16 @@ bool ServerManager::directoryInUse(const QString &directory)
         if (!numeric) continue;
         const auto proc = QStringLiteral("/proc/%1/").arg(pid);
         QFile comm(proc + "comm");
-        if (!comm.open(QIODevice::ReadOnly) || comm.read(64).trimmed() != "bedrock_server") continue;
+        if (!comm.open(QIODevice::ReadOnly)) continue;
+        const auto image = comm.read(64).trimmed();
+        if (image != "bedrock_server" && image != "endstone") {
+            if (!image.startsWith("python")) continue;
+            QFile arguments(proc + "cmdline");
+            if (!arguments.open(QIODevice::ReadOnly)) continue;
+            const auto words = arguments.read(16384).split('\0');
+            const auto module = words.indexOf("-m");
+            if (module < 0 || words.value(module + 1) != "endstone") continue;
+        }
         if (serverPathKey(QFileInfo(proc + "cwd").symLinkTarget()) == root) return true;
     }
     return false;
@@ -268,23 +280,32 @@ QString ServerManager::launchError(const ServerProcess &server) const
     const auto properties = readServerProperties(def.directory);
     const int ipv4 = properties.value("server-port", QString::number(def.port)).toInt();
     const int ipv6 = properties.value("server-portv6", QString::number(def.ipv6Port)).toInt();
+    const QHostAddress configured(properties.value("server-ip").trimmed());
+    const QHostAddress bindV4 = configured.protocol() == QAbstractSocket::IPv4Protocol ? configured : QHostAddress(QHostAddress::AnyIPv4);
+    const QHostAddress bindV6 = configured.protocol() == QAbstractSocket::IPv6Protocol ? configured : QHostAddress(QHostAddress::AnyIPv6);
     for (const auto *other : servers_) {
         if (other == &server || !other->running())
             continue;
         const auto &config = other->definition();
         const auto current = readServerProperties(config.directory);
-        if (current.value("server-port", QString::number(config.port)).toInt() == ipv4
-            || current.value("server-portv6", QString::number(config.ipv6Port)).toInt() == ipv6)
+        const QHostAddress otherAddress(current.value("server-ip").trimmed());
+        const auto overlapsBind = [&](QAbstractSocket::NetworkLayerProtocol protocol) {
+            return configured.protocol() != protocol || otherAddress.protocol() != protocol || configured == otherAddress
+                || configured == QHostAddress::AnyIPv4 || otherAddress == QHostAddress::AnyIPv4
+                || configured == QHostAddress::AnyIPv6 || otherAddress == QHostAddress::AnyIPv6;
+        };
+        if ((current.value("server-port", QString::number(config.port)).toInt() == ipv4 && overlapsBind(QAbstractSocket::IPv4Protocol))
+            || (current.value("server-portv6", QString::number(config.ipv6Port)).toInt() == ipv6 && overlapsBind(QAbstractSocket::IPv6Protocol)))
             return tr("A running managed server uses one of these ports.");
     }
     QUdpSocket v4, v6;
     if (ipv4 < 1 || ipv4 > 65535 || ipv6 < 1 || ipv6 > 65535
-        || !v4.bind(QHostAddress::AnyIPv4, static_cast<quint16>(ipv4), QUdpSocket::DontShareAddress)
-        || !v6.bind(QHostAddress::AnyIPv6, static_cast<quint16>(ipv6), QUdpSocket::DontShareAddress))
+        || !v4.bind(bindV4, static_cast<quint16>(ipv4), QUdpSocket::DontShareAddress)
+        || !v6.bind(bindV6, static_cast<quint16>(ipv6), QUdpSocket::DontShareAddress))
         return tr("A configured Bedrock UDP port is invalid or already in use (%1 / %2).").arg(ipv4).arg(ipv6);
     if (properties.value("transport", "nethernet") == "nethernet") {
         QTcpServer tcp;
-        if (!tcp.listen(QHostAddress::AnyIPv4, static_cast<quint16>(ipv4)))
+        if (!tcp.listen(bindV4, static_cast<quint16>(ipv4)))
             return tr("The configured NetherNet TCP port %1 is already in use.").arg(ipv4);
     }
     return {};

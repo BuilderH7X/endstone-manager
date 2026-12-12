@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 0.8.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 0.9.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -19,7 +19,7 @@ set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(miniz yaml-cpp tomlplusplus)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Concurrent Network Widgets Svg)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Concurrent Network Widgets Svg OPTIONAL_COMPONENTS Multimedia)
 qt_standard_project_setup()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,6 +45,7 @@ qt_add_executable(EndstoneManager WIN32
     src/server/ServerProcess.hpp
     src/services/ServerInstaller.cpp
     src/services/CompanionInstaller.cpp
+    src/services/Diagnostics.cpp
     src/content/PackageArchive.cpp
     src/content/ContentTransaction.cpp
     src/content/BedrockPacks.cpp
@@ -53,12 +54,16 @@ qt_add_executable(EndstoneManager WIN32
     src/content/ServerFiles.cpp
     src/content/Worlds.cpp
     src/content/Backups.cpp
+    src/content/WorldDatabase.cpp
     src/services/Maintenance.cpp
     src/services/ServerInstaller.hpp
     src/ui/MainWindow.cpp
     src/ui/animations/PageTransition.cpp
     src/ui/components/Artwork.cpp
     src/ui/components/Controls.cpp
+    src/ui/components/SoundManager.cpp
+    src/ui/components/SoundManager.hpp
+    src/ui/animations/FeedbackParticles.cpp
     src/ui/components/PerformanceGraph.cpp
     src/ui/components/Sidebar.cpp
     src/ui/pages/Dashboard.cpp
@@ -77,12 +82,17 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/Servers.cpp
     src/ui/pages/ServerWizard.cpp
     src/ui/pages/Settings.cpp
+    src/ui/pages/DiagnosticsCenter.cpp
     src/ui/themes/Theme.cpp
 )
 target_include_directories(EndstoneManager PRIVATE src shared)
 target_compile_definitions(EndstoneManager PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_link_libraries(EndstoneManager PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::Svg
     miniz yaml-cpp::yaml-cpp tomlplusplus::tomlplusplus)
+if(TARGET Qt6::Multimedia)
+    target_link_libraries(EndstoneManager PRIVATE Qt6::Multimedia)
+    target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_HAS_MULTIMEDIA)
+endif()
 if(WIN32)
     enable_language(RC)
     target_sources(EndstoneManager PRIVATE resources/icons/application.rc)
@@ -110,12 +120,16 @@ qt_add_resources(EndstoneManager "interface"
         resources/artwork/empty_files.png resources/artwork/empty_companion.png resources/artwork/empty_performance.png
         resources/artwork/empty_scheduler.png
 )
+file(GLOB_RECURSE endstone_sound_files CONFIGURE_DEPENDS "resources/audio/*.wav")
+qt_add_resources(EndstoneManager "sound_effects" PREFIX "/" BASE resources
+    FILES ${endstone_sound_files} resources/audio/manifest.json)
 
 include(CTest)
 if(BUILD_TESTING)
     add_executable(EndstoneServerFixture tests/ServerFixture.cpp)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
-        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp tests/Phase8Maintenance.cpp)
+        tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp
+        tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -134,7 +148,11 @@ if(BUILD_TESTING)
     add_test(NAME phase6-content COMMAND EndstoneManager --content-test)
     add_test(NAME phase7-workspace COMMAND EndstoneManager --workspace-test)
     add_test(NAME phase8-maintenance COMMAND EndstoneManager --maintenance-test)
-    set_tests_properties(phase6-content phase7-workspace phase8-maintenance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME live-database-backup COMMAND EndstoneManager --live-database-test $<TARGET_FILE:EndstoneServerFixture>)
+    add_test(NAME phase9-polish COMMAND EndstoneManager --polish-test)
+    add_test(NAME phase9-interaction COMMAND EndstoneManager --polish-interaction $<TARGET_FILE:EndstoneServerFixture> 2)
+    set_tests_properties(phase6-content phase7-workspace phase8-maintenance phase9-polish phase9-interaction live-database-backup PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     set_tests_properties(phase5-protocol phase5-player-model PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     set(ENDSTONE_TEST_PYTHON "" CACHE FILEPATH "Python for opt-in official Endstone integration tests")
     if(ENDSTONE_TEST_PYTHON)
