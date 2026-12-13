@@ -283,15 +283,22 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     connect(export_, &QPushButton::clicked, this, &Dashboard::exportResources);
     connect(metric_, &QComboBox::currentIndexChanged, this, [this] { updateResources(true); });
     connect(range_, &QComboBox::currentIndexChanged, this, [this] { updateResources(true); });
-    connect(&monitor_, &MonitoringService::sampled, this, [this] { updateResources(); });
+    renderTimer_.setSingleShot(true);
+    renderTimer_.setInterval(100);
+    connect(&renderTimer_, &QTimer::timeout, this, [this] {
+        if (!isVisible()) return;
+        updateMetrics();
+        updateResources();
+    });
+    const auto requestRender = [this] {
+        if (isVisible() && !renderTimer_.isActive()) renderTimer_.start();
+    };
+    connect(&monitor_, &MonitoringService::sampled, this, requestRender);
     connect(&monitor_, &MonitoringService::advisory, this, [this](const QString &message) {
         if (server_ && message.startsWith(server_->definition().name + " · ")) activity(message.section(" · ", 1));
     });
-    connect(&monitor_, &MonitoringService::gameplaySampled, this, [this](const QString &id) {
-        if (server_ && server_->definition().id == id && isVisible()) {
-            updateMetrics();
-            if (metric_->currentIndex() >= int(PerformanceGraph::Metric::Tps)) updateResources();
-        }
+    connect(&monitor_, &MonitoringService::gameplaySampled, this, [this, requestRender](const QString &id) {
+        if (server_ && server_->definition().id == id) requestRender();
     });
     connect(&monitor_, &MonitoringService::storageChanged, this, &Dashboard::updateStorage);
     connect(&monitor_, &MonitoringService::preferencesChanged, this, [this] {
@@ -759,6 +766,7 @@ void Dashboard::refreshActivity()
 
 void Dashboard::hideEvent(QHideEvent *event)
 {
+    renderTimer_.stop();
     counters_.stop();
     QWidget::hideEvent(event);
 }

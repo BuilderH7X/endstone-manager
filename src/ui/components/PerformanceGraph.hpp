@@ -36,7 +36,7 @@ private:
     QString axisLabel(int axis, std::optional<double> value) const;
     QString seriesName(int axis) const;
     QRectF plot() const;
-    std::vector<Point> points_;
+    std::vector<Point> points_, bucket_;
     std::array<double, 2> scale_{100, 1};
     std::array<Stats, 2> stats_{};
     Theme theme_ = Theme::make(false);

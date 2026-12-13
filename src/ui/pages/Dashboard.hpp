@@ -4,6 +4,7 @@
 #include "monitoring/MonitoringService.hpp"
 #include "ui/themes/Theme.hpp"
 
+#include <QTimer>
 #include <QVariantAnimation>
 #include <QWidget>
 #include <array>
@@ -77,6 +78,7 @@ private:
     ActionButton *refreshDisk_, *export_, *alerts_, *more_;
     ActionButton *performancePage_, *clearPreview_, *exportConsole_;
     QVariantAnimation counters_;
+    QTimer renderTimer_;
     std::array<std::optional<double>, 4> displayed_{}, targets_{}, from_{};
     bool switched_ = true;
     bool exporting_ = false;

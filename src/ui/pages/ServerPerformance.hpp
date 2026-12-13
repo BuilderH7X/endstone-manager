@@ -3,6 +3,7 @@
 #include "monitoring/MonitoringService.hpp"
 #include "ui/themes/Theme.hpp"
 #include <QJsonObject>
+#include <QTimer>
 #include <QWidget>
 
 class ServerManager;
@@ -36,6 +37,8 @@ private:
     QLabel *summary_, *comparison_;
     QComboBox *range_, *metric_;
     QLineEdit *workload_;
+    QTimer renderTimer_;
+    bool displayPaused_ = false;
     QListWidget *timeline_;
     QHash<QString, QStringList> liveEvents_;
     std::optional<Capture> baseline_, after_;

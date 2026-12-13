@@ -32,7 +32,10 @@ void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qin
                                   Metric metric, bool perCore, bool privateMemory, bool transition)
 {
     const bool hadPoints = !points_.empty();
-    previousNow_ = transition ? now : qMax(now - interval, now_);
+    const auto currentViewport = animation_.state() == QAbstractAnimation::Running
+        ? previousNow_ + qRound64((now_ - previousNow_) * animation_.currentValue().toDouble())
+        : now_;
+    previousNow_ = transition || !hadPoints ? now : qBound(now - interval, currentViewport, now);
     now_ = now;
     range_ = seconds;
     metric_ = metric;
@@ -61,7 +64,8 @@ void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qin
         }
         return {};
     };
-    std::vector<Point> bucket;
+    auto &bucket = bucket_;
+    bucket.clear();
     const qint64 bucketMs = qMax<qint64>(interval, seconds * 1000LL / qMax(90, width() / 3));
     // Keep endpoints and both series' extrema in each bucket.
     const auto flush = [&] {
@@ -112,8 +116,10 @@ void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qin
     }
     if (metric == Metric::Tps || metric == Metric::Mspt) scale_[0] = scale_[1] = qMax(scale_[0], scale_[1]);
     animation_.stop();
-    if (animated_ && isVisible() && !points_.empty()) animation_.start();
-    else if (hadPoints || !points_.empty() || transition) update();
+    if (animated_ && isVisible() && !points_.empty() && now_ > previousNow_) {
+        animation_.setDuration(static_cast<int>(qBound<qint64>(16, now_ - previousNow_, 280)));
+        animation_.start();
+    } else if (hadPoints || !points_.empty() || transition) update();
 }
 
 QRectF PerformanceGraph::plot() const { return QRectF(rect()).adjusted(68, 13, -72, -48); }

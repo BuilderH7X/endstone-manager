@@ -4,6 +4,7 @@
 #include "ui/components/PerformanceGraph.hpp"
 #include "ui/components/Sidebar.hpp"
 #include "ui/pages/Dashboard.hpp"
+#include "ui/pages/ServerPerformance.hpp"
 
 #include <QComboBox>
 #include <QDeadlineTimer>
@@ -12,6 +13,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QHBoxLayout>
+#include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QWindow>
@@ -178,6 +180,18 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
             return sample.monotonicMs > time && sample.process.workingSet.has_value();
         }) : 0;
     };
+    {
+        ServerPerformance performance(manager, monitor);
+        performance.show();
+        auto *pause = performance.findChild<QPushButton *>("pausePerformanceCharts");
+        if (!pause) return fail("performance display pause control missing");
+        pause->click();
+        const auto pausedAt = monitor.now();
+        if (!pause->isChecked() || !until([&] { return samplesAfter(pausedAt) >= 2; }, 2500))
+            return fail("pausing charts interrupted actual resource sampling");
+        pause->click();
+        if (pause->isChecked()) return fail("performance display did not resume");
+    }
     prefs.interval = 50;
     prefs.save();
     const auto fastStart = monitor.now();

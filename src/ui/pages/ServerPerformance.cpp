@@ -24,10 +24,9 @@ QString number(const QJsonValue &val, int decimals = 2)
     return val.isDouble() ? QString::number(val.toDouble(), 'f', decimals) : QStringLiteral("N/A");
 }
 QJsonValue reading(std::optional<double> value) { return value ? QJsonValue(*value) : QJsonValue(); }
-double percentile(QList<double> values, double percentage)
+double percentile(const QList<double> &sorted, double percentage)
 {
-    std::ranges::sort(values);
-    return values[qMax(0, int(std::ceil(values.size() * percentage)) - 1)];
+    return sorted[qMax(0, int(std::ceil(sorted.size() * percentage)) - 1)];
 }
 }
 
@@ -71,6 +70,19 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     metric_->setCurrentIndex(int(PerformanceGraph::Metric::Tps));
     selections->addWidget(metric_);
     selections->addWidget(range_);
+    auto *pause = new ActionButton(tr("Pause charts"));
+    pause->setObjectName("pausePerformanceCharts");
+    pause->setCheckable(true);
+    pause->setToolTip(tr("Pause the display while measurements continue."));
+    selections->addWidget(pause);
+    connect(pause, &QPushButton::toggled, this, [this, pause](bool paused) {
+        displayPaused_ = paused;
+        renderTimer_.stop();
+        pause->setText(paused ? tr("Resume charts") : tr("Pause charts"));
+        range_->setEnabled(!paused);
+        metric_->setEnabled(!paused);
+        if (!paused && isVisible()) refresh();
+    });
     selections->addStretch();
     layout->addLayout(selections);
     auto *graphs = new QHBoxLayout;
@@ -115,8 +127,13 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     connect(save, &QPushButton::clicked, this, &ServerPerformance::exportReport);
     connect(range_, &QComboBox::currentIndexChanged, this, &ServerPerformance::refresh);
     connect(metric_, &QComboBox::currentIndexChanged, this, &ServerPerformance::refresh);
-    connect(&manager_, &ServerManager::activeChanged, this, [this] {
-        if (isVisible()) { refresh(); refreshTimeline(); }
+    connect(&manager_, &ServerManager::activeChanged, this, [this, pause] {
+        const auto wasPaused = pause->isChecked();
+        pause->setChecked(false);
+        if (isVisible()) {
+            if (!wasPaused) refresh();
+            refreshTimeline();
+        }
     });
     const auto record = [this](ServerProcess *server, const QString &message) {
         if (!server) return;
@@ -145,9 +162,15 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
                 break;
             }
     });
-    connect(&monitor_, &MonitoringService::sampled, this, [this] { if (isVisible()) refresh(); });
-    connect(&monitor_, &MonitoringService::gameplaySampled, this, [this](const QString &id) {
-        if (isVisible() && manager_.active() && manager_.active()->definition().id == id) refresh();
+    renderTimer_.setSingleShot(true);
+    renderTimer_.setInterval(250);
+    connect(&renderTimer_, &QTimer::timeout, this, [this] { if (isVisible()) refresh(); });
+    const auto schedule = [this] {
+        if (isVisible() && !displayPaused_ && !renderTimer_.isActive()) renderTimer_.start();
+    };
+    connect(&monitor_, &MonitoringService::sampled, this, schedule);
+    connect(&monitor_, &MonitoringService::gameplaySampled, this, [this, schedule](const QString &id) {
+        if (manager_.active() && manager_.active()->definition().id == id) schedule();
     });
 }
 
@@ -189,6 +212,7 @@ void ServerPerformance::refreshTimeline()
 
 void ServerPerformance::refresh()
 {
+    if (displayPaused_) return;
     auto *server = manager_.active();
     const auto *data = server ? monitor_.data(server->definition().id) : nullptr;
     static const std::deque<ResourceSample> empty;
@@ -210,6 +234,7 @@ void ServerPerformance::refresh()
     QList<double> sampled;
     for (auto it = history.rbegin(); it != history.rend() && now - it->monotonicMs <= seconds * 1000LL; ++it)
         if (it->gameplay && it->gameplay->mspt) sampled.append(*it->gameplay->mspt);
+    std::ranges::sort(sampled);
     summary_->setText(tr("%1 · %2 · %3\nGameplay  TPS %4 · average %5 · session low %6   |   MSPT %7 ms · average %8 · session peak %9"
         "\nSampled MSPT p95 %10 · p99 %11   |   Tick usage %12 · budget %13 · Players %14 · Ping %15 ms"
         "\nProcess tree  CPU %16 · RAM %17 · processes %18 · read %19 · write %20")
@@ -263,8 +288,9 @@ void ServerPerformance::capture(bool baseline)
     const auto average = [](double sum, int count) { return count ? QJsonValue(sum / count) : QJsonValue(); };
     double tickSum = 0;
     for (double value : tick) tickSum += value;
+    std::ranges::sort(tick);
     result.summary = {{"tps", average(tpsSum, tpsCount)}, {"mspt", average(tickSum, tick.size())},
-        {"peakMspt", *std::ranges::max_element(tick)}, {"p95Mspt", tick.size() >= 20 ? QJsonValue(percentile(tick, .95)) : QJsonValue()},
+        {"peakMspt", tick.back()}, {"p95Mspt", tick.size() >= 20 ? QJsonValue(percentile(tick, .95)) : QJsonValue()},
         {"players", average(playerSum, playerCount)}, {"ping", average(pingSum, pingCount)}, {"cpu", average(cpuSum, cpuCount)},
         {"workingSetBytes", average(ramSum, ramCount)}, {"readBytesPerSecond", average(readSum, reads)},
         {"writeBytesPerSecond", average(writeSum, writes)}, {"samples", int(tick.size())}, {"durationMs", last - first}};
