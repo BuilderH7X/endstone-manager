@@ -434,6 +434,9 @@ void ServerWizard::inspectDirectory()
     detected_->setText(tr("Detected %1 properties, %2 world folders, %3 plugin entries.\nLaunch scripts: %4\nLatest log: %5")
         .arg(properties.size()).arg(worlds).arg(plugins)
         .arg(scripts.isEmpty() ? tr("none") : scripts.join(", "), lastLogs.value(0, tr("none"))));
+    const auto leviLamina = ServerInstaller::leviLaminaVersion(path);
+    if (!leviLamina.isEmpty())
+        detected_->setText(detected_->text() + "\n" + tr("Detected LeviLamina %1 files for Windows x64.").arg(leviLamina));
     if (name_->text().isEmpty())
         name_->setText(properties.value("server-name", dir.dirName()));
     if (executable_->text().isEmpty())

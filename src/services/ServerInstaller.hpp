@@ -26,6 +26,7 @@ public:
     void cancel();
     static QStringList pythonCandidates();
     static QStringList endstoneCandidates(const QString &directory);
+    static QString leviLaminaVersion(const QString &directory);
     static Release recommendedRelease();
 
 signals:

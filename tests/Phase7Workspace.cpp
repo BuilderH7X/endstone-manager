@@ -1,6 +1,7 @@
 #include "content/ContentTransaction.hpp"
 #include "content/ServerFiles.hpp"
 #include "content/Worlds.hpp"
+#include "services/ServerInstaller.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/components/Artwork.hpp"
 
@@ -75,6 +76,17 @@ int runPhase7Workspace()
         || !content::Transaction::rollbackLatest(server.directory).isEmpty()
         || !QFileInfo(root.filePath("expanded/copy/renamed.json")).isFile())
         return fail("File operation, validation, ZIP round trip, or recovery failed.");
+    const QDir levi(temp.filePath("levi-layout"));
+    const auto manifest = levi.filePath("mods/LeviLamina/manifest.json");
+    if (!QDir().mkpath(levi.filePath("mods/LeviLamina"))
+        || !content::saveBytes(levi.filePath("mods/LeviLamina/LeviLamina.dll"), "layout fixture")
+        || !content::saveBytes(manifest, R"({"name":"LeviLamina","entry":"LeviLamina.dll","version":"26.60.14","type":"preload-native"})")
+        || !ServerInstaller::leviLaminaVersion(levi.path()).isEmpty()
+        || !content::saveBytes(levi.filePath("bedrock_server_mod.exe"), "layout fixture")
+        || ServerInstaller::leviLaminaVersion(levi.path()) != "26.60.14"
+        || !content::saveBytes(manifest, R"({"name":"LeviLamina","entry":"../invalid.dll","version":"26.60.14","type":"preload-native"})")
+        || !ServerInstaller::leviLaminaVersion(levi.path()).isEmpty())
+        return fail("LeviLamina layout detection accepted incomplete or malformed metadata.");
     const auto importDirectory = temp.filePath("external-import");
     const auto importFile = temp.filePath("external.txt");
     if (!QDir().mkdir(importDirectory) || !content::saveBytes(importDirectory + "/readme.txt", "folder import")

@@ -32,14 +32,14 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 
 | Brief item | Status |
 | --- | --- |
-| 15. Add LeviLamina as a fully supported server loader | Pending |
-| 16. Loader-aware Quick Setup | Pending |
+| 15. Add LeviLamina as a fully supported server loader | Windows x64 manifest and prepared server layout can be identified during import. Launch and management verification pending. |
+| 16. Loader-aware Quick Setup | Official Lip dry run resolved the pinned LeviLamina and Bedrock combination. In-app setup and runtime verification pending. |
 | 17. Optional Endstone Optimizer installation | Stable package selection and legacy report reading passed on Windows and Linux with and without Optimizer. The verified selection is on Manager main. Update and removal coverage remains pending. |
 | 18. Optional LeviOptimize installation | Pending |
 | 19. Optional LeviAntiCheat installation | Pending |
 | 20. Optional LeviStone support | Pending |
 | 21. Unified plugin and mod management | Pending |
-| 22. Lip integration and dependency resolution | Pending |
+| 22. Lip integration and dependency resolution | Windows dry run resolved six pinned or reported dependencies. Review and real setup pending. |
 | 23. Native LeviLamina telemetry companion | Pending |
 | 24. Loader migration | Pending |
 

@@ -1,5 +1,7 @@
 #include "services/ServerInstaller.hpp"
 #include "services/Diagnostics.hpp"
+#include "content/ContentTransaction.hpp"
+#include "content/PackageArchive.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -168,6 +170,24 @@ QStringList ServerInstaller::pythonCandidates()
     });
     paths.removeDuplicates();
     return paths;
+}
+
+QString ServerInstaller::leviLaminaVersion(const QString &directory)
+{
+    const QDir root(directory);
+    const auto manifest = QStringLiteral("mods/LeviLamina/manifest.json");
+    for (const auto &relative : {manifest, QStringLiteral("mods/LeviLamina/LeviLamina.dll"),
+                                 QStringLiteral("bedrock_server_mod.exe")}) {
+        if (!content::pathWithoutLinks(directory, relative) || !QFileInfo(root.filePath(relative)).isFile())
+            return {};
+    }
+    const auto metadata = QJsonDocument::fromJson(content::boundedRead(root.filePath(manifest), 16 * 1024)).object();
+    const auto version = metadata.value("version").toString();
+    static const QRegularExpression versionPattern(QStringLiteral(R"(^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$)"));
+    if (metadata.value("name").toString() != "LeviLamina" || metadata.value("entry").toString() != "LeviLamina.dll"
+        || metadata.value("type").toString() != "preload-native" || !versionPattern.match(version).hasMatch())
+        return {};
+    return version;
 }
 
 QStringList ServerInstaller::endstoneCandidates(const QString &directory)
