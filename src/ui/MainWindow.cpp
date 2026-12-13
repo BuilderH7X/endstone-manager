@@ -65,6 +65,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
 
     shell_ = new QWidget;
     shell_->setObjectName("shell");
+    shell_->setAttribute(Qt::WA_StyledBackground);
     shell_->setMouseTracking(true);
     shell_->installEventFilter(this);
     setCentralWidget(shell_);
@@ -92,6 +93,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     workspace->addWidget(sidebar_);
     auto *pageHost = new QWidget;
     pageHost->setObjectName("pageHost");
+    pageHost->setAttribute(Qt::WA_StyledBackground);
     auto *pageLayout = new QVBoxLayout(pageHost);
     pageLayout->setContentsMargins(0, 0, 0, 0);
     stack_ = new QStackedWidget;
@@ -415,17 +417,19 @@ void MainWindow::navigate(Page page)
         stack_->addWidget(selected);
     }
     const int direction = page >= page_ ? 1 : -1;
-    page_ = page;
-    stack_->setCurrentWidget(selected);
-    sidebar_->select(page);
     const auto pixels = qreal(stack_->width()) * stack_->height() * devicePixelRatioF() * devicePixelRatioF();
+    QPixmap outgoing;
     if (animationsEnabled() && isVisible() && !isMinimized() && pixels <= 4500000) {
         QElapsedTimer timer;
         timer.start();
-        transition_->play(stack_->grab(), theme_.background, direction);
+        outgoing = stack_->grab();
         Diagnostics::record(Diagnostics::Level::Debug, Diagnostics::Area::Interface, "UI-002",
                             "Captured a page transition frame.", timer.elapsed());
     }
+    page_ = page;
+    stack_->setCurrentWidget(selected);
+    sidebar_->select(page);
+    transition_->play(outgoing, direction);
 }
 
 void MainWindow::applyAppearance()
@@ -658,7 +662,13 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
     dialog->setObjectName("confirmation");
     dialog->setWindowTitle(title);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    auto *layout = new QVBoxLayout(dialog);
+    dialog->setAttribute(Qt::WA_StyledBackground);
+    theme_.apply(dialog);
+    auto *outer = new QVBoxLayout(dialog);
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto *content = new QWidget(dialog);
+    outer->addWidget(content);
+    auto *layout = new QVBoxLayout(content);
     layout->setContentsMargins(20, 18, 20, 16);
     layout->setSpacing(14);
     layout->addWidget(label(title, "section"));
@@ -687,8 +697,8 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
     cancel->setDefault(true);
     if (animationsEnabled()) {
         const QPoint center = dialog->pos();
-        auto *opacity = new QGraphicsOpacityEffect(dialog);
-        dialog->setGraphicsEffect(opacity);
+        auto *opacity = new QGraphicsOpacityEffect(content);
+        content->setGraphicsEffect(opacity);
         auto *group = new QParallelAnimationGroup(dialog);
         auto *slide = new QPropertyAnimation(dialog, "pos", group);
         slide->setStartValue(center + QPoint(0, 10));
@@ -699,8 +709,8 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
         fade->setStartValue(0.4);
         fade->setEndValue(1.0);
         fade->setDuration(165);
-        connect(group, &QParallelAnimationGroup::finished, dialog, [dialog] {
-            dialog->setGraphicsEffect(nullptr);
+        connect(group, &QParallelAnimationGroup::finished, content, [content] {
+            content->setGraphicsEffect(nullptr);
         });
         group->start(QAbstractAnimation::DeleteWhenStopped);
     }

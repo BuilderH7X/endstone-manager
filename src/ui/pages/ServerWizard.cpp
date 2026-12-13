@@ -98,6 +98,8 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     stepLabel_ = label({}, "caption");
     layout->addWidget(stepLabel_);
     auto *host = new QWidget;
+    host->setObjectName("wizardPageHost");
+    host->setAttribute(Qt::WA_StyledBackground);
     auto *hostLayout = new QVBoxLayout(host);
     hostLayout->setContentsMargins(0, 0, 0, 0);
     steps_ = new QStackedWidget;
@@ -446,6 +448,10 @@ void ServerWizard::changeStep(int index)
                              tr("Installation and validation"), tr("Server ready")};
     const int before = steps_->currentIndex();
     transition_->finish();
+    const auto pixels = qreal(steps_->width()) * steps_->height() * devicePixelRatioF() * devicePixelRatioF();
+    QPixmap outgoing;
+    if (animated_ && isVisible() && before != index && pixels <= 4500000)
+        outgoing = steps_->grab();
     steps_->setCurrentIndex(index);
     stepLabel_->setText(tr("Step %1 of 5 · %2").arg(index + 1).arg(titles[index]));
     const bool create = mode_ == Mode::Create;
@@ -460,8 +466,7 @@ void ServerWizard::changeStep(int index)
     quickInstall_->setVisible(create && index == 0);
     if (create && index == 0) quickInstall_->setDefault(true);
     cancel_->setVisible(index < 4);
-    if (animated_ && isVisible() && before != index)
-        transition_->play(steps_->grab(), theme_.card, index > before ? 1 : -1);
+    transition_->play(outgoing, index > before ? 1 : -1);
 }
 
 ServerProperties ServerWizard::properties() const

@@ -19,7 +19,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 
 | Brief item | Status |
 | --- | --- |
-| 7. Fix animation flickering | Pending |
+| 7. Fix animation flickering | Page and wizard transitions preserve the themed surface. Confirmation fades affect dialog content. Automated offscreen coverage added. Native desktop verification pending. |
 | 8. Automatic companion detection | Pending |
 | 9. Faster actual telemetry sampling | Resource cadence and minimized throttling implemented with a process-reading regression test. Engine cadence and measured overhead pending. |
 | 10. Smooth real-time performance graphs | Pending |

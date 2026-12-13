@@ -1,11 +1,13 @@
 #include "ui/animations/PageTransition.hpp"
 
+#include <QEvent>
 #include <QPainter>
 
 PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_TransparentForMouseEvents);
-    setAttribute(Qt::WA_OpaquePaintEvent);
+    setAttribute(Qt::WA_NoSystemBackground);
+    parent->installEventFilter(this);
     animation_.setStartValue(0.0);
     animation_.setEndValue(1.0);
     animation_.setDuration(210);
@@ -15,13 +17,11 @@ PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
     hide();
 }
 
-void PageTransition::play(const QPixmap &frame, const QColor &background, int direction)
+void PageTransition::play(const QPixmap &outgoing, int direction)
 {
-    finish();
-    if (frame.isNull())
-        return;
-    frame_ = frame;
-    background_ = background;
+    if (outgoing.isNull()) return;
+    animation_.stop();
+    frame_ = outgoing;
     direction_ = direction;
     setGeometry(parentWidget()->rect());
     raise();
@@ -36,11 +36,18 @@ void PageTransition::finish()
     frame_ = {};
 }
 
+bool PageTransition::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == parentWidget() && isVisible()
+        && (event->type() == QEvent::Resize || event->type() == QEvent::Hide))
+        finish();
+    return QWidget::eventFilter(object, event);
+}
+
 void PageTransition::paintEvent(QPaintEvent *)
 {
-    QPainter painter(this);
-    painter.fillRect(rect(), background_);
     const double progress = animation_.currentValue().toDouble();
-    painter.setOpacity(progress);
-    painter.drawPixmap(QPointF(22 * direction_ * (1 - progress), 0), frame_);
+    QPainter painter(this);
+    painter.setOpacity(1 - progress);
+    painter.drawPixmap(QPointF(-22 * direction_ * progress, 0), frame_);
 }

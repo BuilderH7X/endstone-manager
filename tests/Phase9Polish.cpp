@@ -6,6 +6,8 @@
 #include "ui/MainWindow.hpp"
 #include "ui/components/SoundManager.hpp"
 #include "ui/animations/FeedbackParticles.hpp"
+#include "ui/animations/PageTransition.hpp"
+#include "ui/themes/Theme.hpp"
 
 #include <QApplication>
 #include <QComboBox>
@@ -16,6 +18,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPalette>
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -41,6 +44,30 @@ int fail(const char *reason)
 
 int runPhase9Polish()
 {
+    for (const auto light : {false, true}) {
+        QWidget surface;
+        const auto theme = Theme::make(light);
+        auto palette = surface.palette();
+        palette.setColor(QPalette::Window, theme.background);
+        surface.setPalette(palette);
+        surface.setAutoFillBackground(true);
+        surface.resize(180, 100);
+        PageTransition transition(&surface);
+        surface.show();
+        QApplication::processEvents();
+        QPixmap outgoing(90, 100);
+        outgoing.fill(theme.accent);
+        transition.play(outgoing, 1);
+        const auto frame = surface.grab();
+        const auto image = frame.toImage();
+        const auto scale = frame.devicePixelRatio();
+        if (image.pixelColor(qRound(145 * scale), qRound(50 * scale)) != theme.background)
+            return fail("Transition exposed a background outside the active theme.");
+        transition.play(outgoing, -1);
+        surface.resize(200, 110);
+        QApplication::processEvents();
+        if (transition.isVisible()) return fail("Resizing retained an obsolete transition frame.");
+    }
     const QTemporaryDir temp;
     const auto logs = temp.filePath("diagnostics");
     const auto zip = temp.filePath("support.zip");

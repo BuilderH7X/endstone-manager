@@ -309,7 +309,7 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
         pageProbe.clock.restart();
         benchmark.restart();
         for (int i = 0; i < 10; ++i) {
-            page.play(snapshot, Theme::make(false).background, 1);
+            page.play(snapshot, 1);
             until([&] { return benchmark.elapsed() >= (i + 1) * 230; }, 500);
         }
         page.removeEventFilter(&pageProbe);

@@ -1,5 +1,6 @@
 QWidget { color: @TEXT@; font-family: "Segoe UI"; font-size: 13px; }
 QWidget#shell, QWidget#pageHost, QWidget#pageRoot { background: @BACKGROUND@; }
+QWidget#wizardPageHost { background: @CARD@; }
 QDialog#diagnosticsCenter, QDialog#diagnosticsBundle, QDialog#soundSettings, QDialog#productDialog { background: @BACKGROUND@; }
 QDialog#soundSettings QTimeEdit, QLineEdit#diagnosticsSearch {
     background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; padding: 5px 8px;
