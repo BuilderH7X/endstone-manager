@@ -224,7 +224,7 @@ bool ServerManager::directoryInUse(const QString &directory)
     if (Process32FirstW(snapshot, &entry)) {
         do {
             const auto image = QString::fromWCharArray(entry.szExeFile).toLower();
-            if (image != "bedrock_server.exe" && image != "endstone.exe")
+            if (image != "bedrock_server.exe" && image != "bedrock_server_mod.exe" && image != "endstone.exe")
                 continue;
             const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
             if (!process)

@@ -41,7 +41,7 @@ private:
     bool completing_ = false;
     bool quick_ = false;
     bool optionalInstallRunning_ = false;
-    QString savedId_;
+    QString savedId_, suggestedExecutable_;
     QStringList installationOutput_;
     ServerInstaller installer_;
     QStackedWidget *steps_;

@@ -366,6 +366,7 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
             if (method_->currentIndex() != 2 || definition_.arguments.isEmpty())
                 definition_.arguments = args;
             definition_.endstone = version;
+            definition_.leviLamina.clear();
             if (!minecraft.isEmpty())
                 definition_.minecraft = minecraft;
             definition_.runtime = method_->currentIndex() == 2 ? QString{} : QDir::fromNativeSeparators(python_->text().trimmed());
@@ -439,8 +440,14 @@ void ServerWizard::inspectDirectory()
         detected_->setText(detected_->text() + "\n" + tr("Detected LeviLamina %1 files for Windows x64.").arg(leviLamina));
     if (name_->text().isEmpty())
         name_->setText(properties.value("server-name", dir.dirName()));
-    if (executable_->text().isEmpty())
-        executable_->setText(tools.value(0));
+    auto suggested = tools.value(0);
+#ifdef Q_OS_WIN
+    if (!leviLamina.isEmpty() && suggested.isEmpty())
+        suggested = dir.filePath("bedrock_server_mod.exe");
+#endif
+    if (executable_->text().isEmpty() || executable_->text() == suggestedExecutable_)
+        executable_->setText(suggested);
+    suggestedExecutable_ = suggested;
     qobject_cast<QSpinBox *>(properties_["server-port"])->setValue(properties.value("server-port", "19132").toInt());
     qobject_cast<QSpinBox *>(properties_["server-portv6"])->setValue(properties.value("server-portv6", "19133").toInt());
 }
@@ -582,6 +589,25 @@ void ServerWizard::install()
         definition_.arguments = readArguments(arguments_);
         if (previousExecutable != definition_.executable)
             definition_.runtime.clear();
+        if (serverPathKey(definition_.executable)
+            == serverPathKey(QDir(definition_.directory).filePath("bedrock_server_mod.exe"))) {
+#ifdef Q_OS_WIN
+            definition_.leviLamina = ServerInstaller::leviLaminaVersion(definition_.directory);
+            if (definition_.leviLamina.isEmpty()) {
+                message_->setText(tr("The LeviLamina manifest or required server files are missing or invalid."));
+                back_->setEnabled(true);
+                return;
+            }
+            definition_.endstone.clear();
+            definition_.runtime.clear();
+            save(definition_);
+#else
+            message_->setText(tr("This LeviLamina executable requires native Windows x64."));
+            back_->setEnabled(true);
+#endif
+            return;
+        }
+        definition_.leviLamina.clear();
         if (definition_.arguments.isEmpty()) {
             const auto cli = QFileInfo(definition_.executable).completeBaseName();
             if (cli.compare("endstone", Qt::CaseInsensitive) != 0) {

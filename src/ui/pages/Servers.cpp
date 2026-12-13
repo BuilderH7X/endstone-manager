@@ -203,8 +203,8 @@ public:
         stop_->setEnabled(server_.canStop() || (server_.state() == ServerProcess::State::Error && server_.running()));
         restart_->setEnabled(server_.canRestart());
         edit_->setEnabled(idle);
-        update_->setEnabled(idle);
-        duplicate_->setEnabled(idle);
+        update_->setEnabled(idle && def.leviLamina.isEmpty());
+        duplicate_->setEnabled(idle && def.leviLamina.isEmpty());
         force_->setEnabled(server_.running());
         cancelRetry_->setEnabled(server_.retryPending());
         remove_->setEnabled(idle);

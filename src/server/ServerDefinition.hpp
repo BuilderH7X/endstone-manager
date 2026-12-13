@@ -10,6 +10,7 @@ using ServerProperties = QMap<QString, QString>;
 struct ServerDefinition {
     QString id, name, description, icon, directory, endstone, minecraft, executable, workingDirectory;
     QString runtime; // Python selected for a manager-installed environment.
+    QString leviLamina;
     QString address;
     QString addressWithPort() const;
     QStringList arguments;

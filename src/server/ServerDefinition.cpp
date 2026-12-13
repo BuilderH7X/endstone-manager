@@ -36,7 +36,7 @@ QJsonObject ServerDefinition::toJson() const
     for (auto it = environment.cbegin(); it != environment.cend(); ++it)
         env.insert(it.key(), it.value());
     return {{"id", id}, {"name", name}, {"description", description}, {"icon", icon},
-            {"directory", directory}, {"endstone", endstone}, {"minecraft", minecraft},
+            {"directory", directory}, {"endstone", endstone}, {"levilamina", leviLamina}, {"minecraft", minecraft},
             {"executable", executable}, {"arguments", QJsonArray::fromStringList(arguments)},
             {"workingDirectory", workingDirectory}, {"runtime", runtime}, {"address", address}, {"environment", env},
             {"port", port}, {"ipv6Port", ipv6Port}, {"startupSeconds", startupSeconds},
@@ -55,6 +55,7 @@ ServerDefinition ServerDefinition::fromJson(const QJsonObject &o)
     s.icon = o["icon"].toString();
     s.directory = o["directory"].toString();
     s.endstone = o["endstone"].toString();
+    s.leviLamina = o["levilamina"].toString();
     s.minecraft = o["minecraft"].toString();
     s.executable = o["executable"].toString();
     s.workingDirectory = o["workingDirectory"].toString(s.directory);
@@ -162,6 +163,9 @@ QString ServerDefinition::addressWithPort() const
 
 QString versionSummary(const ServerDefinition &server)
 {
+    if (!server.leviLamina.isEmpty())
+        return QStringLiteral("LeviLamina %1 · Minecraft %2")
+            .arg(server.leviLamina, server.minecraft.isEmpty() ? QStringLiteral("unknown") : server.minecraft);
     return QStringLiteral("Endstone %1 · Minecraft %2")
         .arg(server.endstone.isEmpty() ? QStringLiteral("unknown") : server.endstone,
              server.minecraft.isEmpty() ? QStringLiteral("unknown") : server.minecraft);

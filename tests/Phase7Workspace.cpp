@@ -87,6 +87,12 @@ int runPhase7Workspace()
         || !content::saveBytes(manifest, R"({"name":"LeviLamina","entry":"../invalid.dll","version":"26.60.14","type":"preload-native"})")
         || !ServerInstaller::leviLaminaVersion(levi.path()).isEmpty())
         return fail("LeviLamina layout detection accepted incomplete or malformed metadata.");
+    auto leviDefinition = server;
+    leviDefinition.leviLamina = "26.60.14";
+    const auto restored = ServerDefinition::fromJson(leviDefinition.toJson());
+    if (restored.leviLamina != leviDefinition.leviLamina || !versionSummary(restored).startsWith("LeviLamina 26.60.14")
+        || !ServerDefinition::fromJson(server.toJson()).leviLamina.isEmpty())
+        return fail("LeviLamina version metadata did not preserve existing registry compatibility.");
     const auto importDirectory = temp.filePath("external-import");
     const auto importFile = temp.filePath("external.txt");
     if (!QDir().mkdir(importDirectory) || !content::saveBytes(importDirectory + "/readme.txt", "folder import")
