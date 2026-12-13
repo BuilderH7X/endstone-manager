@@ -537,6 +537,8 @@ void ServerProcess::handleLine(QString line, const QString &source)
         }
     }
     record(source, line);
+    if (ready_ && line.contains(QStringLiteral("Player ")))
+        bedrockQuery_.observeConsoleLine(terminalText(line, false, false).text.trimmed());
     if (ready_ && !line.contains(QStringLiteral("Endstone version:")))
         return;
     line = terminalText(line, false, false).text.trimmed();

@@ -58,6 +58,11 @@ int runPhase5Protocol()
         || query->online != 3 || query->capacity != 10 || BedrockQuery::decodeReply(pong, queryToken + 1)
         || BedrockQuery::decodeReply(QByteArrayView(pong).first(pong.size() - 1), queryToken))
         return failure("Bedrock discovery response, request correlation, or datagram length validation.");
+    if (!BedrockQuery::isPresenceObservation("[INFO] [11:12:13 INFO]: Player Spawned: Fixture player, pfid: 123F")
+        || !BedrockQuery::isPresenceObservation("[11:12:13 INFO]: Player disconnected: Fixture player, xuid: 456")
+        || BedrockQuery::isPresenceObservation("[INFO] Chat: Player disconnected: Fixture player, xuid: 456")
+        || BedrockQuery::isPresenceObservation("Player disconnected: Fixture player, xuid: 456"))
+        return failure("Bedrock console observations must match a bounded server presence message.");
     bridge::Decoder decoder;
     const auto first = bridge::frame(R"({"type":"hello"})");
     const auto second = bridge::frame(R"({"type":"ping","v":1})");

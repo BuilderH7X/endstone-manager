@@ -3,6 +3,7 @@
 #include <QNetworkDatagram>
 #include <QNetworkInterface>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QStringDecoder>
 #include <QtEndian>
 
@@ -55,6 +56,23 @@ void BedrockQuery::setEnabled(bool enabled)
     socket_.abort();
     sentAt_ = -1;
     clearReading();
+}
+
+bool BedrockQuery::isPresenceObservation(const QString &line)
+{
+    static const QRegularExpression presence(QStringLiteral(
+        R"(^(?:\[(?:[\d. /:-]+\s+)?INFO\]:?\s*)+Player (?:Spawned: [^,\p{Cc}]{1,64}, pfid: [0-9A-Fa-f]{1,32}|disconnected: [^,\p{Cc}]{1,64}, xuid: [0-9]{1,20})\s*$)"));
+    return line.size() <= 256 && presence.match(line).hasMatch();
+}
+
+void BedrockQuery::observeConsoleLine(const QString &line)
+{
+    constexpr int minRefreshGapMs = 250;
+    if (!timer_.isActive() || timer_.remainingTime() > pollMs - minRefreshGapMs
+        || !isPresenceObservation(line))
+        return;
+    timer_.start();
+    query();
 }
 
 void BedrockQuery::query()

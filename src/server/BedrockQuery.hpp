@@ -20,6 +20,8 @@ public:
     explicit BedrockQuery(QObject *parent = nullptr);
     void configure(const QString &address, int port, int ipv6Port, const QString &transport);
     void setEnabled(bool enabled);
+    void observeConsoleLine(const QString &line);
+    static bool isPresenceObservation(const QString &line);
     const std::optional<BedrockQueryReading> &latest() const { return latest_; }
     static std::optional<BedrockQueryReading> decodeReply(QByteArrayView packet, quint64 request);
 
