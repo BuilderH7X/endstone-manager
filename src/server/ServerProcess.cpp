@@ -538,8 +538,11 @@ void ServerProcess::handleLine(QString line, const QString &source)
         definition_.endstone = versions.captured(1);
         definition_.minecraft = versions.captured(2);
         emit metadataChanged();
-        if (state_ == State::Starting) setState(State::Starting, tr("Runtime initialized · loading world"));
+        if (state_ == State::Starting || launcherRestart_) setState(state_, tr("Runtime initialized"));
     }
+    if (!userStop_ && (state_ == State::Starting || launcherRestart_)
+        && bedrockMessage(line).startsWith(QStringLiteral("Opening level '")))
+        setState(state_, tr("Loading world"));
     if (!ready_ && (state_ == State::Starting || state_ == State::Stopping || state_ == State::Error || launcherRestart_)
         && (line == "Server started." || readiness.match(line).hasMatch())) {
         ready_ = true;

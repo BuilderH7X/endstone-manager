@@ -126,14 +126,19 @@ QString optimizerSummary(ServerProcess &server)
     const auto parallel = optimization.value("parallel").toObject();
     const auto evidence = advisor.value("evidence").toObject();
     const auto topology = evidence.value("topology").toObject();
+    const auto metric = [](const QJsonValue &value) {
+        return value.isDouble() ? value.toVariant().toString() : QStringLiteral("unavailable");
+    };
     lines << QStringLiteral("Saved advisor export · %1 profile · %2")
                  .arg(report.value("profile").toString().left(32), advisor.value("state").toString().left(32))
           << QStringLiteral("Active engine modules %1 · Optimizer engine workers %2")
                  .arg(optimization.value("active_engine_modules").toInt()).arg(parallel.value("optimizer_workers").toInt())
           << QStringLiteral("Sampled TPS %1 · MSPT %2 · OS logical CPUs %3")
-                 .arg(evidence.value("sampled_tps_mean").toVariant().toString(),
-                      evidence.value("sampled_mspt_mean").toVariant().toString(),
-                      topology.value("os_online_logical").toVariant().toString());
+                 .arg(metric(evidence.value("sampled_tps_mean")), metric(evidence.value("sampled_mspt_mean")),
+                      metric(topology.value("os_online_logical")))
+          << QStringLiteral("Working set bytes %1 · Private commit bytes %2 · Bottleneck %3")
+                 .arg(metric(evidence.value("working_set_bytes")), metric(evidence.value("private_commit_bytes")),
+                      advisor.value("bottleneck").toString().left(40));
     const auto findings = advisor.value("findings").toArray();
     for (qsizetype index = 0; index < qMin<qsizetype>(8, findings.size()); ++index)
         lines << findings.at(index).toObject().value("recommendation").toString().left(240);
