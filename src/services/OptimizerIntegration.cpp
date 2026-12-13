@@ -14,13 +14,13 @@
 #include <QTemporaryDir>
 
 namespace {
-const auto version = QStringLiteral("0.9.0");
-const auto releaseBase = QStringLiteral("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v0.9.0/");
+const auto version = QStringLiteral("1.0.0");
+const auto releaseBase = QStringLiteral("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v%1/").arg(version);
 #ifdef Q_OS_WIN
-const auto packageName = QStringLiteral("endstone-optimizer-v0.9.0-windows-x64.zip");
+const auto packageName = QStringLiteral("endstone-optimizer-v%1-windows-x64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.dll");
 #else
-const auto packageName = QStringLiteral("endstone-optimizer-v0.9.0-linux-x86-64-ci.zip");
+const auto packageName = QStringLiteral("endstone-optimizer-v%1-linux-x86-64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.so");
 #endif
 constexpr qint64 archiveLimit = 16 * 1024 * 1024;
@@ -48,8 +48,9 @@ QJsonObject lastAdvisor(const QString &root)
         const QFileInfo file(QDir(root).filePath(path));
         if (!file.isFile() || file.lastModified() <= newest) continue;
         const auto data = QJsonDocument::fromJson(content::boundedRead(file.absoluteFilePath(), 1024 * 1024)).object();
+        const auto reportVersion = data.value("plugin").toString();
         if (data.value("schema_version").toInt() != 1 || data.value("kind").toString() != "advisor"
-            || data.value("plugin").toString() != version || data.value("endstone").toString() != "0.11.17"
+            || (reportVersion != version && reportVersion != "0.9.0") || data.value("endstone").toString() != "0.11.17"
             || !data.value("advisor").isObject()) continue;
         newest = file.lastModified();
         report = data;
@@ -61,7 +62,7 @@ QJsonObject lastAdvisor(const QString &root)
 QString installOptimizerArchive(const ServerDefinition &server, const QByteArray &archive,
                                 const QByteArray &checksums, const QString &source)
 {
-    if (!compatible(server)) return QStringLiteral("Optimizer 0.9.0 requires Endstone 0.11.17 and Bedrock 26.70.");
+    if (!compatible(server)) return QStringLiteral("Optimizer %1 requires Endstone 0.11.17 and Bedrock 26.70.").arg(version);
     if (archive.isEmpty() || archive.size() > archiveLimit || checksums.size() > 4096)
         return QStringLiteral("Invalid Optimizer package size.");
     const QRegularExpression checksum(QStringLiteral("^([a-fA-F0-9]{64})  %1$")
@@ -91,7 +92,7 @@ QString installOptimizerArchive(const ServerDefinition &server, const QByteArray
 
 QString downloadOptimizer(const ServerDefinition &server)
 {
-    if (!compatible(server)) return QStringLiteral("Optimizer 0.9.0 requires Endstone 0.11.17 and Bedrock 26.70.");
+    if (!compatible(server)) return QStringLiteral("Optimizer %1 requires Endstone 0.11.17 and Bedrock 26.70.").arg(version);
     const auto checksums = downloadHttps(QUrl(releaseBase + "SHA256SUMS"), 4096);
     if (!checksums.error.isEmpty()) return checksums.error;
     const auto source = releaseBase + packageName;
@@ -107,8 +108,8 @@ QString optimizerSummary(ServerProcess &server)
     const QFileInfo file(QDir(definition.directory).filePath(relative));
     const bool installed = content::pathWithoutLinks(definition.directory, relative) && file.isFile();
     QStringList lines{installed ? QStringLiteral("Native Optimizer file present") : QStringLiteral("Optimizer file absent"),
-                      compatible(definition) ? QStringLiteral("Configured runtime matches Optimizer 0.9.0")
-                                             : QStringLiteral("Configured runtime differs from Optimizer 0.9.0 requirements")};
+                      compatible(definition) ? QStringLiteral("Configured runtime matches Optimizer %1").arg(version)
+                                             : QStringLiteral("Configured runtime differs from Optimizer %1 requirements").arg(version)};
     for (const auto &value : server.companion().plugins()) {
         const auto plugin = value.toObject();
         if (plugin.value("name").toString().compare("Optimizer", Qt::CaseInsensitive) == 0) {

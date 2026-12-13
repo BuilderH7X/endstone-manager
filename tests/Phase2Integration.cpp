@@ -426,11 +426,22 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     if (optimizer) {
         until([] { return false; }, 2100);
         if (!containsLog(*server, "[CORE-001] Endstone Optimizer enabled")
+            || !containsLog(*server, "Endstone Optimizer v1.0.0")
             || !server->submitCommand("eo advisor export")
             || !until([&] { return containsLog(*server, "Report ready: advisor-"); }, 20000)
             || !optimizerSummary(*server).contains("Saved advisor export"))
             return failure("The optional Optimizer did not load, export, or appear in Manager.");
         std::fprintf(stderr, "Verified the optional Optimizer release, installation, and advisor export.\n");
+    } else {
+        if (!optimizerSummary(*server).contains("Optimizer file absent"))
+            return failure("Quick Setup unexpectedly installed Optimizer.");
+        const auto reportDirectory = runtimeDir.filePath("plugins/optimizer/reports/advisor-100");
+        const QJsonObject legacy{{"schema_version", 1}, {"kind", "advisor"}, {"plugin", "0.9.0"},
+            {"endstone", "0.11.17"}, {"advisor", QJsonObject{{"state", "observed"}}}};
+        if (!QDir().mkpath(reportDirectory)
+            || !content::saveBytes(QDir(reportDirectory).filePath("report.json"), QJsonDocument(legacy).toJson())
+            || !optimizerSummary(*server).contains("Saved advisor export"))
+            return failure("The legacy Optimizer advisor report was not recognized.");
     }
     input->setText("list");
     send->click();

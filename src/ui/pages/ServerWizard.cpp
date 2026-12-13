@@ -152,7 +152,7 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
         auto *notice = label(tr("Setup downloads portable Python and Endstone. Finish setup and start to fetch Bedrock Dedicated Server inside the app."), "muted");
         notice->setWordWrap(true);
         info->addRow(notice);
-        quickOptimizer_ = new QCheckBox(tr("Install Endstone Optimizer 0.9.0 with Quick Setup"));
+        quickOptimizer_ = new QCheckBox(tr("Install Endstone Optimizer with Quick Setup"));
         quickOptimizer_->setToolTip(tr("Adds performance monitoring, diagnostics, and reviewed tuning."));
         info->addRow(quickOptimizer_);
 #ifdef Q_OS_WIN

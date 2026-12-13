@@ -21,4 +21,6 @@ If startup reports a TOML parse error, open the live console for the parser's li
 
 ## Optional Optimizer
 
-Quick Setup can install Endstone Optimizer 0.9.0 from its official GitHub prerelease. The option verifies the archive's SHA-256 and installs the validated native plugin for the selected platform. Start the server and use `/eo advisor export`, then open **Performance → Optimizer status** to review the saved report and compatible tuning proposals. This is monitoring and advice. The supported configuration reports zero active engine modules and zero Optimizer engine workers. Manager's own monitoring works independently.
+Manager v1.0.1 Quick Setup offers Endstone Optimizer 0.9.0. The development branch uses the public stable Optimizer 1.0.0 archives for the same verified runtime and continues to read v0.9.0 advisor exports. [Public Optimizer release](https://github.com/BuilderH7X/endstone-optimizer/releases/tag/v1.0.0)
+
+Quick Setup offers a platform-specific package. The option verifies the archive's SHA-256 and installs the validated native plugin for the selected platform. Start the server and use `/eo advisor export`, then open **Performance → Optimizer status** to review the saved report and compatible tuning proposals. This is monitoring and advice. The supported configuration reports zero active engine modules and zero Optimizer engine workers. Manager's own monitoring works independently.
