@@ -117,7 +117,7 @@ void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qin
     if (metric == Metric::Tps || metric == Metric::Mspt) scale_[0] = scale_[1] = qMax(scale_[0], scale_[1]);
     animation_.stop();
     if (animated_ && isVisible() && !points_.empty() && now_ > previousNow_) {
-        animation_.setDuration(static_cast<int>(qBound<qint64>(16, now_ - previousNow_, 280)));
+        animation_.setDuration(static_cast<int>(qBound(qint64{16}, now_ - previousNow_, qint64{280})));
         animation_.start();
     } else if (hadPoints || !points_.empty() || transition) update();
 }

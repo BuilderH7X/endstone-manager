@@ -46,7 +46,7 @@ void BedrockQuery::setEnabled(bool enabled)
     if (enabled && port_) {
         if (timer_.isActive()) return;
         clientId_ = QRandomGenerator::global()->generate64();
-        socket_.connectToHost(address_, port_);
+        if (!socket_.bind(address_, 0)) return;
         timer_.start();
         query();
         return;
@@ -67,7 +67,7 @@ void BedrockQuery::query()
     qToBigEndian(request_, packet.data() + 1);
     packet.replace(9, 16, offlineMagic());
     qToBigEndian(clientId_, packet.data() + 25);
-    sentAt_ = socket_.write(packet) == packet.size() ? now : -1;
+    sentAt_ = socket_.writeDatagram(packet, address_, port_) == packet.size() ? now : -1;
 }
 
 void BedrockQuery::readReplies()

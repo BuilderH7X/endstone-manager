@@ -282,7 +282,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
         {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"},
         {"online-mode", "true"}, {"allow-list", "true"},
-        {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}, {"transport", "raknet"}};
+        {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "true"}, {"transport", "raknet"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
     ServerManager manager(temp.filePath("registry"));
