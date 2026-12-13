@@ -3,8 +3,8 @@
 1 ICON "endstone_manager.ico"
 
 1 VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS 0
  FILEOS VOS_NT_WINDOWS32
@@ -16,11 +16,11 @@
     {
       VALUE "CompanyName", "BuilderH7X"
       VALUE "FileDescription", "Minecraft Bedrock Server Manager"
-      VALUE "FileVersion", "1.0.0"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
       VALUE "InternalName", "EndstoneManager"
       VALUE "OriginalFilename", "EndstoneManager.exe"
       VALUE "ProductName", "Endstone Manager"
-      VALUE "ProductVersion", "1.0.0"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"
     }
   }
   BLOCK "VarFileInfo"

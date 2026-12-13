@@ -102,9 +102,10 @@ if(TARGET Qt6::Multimedia)
 endif()
 if(WIN32)
     enable_language(RC)
-    target_sources(EndstoneManager PRIVATE resources/icons/application.rc)
+    configure_file(resources/icons/application.rc.in "${CMAKE_CURRENT_BINARY_DIR}/application.rc" @ONLY)
+    target_sources(EndstoneManager PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/application.rc")
     target_include_directories(EndstoneManager PRIVATE resources/branding)
-    set_source_files_properties(resources/icons/application.rc PROPERTIES
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/application.rc" PROPERTIES
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/branding/endstone_manager.ico")
     target_link_libraries(EndstoneManager PRIVATE psapi bcrypt)
 endif()
