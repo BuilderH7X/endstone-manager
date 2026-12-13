@@ -636,7 +636,10 @@ void ServerWizard::save(ServerDefinition definition)
         complete_->setText(complete_->text() + "\n\n" + tr("Finish setup and start. Endstone will offer to download Bedrock Dedicated Server when needed."));
         start_->setText(tr("Finish setup and start"));
         if (quickOptimizer_ && quickOptimizer_->isChecked()) {
+            optionalInstallRunning_ = true;
+            message_->setText(tr("Downloading and verifying Endstone Optimizer…"));
             const auto result = downloadOptimizer(definition_);
+            optionalInstallRunning_ = false;
             complete_->setText(complete_->text() + "\n" + (result.isEmpty()
                 ? tr("Endstone Optimizer verified and installed.")
                 : tr("Optimizer installation failed. %1").arg(result)));
@@ -654,6 +657,8 @@ void ServerWizard::save(ServerDefinition definition)
 
 void ServerWizard::reject()
 {
+    if (optionalInstallRunning_)
+        return;
     if (installer_.busy()) {
         installer_.cancel();
         return;

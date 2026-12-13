@@ -40,6 +40,7 @@ private:
     bool animated_;
     bool completing_ = false;
     bool quick_ = false;
+    bool optionalInstallRunning_ = false;
     QString savedId_;
     QStringList installationOutput_;
     ServerInstaller installer_;

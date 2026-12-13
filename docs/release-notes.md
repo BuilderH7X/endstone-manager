@@ -1,32 +1,10 @@
-# Endstone Manager 1.0.0
+# Endstone Manager 1.0.1
 
-![Endstone Manager](https://raw.githubusercontent.com/BuilderH7X/endstone-manager/v1.0.0/docs/showcase/hero.webp)
+This compatibility patch updates Quick Setup and the Windows telemetry companion for **Endstone 0.11.17 and Bedrock 26.70**. Manager waits for the world-ready marker, tracks Endstone's built-in restart through the existing launcher, and provides a diagnostic when the server rejects invalid TOML.
 
-Endstone Manager is a native C++20 and Qt 6 desktop manager for Minecraft Bedrock servers powered by Endstone.
+- Windows builds include the matching native companion for authenticated local live telemetry.
+- The Linux x86-64 package supports desktop and console management on Ubuntu 24.04. Use a server path without spaces with Endstone 0.11.17.
+- Quick Setup can optionally install the checksum-verified Endstone Optimizer 0.9.0 plugin. The Performance page can display a locally exported advisor report.
+- Existing installations should validate the upgrade in a separate server directory and retain a verified pre-upgrade backup.
 
-| Platform | Asset |
-| --- | --- |
-| Windows x64 | EndstoneManager-1.0.0-Windows-x64-Setup.exe |
-| Windows x64 portable | EndstoneManager-1.0.0-Windows-x64-Portable.zip |
-| Linux x86-64 portable | EndstoneManager-1.0.0-Linux-x86_64.tar.gz |
-| Windows companion | EndstoneManager-Bridge-Endstone-0.11.16-Windows-x64.zip |
-
-Windows packages are unsigned unless a verified signature is present on the specific artifact. Verify downloads using the SHA-256 values in the attached manifest.
-
-## What’s inside
-
-- Create or import a server, run Quick Setup, and manage it from a native desktop workspace.
-- Review console output, CPU and RAM, and gameplay telemetry when the Windows companion is available.
-- Manage plugins, add-ons, worlds, files, schedules, and offline server backups.
-- Back up the active world database while Bedrock is running. Database-only restores require the existing world's metadata and an offline server.
-- Review structured events in the F12 Diagnostics Center and export a local support ZIP.
-
-The Windows companion targets Endstone 0.11.16 and Bedrock 26.65. Linux supports server management with a local runtime and the packaged desktop client.
-
-## Install or upgrade
-
-Run Setup or extract the Windows ZIP. On Linux, extract the archive and launch `./launch.sh`. Use `./install-desktop.sh` to register the launcher in your application menu. Close the prior version before replacing any program files. Existing server folders, backups, schedules, and settings stay in their current locations.
-
-[Installation and upgrade guide](https://github.com/BuilderH7X/endstone-manager/blob/v1.0.0/docs/installation.md) · [Compatibility](https://github.com/BuilderH7X/endstone-manager/blob/v1.0.0/docs/compatibility.md) · [Development history and benchmarks](https://github.com/BuilderH7X/endstone-manager/blob/v1.0.0/docs/development-history.md)
-
-Maintained by BuilderH7X and contributors. Original source is licensed under Apache 2.0. See the license and third-party notices included with the packages.
+Verify your platform asset against `SHA256SUMS`. See the [runtime migration guide](https://github.com/BuilderH7X/endstone-manager/blob/v1.0.1/docs/runtime-upgrade-0.11.17.md) and the [platform matrix](https://github.com/BuilderH7X/endstone-manager/blob/v1.0.1/docs/compatibility.md). The full Surprise Update remains a separate milestone.
