@@ -55,7 +55,8 @@ bool safeData(const QString &path)
     if (QStringList{"runtime","runtimes","venv","backups","cache","caches","tmp","temp"}.contains(top)) return false;
     for (const auto &part : lower.split('/')) {
         if (part.startsWith('.') || part == "__pycache__" || part == "endstone_manager_bridge.dll"
-            || part == "bedrock_server" || part == "bedrock_server.exe"
+            || part == "bedrock_server" || part == "bedrock_server.exe" || part == "bedrock_server.exe.bak"
+            || part == "bedrock_server_mod.exe"
             || part.endsWith(".tmp") || part.endsWith(".pid") || part.endsWith(".lock")
             || part == "lock" || part == "session.json" || part == "ipc" || part == "companion-auth.json") return false;
     }
@@ -382,7 +383,8 @@ BackupResult BackupRepository::create(const ServerDefinition &server, const Back
     const auto manifest = QJsonObject{{"schema", 1}, {"id", id}, {"serverId", server.id}, {"serverName", server.name},
         {"kind", int(request.kind)}, {"created", start.toMSecsSinceEpoch()}, {"completed", now.toMSecsSinceEpoch()},
         {"durationMs", start.msecsTo(now)}, {"timezone", QString::fromUtf8(QTimeZone::systemTimeZoneId())},
-        {"endstone", server.endstone}, {"bedrock", server.minecraft}, {"application", ENDSTONE_VERSION},
+        {"endstone", server.endstone}, {"levilamina", server.leviLamina},
+        {"bedrock", server.minecraft}, {"application", ENDSTONE_VERSION},
         {"worlds", QJsonArray::fromStringList(worlds)}, {"roots", QJsonArray::fromStringList(roots)},
         {"excluded", QJsonArray::fromStringList(excluded)}, {"bytes", bytes}, {"stored", stored},
         {"compression", request.compression}, {"consistency", request.liveSnapshot ? "bedrock-live" : "offline"}, {"entries", entries},

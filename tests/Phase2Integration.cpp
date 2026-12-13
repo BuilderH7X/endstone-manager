@@ -179,6 +179,32 @@ int runPhase2Integration(const QString &fixture)
     if (!reopened.active() || reopened.active()->definition().id != selected || reopened.servers().size() != 2
         || reopened.active()->state() != State::Offline)
         return failure("Registry did not restore configuration and offline state.");
+#ifdef Q_OS_WIN
+    ServerManager leviManager(dir.filePath("levi-registry"));
+    const auto leviFolder = dir.filePath("Levi test");
+    const auto executable = QDir(leviFolder).filePath("bedrock_server_mod.exe");
+    auto levi = makeServer(leviFolder, executable, 43830);
+    levi.leviLamina = "26.60.14";
+    const auto manifest = QDir(leviFolder).filePath("mods/LeviLamina/manifest.json");
+    if (!QDir().mkpath(QFileInfo(manifest).absolutePath()) || !QFile::copy(fixture, executable)
+        || !content::saveBytes(QDir(leviFolder).filePath("mods/LeviLamina/LeviLamina.dll"), "layout fixture")
+        || !content::saveBytes(manifest, R"({"name":"LeviLamina","entry":"LeviLamina.dll","version":"26.60.14","type":"preload-native"})")
+        || !leviManager.store(levi).isEmpty())
+        return failure("Could not register the prepared Windows process fixture.");
+    auto *imported = leviManager.active();
+    imported->start();
+    if (!until([&] { return imported->state() == State::Online; })
+        || !ServerManager::directoryInUse(leviFolder) || !imported->definition().endstone.isEmpty()
+        || !imported->submitCommand("say fixture")
+        || !until([&] { return containsLog(*imported, "received: say fixture"); }))
+        return failure("The imported Windows process lost loader metadata, console or duplicate-process protection.");
+    imported->stop();
+    if (!until([&] { return imported->state() == State::Offline; }) || !QFile::remove(manifest))
+        return failure("Could not stop the imported Windows process fixture.");
+    imported->start();
+    if (imported->state() != State::Error || imported->running() || !imported->detail().contains("LeviLamina"))
+        return failure("A changed LeviLamina installation was launched.");
+#endif
     return 0;
 }
 

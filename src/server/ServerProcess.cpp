@@ -1,5 +1,6 @@
 #include "server/ServerProcess.hpp"
 #include "services/Diagnostics.hpp"
+#include "services/ServerInstaller.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -76,7 +77,7 @@ ServerProcess::ServerProcess(ServerDefinition definition, QObject *parent)
     });
     connect(&timeout_, &QTimer::timeout, this, [this] {
         if (state_ == State::Starting) {
-            setState(State::Error, tr("Startup timed out before Endstone reported readiness. Stop or force stop the process."));
+            setState(State::Error, tr("Startup timed out before the server reported readiness. Stop or force stop the process."));
         } else if (state_ == State::Stopping || state_ == State::Restarting) {
             restartAfter_ = false;
             setState(State::Error, tr("Shutdown timed out. Endstone may still be saving its world."));
@@ -159,6 +160,16 @@ void ServerProcess::begin()
     if (definition_.endstone == "0.11.17" && canonicalServerPath(definition_.directory).contains(whitespace))
         return reject(tr("Endstone 0.11.17 on Linux requires a server path without spaces. Choose a path such as ~/endstone-servers/bedrock."));
 #endif
+    if (!definition_.leviLamina.isEmpty()) {
+#ifdef Q_OS_WIN
+        const auto prepared = QDir(definition_.directory).filePath("bedrock_server_mod.exe");
+        if (serverPathKey(prepared) != serverPathKey(executable.absoluteFilePath())
+            || ServerInstaller::leviLaminaVersion(definition_.directory) != definition_.leviLamina)
+            return reject(tr("The imported LeviLamina files or version changed. Check the Lip installation and edit the server to refresh it."));
+#else
+        return reject(tr("This LeviLamina installation requires native Windows x64."));
+#endif
+    }
     directoryLock_ = std::make_unique<QLockFile>(QDir(definition_.directory).filePath(".endstone-manager.lock"));
     directoryLock_->setStaleLockTime(0);
     if (!directoryLock_->tryLock()) {
@@ -546,7 +557,7 @@ void ServerProcess::handleLine(QString line, const QString &source)
                     || line.contains(QStringLiteral("Failed to parse config file:"))))
         startupFailure_ = tr("Endstone could not parse endstone.toml. Review the parse error in the console and validate a corrected copy before restarting.");
     const auto versions = version.match(line);
-    if (versions.hasMatch()) {
+    if (versions.hasMatch() && definition_.leviLamina.isEmpty()) {
         definition_.endstone = versions.captured(1);
         definition_.minecraft = versions.captured(2);
         emit metadataChanged();
