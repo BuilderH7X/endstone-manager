@@ -1,6 +1,7 @@
 #pragma once
 
 #include "companion/Frame.hpp"
+#include "ipc/PlayerPresence.hpp"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -25,6 +26,7 @@ public:
     QString status() const;
     bool supports(const QString &capability) const { return state_ == State::Connected && capabilities_.contains(capability); }
     const QJsonObject &snapshot() const { return snapshot_; }
+    std::optional<int> onlinePlayers() const { return presence_.online(); }
     const QJsonArray &bans() const { return bans_; }
     const QJsonArray &plugins() const { return plugins_; }
     const QJsonArray &commands() const { return commands_; }
@@ -34,6 +36,7 @@ public:
 signals:
     void stateChanged();
     void snapshotChanged();
+    void playerCountChanged();
     void playerEvent(const QJsonObject &event);
     void actionResult(quint64 id, const QString &action, const QString &target, bool ok, const QString &code);
     void actionRequested(quint64 id, const QString &action, const QString &target);
@@ -57,6 +60,7 @@ private:
     std::string endpoint_, key_, server_, session_, nonce_;
     QSet<QString> capabilities_;
     QJsonObject snapshot_;
+    PlayerPresence presence_;
     QJsonArray bans_, plugins_;
     QJsonArray commands_;
     QJsonValue allowlist_;

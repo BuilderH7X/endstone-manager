@@ -202,6 +202,11 @@ PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool pl
     });
     connect(search_, &QLineEdit::textChanged, proxy_, &QSortFilterProxyModel::setFilterFixedString);
     connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] { refreshDetails(); });
+    tableRefresh_.setSingleShot(true);
+    tableRefresh_.setInterval(250);
+    connect(&tableRefresh_, &QTimer::timeout, this, [this] {
+        if (isVisible()) refresh();
+    });
     connect(&manager_, &ServerManager::activeChanged, this, &PlayersPage::switchServer);
     connect(&records_, &PlayerRecords::changed, this, [this](const QString &id) {
         if (server_ && server_->definition().id == id && tabs_->currentIndex() != 0 && !plugins_) refresh();
@@ -216,15 +221,27 @@ void PlayersPage::setAppearance(const Theme &theme, bool animated)
     for (auto *button : actions_) button->setAppearance(theme_, animated_);
 }
 
+void PlayersPage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    refresh();
+}
+
 void PlayersPage::switchServer()
 {
+    tableRefresh_.stop();
     if (server_) disconnect(&server_->companion(), nullptr, this, nullptr);
     server_ = manager_.active();
     notice_->clear();
     if (server_) {
         auto &companion = server_->companion();
-        connect(&companion, &CompanionConnection::snapshotChanged, this, &PlayersPage::refresh);
+        connect(&companion, &CompanionConnection::snapshotChanged, this, [this] {
+            if (isVisible() && !tableRefresh_.isActive()) tableRefresh_.start();
+        });
         connect(&companion, &CompanionConnection::stateChanged, this, &PlayersPage::refresh);
+        connect(&companion, &CompanionConnection::playerCountChanged, this, [this] {
+            if (isVisible()) refreshSummary();
+        });
         connect(&companion, &CompanionConnection::actionResult, this,
             [this](quint64, const QString &action, const QString &, bool ok, const QString &code) {
                 notice_->setText(ok ? tr("%1 completed").arg(action) : tr("%1 · %2").arg(action, code));
@@ -233,18 +250,31 @@ void PlayersPage::switchServer()
     refresh();
 }
 
+void PlayersPage::refreshSummary()
+{
+    if (!server_) {
+        summary_->setText(tr("Select a managed server"));
+        return;
+    }
+    const auto &companion = server_->companion();
+    const auto &current = companion.snapshot();
+    const auto count = companion.supports("players") ? companion.onlinePlayers() : std::nullopt;
+    const auto capacity = current.value("capacity").toInt(-1);
+    const auto maximum = capacity >= 0 && capacity <= 100000 ? QString::number(capacity) : tr("N/A");
+    const auto numbers = count ? tr("%1 / %2 players · Avg ping %3").arg(*count).arg(maximum,
+        current.value("ping").isDouble() ? tr("%1 ms").arg(current.value("ping").toDouble(), 0, 'f', 1) : tr("N/A"))
+        : tr("Player telemetry unavailable");
+    summary_->setText(tr("%1 · %2 · %3").arg(server_->definition().name, companion.status(), numbers));
+}
+
 void PlayersPage::refresh()
 {
+    refreshSummary();
     const int tab = plugins_ ? 6 : qMax(0, tabs_->currentIndex());
     QJsonArray entries;
     if (server_) {
         auto &companion = server_->companion();
         const auto current = companion.supports("players") ? companion.snapshot() : QJsonObject{};
-        const auto numbers = current.isEmpty() ? tr("Player telemetry unavailable")
-            : tr("%1 / %2 players · Avg ping %3")
-                .arg(current.value("online").toInt()).arg(current.value("capacity").toInt())
-                .arg(current.value("ping").isDouble() ? tr("%1 ms").arg(current.value("ping").toDouble(), 0, 'f', 1) : tr("N/A"));
-        summary_->setText(tr("%1 · %2 · %3").arg(server_->definition().name, companion.status(), numbers));
         if (tab == 0) entries = current.value("players").toArray();
         if (tab == 2 && companion.supports("bans")) entries = companion.bans();
         if (tab == 3 && companion.supports("allowlist")) entries = companion.allowlist().toArray();
@@ -254,7 +284,7 @@ void PlayersPage::refresh()
             if (tab == 4) entries = record->activity;
             if (tab == 5) entries = record->audit;
         }
-    } else summary_->setText(tr("Select a managed server"));
+    }
     model_->replace(tab, entries);
     emptyArtwork(empty_, server_ && !server_->companion().supports("players") ? "companion" : "players", entries.isEmpty());
     refreshDetails();

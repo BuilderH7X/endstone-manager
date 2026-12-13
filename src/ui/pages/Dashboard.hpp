@@ -42,6 +42,7 @@ protected:
 private:
     void updateStatus();
     void updateMetrics();
+    void updatePlayerCount();
     void updateResources(bool transition = false);
     void updateStorage();
     void exportResources();

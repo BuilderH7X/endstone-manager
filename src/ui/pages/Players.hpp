@@ -2,6 +2,7 @@
 
 #include "ui/themes/Theme.hpp"
 #include <QPointer>
+#include <QTimer>
 #include <QWidget>
 
 class QLabel;
@@ -20,8 +21,12 @@ public:
     PlayersPage(ServerManager &manager, PlayerRecords &records, bool plugins = false);
     void setAppearance(const Theme &theme, bool animated);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     void switchServer();
+    void refreshSummary();
     void refresh();
     void refreshDetails();
     void send(const QString &action);
@@ -29,6 +34,7 @@ private:
     ServerManager &manager_;
     PlayerRecords &records_;
     QPointer<ServerProcess> server_;
+    QTimer tableRefresh_;
     bool plugins_;
     bool animated_ = true;
     Theme theme_ = Theme::make(false);

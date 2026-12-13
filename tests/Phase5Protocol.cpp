@@ -1,4 +1,5 @@
 #include "companion/Frame.hpp"
+#include "ipc/PlayerPresence.hpp"
 #include "players/PlayerRecords.hpp"
 #include "server/ServerManager.hpp"
 
@@ -22,6 +23,27 @@ int runPhase5Protocol()
         std::fprintf(stderr, "Phase 5: %s\n", message);
         return 1;
     };
+    PlayerPresence presence;
+    const QJsonArray roster{QJsonObject{{"id", "fixture-first"}}};
+    const auto snapshot = [&](int count, qint64 time) {
+        presence.observeSnapshot({{"online", count}, {"time", time}, {"players", roster}});
+    };
+    const auto event = [&](const char *kind, const char *id, qint64 time) {
+        return presence.observeEvent({{"event", kind}, {"id", id}, {"time", time}});
+    };
+    snapshot(1, 100);
+    if (!event("join", "fixture-second", 101) || presence.online() != 2
+        || event("join", "fixture-second", 101) || event("kick", "fixture-first", 102))
+        return failure("Player join, duplicate event, or pending kick inference.");
+    snapshot(1, 101);
+    if (presence.online() != 2 || event("quit", "fixture-first", 99)
+        || !event("quit", "fixture-first", 102) || presence.online() != 1)
+        return failure("Player count regressed to an older observation.");
+    snapshot(301, 103);
+    if (presence.online() != 301 || event("quit", "fixture-first", 104))
+        return failure("Truncated roster authorized a player count delta.");
+    snapshot(1, 105);
+    if (presence.online() != 1) return failure("Authoritative player count reconciliation failed.");
     bridge::Decoder decoder;
     const auto first = bridge::frame(R"({"type":"hello"})");
     const auto second = bridge::frame(R"({"type":"ping","v":1})");

@@ -110,6 +110,7 @@ void CompanionConnection::stop()
     endpoint_.clear();
     nonce_.clear();
     snapshot_ = {};
+    presence_ = {};
     bans_ = {};
     plugins_ = {};
     commands_ = {};
@@ -169,6 +170,7 @@ void CompanionConnection::disconnected()
     nextConnect_ = clock_.elapsed() + backoff_;
     backoff_ = qMin(backoff_ * 2, maxBackoff_);
     capabilities_.clear();
+    presence_ = {};
     setState(State::Reconnecting);
     socket_.abort();
     const auto requests = pending_.keys();
@@ -272,6 +274,7 @@ bool CompanionConnection::receive(std::string_view bytes)
             allowlist_ = value.value("allowlist");
         }
         snapshot_ = value;
+        presence_.observeSnapshot(snapshot_);
         emit snapshotChanged();
         return true;
     }
@@ -279,7 +282,9 @@ bool CompanionConnection::receive(std::string_view bytes)
         const auto category = value.value("event").toString();
         if ((category != "join" && category != "quit" && category != "kick" && category != "chat")
             || value.value("time").toInteger() <= 0 || value.value("id").toString().isEmpty()) return false;
+        const auto countChanged = presence_.observeEvent(value);
         emit playerEvent(value);
+        if (countChanged) emit playerCountChanged();
         return true;
     }
     if (type == "response") {

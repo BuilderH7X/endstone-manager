@@ -373,6 +373,7 @@ void Dashboard::setServer(ServerProcess *server)
             connect(server, &ServerProcess::tick, this, &Dashboard::updateMetrics);
             connect(server, &ServerProcess::metadataChanged, this, &Dashboard::updateStatus);
             connect(&server->companion(), &CompanionConnection::stateChanged, this, &Dashboard::updateMetrics);
+            connect(&server->companion(), &CompanionConnection::playerCountChanged, this, &Dashboard::updatePlayerCount);
             connect(&server->companion(), &CompanionConnection::playerEvent, this, [this](const QJsonObject &event) {
                 const auto kind = event.value("event").toString();
                 const auto player = event.value("name").toString().left(64);
@@ -467,9 +468,7 @@ void Dashboard::updateMetrics()
     const auto reading = [](std::optional<double> number, int decimals = 1) {
         return number ? QString::number(*number, 'f', decimals) : QStringLiteral("N/A");
     };
-    const auto playerCount = gameplay && gameplay->players
-        ? tr("%1 / %2").arg(reading(gameplay->players, 0), reading(gameplay->capacity, 0)) : tr("N/A");
-    metricValues_[0]->setText(playerCount);
+    updatePlayerCount();
     metricValues_[3]->setText(gameplay ? reading(gameplay->tps, 2) : tr("N/A"));
     metricValues_[4]->setText(gameplay && gameplay->mspt ? tr("%1 ms").arg(reading(gameplay->mspt, 2)) : tr("N/A"));
     metricValues_[5]->setText(server_ && server_->uptime() > 0 ? formatUptime(server_->uptime()) : tr("—"));
@@ -492,6 +491,21 @@ void Dashboard::updateMetrics()
         : tr("TPS N/A · MSPT N/A · Tick usage N/A"));
     gameplayValues_->setStyleSheet(fresh && data->lag.active
         ? QStringLiteral("color:%1").arg(theme_.warning.name()) : QString{});
+}
+
+void Dashboard::updatePlayerCount()
+{
+    const auto count = server_ && server_->companion().supports("telemetry")
+        ? server_->companion().onlinePlayers() : std::nullopt;
+    const auto *data = server_ ? monitor_.data(server_->definition().id) : nullptr;
+    if (!count || !data || data->gameplaySession != server_->session() || data->gameplayHistory.empty()
+        || monitor_.now() - data->gameplayHistory.back().monotonicMs >= 16000) {
+        metricValues_[0]->setText(tr("N/A"));
+        return;
+    }
+    const auto maximum = server_->companion().snapshot().value("capacity").toInt(-1);
+    metricValues_[0]->setText(maximum >= 0 && maximum <= 100000
+        ? tr("%1 / %2").arg(*count).arg(maximum) : QString::number(*count));
 }
 
 void Dashboard::renderCounters(double cpu, double memory, double cpuFill, double memoryFill)
