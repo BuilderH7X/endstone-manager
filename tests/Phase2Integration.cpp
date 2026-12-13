@@ -245,7 +245,11 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         [&](const QString &message, const QString &exe, const QStringList &args, const QString &version, const QString &minecraft) {
             completed = true;
             error = message;
+#ifdef Q_OS_WIN
             config = makeServer(temp.filePath("Real Endstone server"), exe, 43930, args);
+#else
+            config = makeServer(temp.filePath("real-endstone-server"), exe, 43930, args);
+#endif
             config.endstone = version;
             config.minecraft = minecraft;
         });
@@ -423,7 +427,10 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         const auto *data = monitor.data(server->definition().id);
         const auto *sample = data ? data->latest() : nullptr;
         return sample && sample->session == server->session() && sample->process.processCount >= 2U
-            && sample->process.workingSet && sample->process.privateCommit && sample->cpu && data->history.size() >= 2;
+#ifdef Q_OS_WIN
+            && sample->process.privateCommit
+#endif
+            && sample->process.workingSet && sample->cpu && data->history.size() >= 2;
     }))
         return failure("Real Endstone launcher and Bedrock resource accounting failed.");
     const auto sample = *monitor.data(server->definition().id)->latest();

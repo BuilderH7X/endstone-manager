@@ -4,7 +4,7 @@ Quick Setup selects Endstone 0.11.17 with Bedrock 26.70. The Windows companion i
 
 1. Record the current Endstone and Bedrock startup versions, active world and native plugin versions. Check each native plugin's support for the target pair.
 2. Stop the server and wait for shutdown to finish. Create and verify a stopped-server backup. Keep a separate copy of the server directory, launcher configuration and the previous runtime.
-3. Install the recommended version in a fresh directory with Quick Setup. Use the official upstream package. Review Endstone startup metadata and the Bedrock build. For manual verification, compare the official release hashes in the Optimizer runtime pin record.
+3. Install the recommended version in a fresh directory with Quick Setup. On Linux, choose a full server path without spaces. Use the official upstream package. Review Endstone startup metadata and the Bedrock build. For manual verification, compare the official release hashes in the Optimizer runtime pin record.
 4. Copy the backed-up world, authorized add-ons and compatible plugins into the staging directory. Use separate ports and an isolated allowlist during validation. Review server.properties and migrate Endstone configuration as described below.
 5. Start the staging copy. Wait for **Server started.** in the console and check the world name, add-on output and telemetry. For the companion on Windows, install the verified DLL packaged with Manager 1.0.1 and check that live TPS and MSPT arrive.
 6. When validation succeeds, update your operational configuration to use the tested installation. For rollback, stop the upgraded server, select the retained original runtime and restore the verified pre-upgrade backup into a separate directory.

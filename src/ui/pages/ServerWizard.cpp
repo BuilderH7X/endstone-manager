@@ -122,11 +122,19 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     info->addRow(detected_);
     if (mode_ == Mode::Create) {
         info->setRowVisible(description_, false);
+#ifdef Q_OS_LINUX
+        const auto suggested = QDir::home().filePath("endstone-servers");
+#else
         const auto suggested = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath("Endstone Servers");
+#endif
         name_->setText(tr("Bedrock Server"));
         for (int i = 1; i <= 50; ++i) {
             const auto serverName = i == 1 ? tr("Bedrock Server") : tr("Bedrock Server %1").arg(i);
+#ifdef Q_OS_LINUX
+            const auto path = QDir(suggested).filePath(QStringLiteral("bedrock-%1").arg(i));
+#else
             const auto path = QDir(suggested).filePath(serverName);
+#endif
             if (QFileInfo::exists(path) || !manager_.validateDirectory(path).isEmpty()) continue;
             name_->setText(serverName);
             directory_->setText(QDir::toNativeSeparators(path));

@@ -146,6 +146,12 @@ void ServerProcess::begin()
     if (!QFileInfo(definition_.directory).isDir()
         || serverPathKey(definition_.workingDirectory) != serverPathKey(definition_.directory))
         return reject(tr("The server directory must exist and match the working directory."));
+#ifdef Q_OS_LINUX
+    // Endstone 0.11.17 scans /proc/self/maps with a whitespace-delimited executable path.
+    static const QRegularExpression whitespace(QStringLiteral(R"(\s)"));
+    if (definition_.endstone == "0.11.17" && canonicalServerPath(definition_.directory).contains(whitespace))
+        return reject(tr("Endstone 0.11.17 on Linux requires a server path without spaces. Choose a path such as ~/endstone-servers/bedrock."));
+#endif
     directoryLock_ = std::make_unique<QLockFile>(QDir(definition_.directory).filePath(".endstone-manager.lock"));
     directoryLock_->setStaleLockTime(0);
     if (!directoryLock_->tryLock()) {

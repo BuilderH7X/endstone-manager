@@ -11,4 +11,4 @@
 | Original audio | Qt Multimedia and an audio output device | Qt Multimedia and a working system audio service |
 | Installer | Per-user Inno Setup | Portable archive with desktop launcher registration |
 
-Linux companions, macOS, and other CPU architectures are outside the supported release package matrix. Real-player multiplayer actions and Resource Pack rendering depend on a connected Bedrock client. See the [Phase 9 notes](phase9.md) for the compatibility audit.
+For Endstone 0.11.17 on Linux, choose a server directory whose full path contains no spaces. The loader reads its mapped executable path through /proc/self/maps. Linux companions, macOS, and other CPU architectures are outside the supported release package matrix. Real-player multiplayer actions and Resource Pack rendering depend on a connected Bedrock client. See the [Phase 9 notes](phase9.md) for the compatibility audit.
