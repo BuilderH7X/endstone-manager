@@ -513,7 +513,8 @@ void Dashboard::updatePlayerCount()
         if (server_ && server_->bedrockQuery().latest()) {
             const auto &query = *server_->bedrockQuery().latest();
             metricValues_[0]->setText(tr("%1 / %2").arg(query.online).arg(query.capacity));
-            metricValues_[0]->setToolTip(tr("Local Bedrock RakNet query · %1 ms round trip · reading expires after 6 s").arg(query.roundTripMs));
+            metricValues_[0]->setToolTip(tr("Local Bedrock %1 query · %2 ms round trip · reading expires after 6 s")
+                .arg(query.netherNet ? QStringLiteral("NetherNet") : QStringLiteral("RakNet")).arg(query.roundTripMs));
         } else {
             metricValues_[0]->setText(tr("N/A"));
             metricValues_[0]->setToolTip(tr("Player count unavailable"));

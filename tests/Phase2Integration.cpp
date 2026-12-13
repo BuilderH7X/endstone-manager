@@ -282,7 +282,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
         {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"},
         {"online-mode", "true"}, {"allow-list", "true"},
-        {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "true"}, {"transport", "raknet"}};
+        {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}, {"transport", "nethernet"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
     ServerManager manager(temp.filePath("registry"));
@@ -430,9 +430,9 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         if (!until([&] { return server->bedrockQuery().latest().has_value(); }, 9000))
             return failure("Companion-free Bedrock discovery did not return a live snapshot.");
         const auto &query = *server->bedrockQuery().latest();
-        if (query.online != 0 || query.capacity < 1 || query.protocol < 1 || query.version.isEmpty())
+        if (!query.netherNet || query.online != 0 || query.capacity < 1 || query.protocol < 1 || query.version.isEmpty())
             return failure("Bedrock discovery reported unexpected live metadata.");
-        std::fprintf(stderr, "Local RakNet discovery verified %d / %d players in %lld ms.\n",
+        std::fprintf(stderr, "Local NetherNet discovery verified %d / %d players in %lld ms.\n",
             query.online, query.capacity, static_cast<long long>(query.roundTripMs));
     }
     if (optimizer) {

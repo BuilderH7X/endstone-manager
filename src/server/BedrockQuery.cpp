@@ -1,6 +1,10 @@
 #include "server/BedrockQuery.hpp"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkDatagram>
+#include <QNetworkProxy>
+#include <QNetworkReply>
 #include <QNetworkInterface>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -21,6 +25,7 @@ const auto &offlineMagic()
 BedrockQuery::BedrockQuery(QObject *parent) : QObject(parent)
 {
     clock_.start();
+    http_.setProxy(QNetworkProxy::NoProxy);
     timer_.setInterval(pollMs);
     connect(&timer_, &QTimer::timeout, this, &BedrockQuery::query);
     connect(&socket_, &QUdpSocket::readyRead, this, &BedrockQuery::readReplies);
@@ -30,7 +35,8 @@ void BedrockQuery::configure(const QString &address, int port, int ipv6Port, con
 {
     setEnabled(false);
     port_ = 0;
-    if (!transport.isEmpty() && transport != "raknet") return;
+    netherNet_ = transport == "nethernet";
+    if (!transport.isEmpty() && transport != "raknet" && !netherNet_) return;
     const auto configured = QHostAddress(address);
     if (!address.isEmpty() && configured.isNull()) return;
     if (configured == QHostAddress::AnyIPv6) address_ = QHostAddress::LocalHostIPv6;
@@ -38,7 +44,7 @@ void BedrockQuery::configure(const QString &address, int port, int ipv6Port, con
         address_ = QHostAddress::LocalHost;
     else address_ = configured;
     if (!address_.isLoopback() && !QNetworkInterface::allAddresses().contains(address_)) return;
-    const int selected = address_.protocol() == QAbstractSocket::IPv6Protocol ? ipv6Port : port;
+    const int selected = !netherNet_ && address_.protocol() == QAbstractSocket::IPv6Protocol ? ipv6Port : port;
     if (selected > 0 && selected <= 65535) port_ = static_cast<quint16>(selected);
 }
 
@@ -47,13 +53,14 @@ void BedrockQuery::setEnabled(bool enabled)
     if (enabled && port_) {
         if (timer_.isActive()) return;
         clientId_ = QRandomGenerator::global()->generate64();
-        if (!socket_.bind(address_, 0)) return;
+        if (!netherNet_ && !socket_.bind(address_, 0)) return;
         timer_.start();
         query();
         return;
     }
     timer_.stop();
     socket_.abort();
+    if (pendingHttp_) pendingHttp_->abort();
     sentAt_ = -1;
     clearReading();
 }
@@ -79,6 +86,10 @@ void BedrockQuery::query()
 {
     const auto now = clock_.elapsed();
     if (observedAt_ >= 0 && now - observedAt_ >= freshnessMs) clearReading();
+    if (netherNet_) {
+        queryNetherNet();
+        return;
+    }
     request_ = QRandomGenerator::global()->generate64();
     QByteArray packet(33, '\0');
     packet[0] = 0x01;
@@ -86,6 +97,46 @@ void BedrockQuery::query()
     packet.replace(9, 16, offlineMagic());
     qToBigEndian(clientId_, packet.data() + 25);
     sentAt_ = socket_.writeDatagram(packet, address_, port_) == packet.size() ? now : -1;
+}
+
+void BedrockQuery::queryNetherNet()
+{
+    if (pendingHttp_) return;
+    QUrl url;
+    url.setScheme("http");
+    url.setHost(address_.toString());
+    url.setPort(port_);
+    url.setPath("/v1/join");
+    QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(pollMs);
+    auto *reply = http_.get(request);
+    reply->setReadBufferSize(maxPacket + 1);
+    pendingHttp_ = reply;
+    sentAt_ = clock_.elapsed();
+    connect(reply, &QNetworkReply::readyRead, this, [reply] {
+        if (reply->bytesAvailable() > maxPacket) reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        pendingHttp_.clear();
+        reply->deleteLater();
+        if (!timer_.isActive() || reply->error() != QNetworkReply::NoError
+            || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200
+            || clock_.elapsed() - sentAt_ >= pollMs)
+            return;
+        if (auto reading = decodeNetherNet(reply->read(maxPacket + 1)))
+            publish(std::move(*reading));
+    });
+}
+
+void BedrockQuery::publish(BedrockQueryReading reading)
+{
+    const auto now = clock_.elapsed();
+    reading.roundTripMs = now - sentAt_;
+    sentAt_ = -1;
+    observedAt_ = now;
+    latest_ = std::move(reading);
+    emit changed();
 }
 
 void BedrockQuery::readReplies()
@@ -99,11 +150,7 @@ void BedrockQuery::readReplies()
         if (now - sentAt_ >= pollMs) continue;
         auto reading = decodeReply(datagram.data(), request_);
         if (!reading) continue;
-        reading->roundTripMs = now - sentAt_;
-        sentAt_ = -1;
-        observedAt_ = now;
-        latest_ = std::move(reading);
-        emit changed();
+        publish(std::move(*reading));
     }
 }
 
@@ -113,6 +160,21 @@ void BedrockQuery::clearReading()
     if (!latest_) return;
     latest_.reset();
     emit changed();
+}
+
+std::optional<BedrockQueryReading> BedrockQuery::decodeNetherNet(const QByteArray &body)
+{
+    if (body.size() > maxPacket) return {};
+    const auto payload = QJsonDocument::fromJson(body).object();
+    const auto name = payload.value("name").toString();
+    const auto version = payload.value("version").toString();
+    const int protocol = payload.value("protocol").toInt(-1);
+    const int players = payload.value("players").toInt(-1);
+    const int maximum = payload.value("maxPlayers").toInt(-1);
+    if (name.size() > 256 || version.isEmpty() || version.size() > 64 || protocol < 1
+        || players < 0 || players > 100000 || maximum < 0 || maximum > 100000)
+        return {};
+    return BedrockQueryReading{name, version, protocol, players, maximum, 0, true};
 }
 
 std::optional<BedrockQueryReading> BedrockQuery::decodeReply(QByteArrayView packet, quint64 request)

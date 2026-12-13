@@ -58,6 +58,10 @@ int runPhase5Protocol()
         || query->online != 3 || query->capacity != 10 || BedrockQuery::decodeReply(pong, queryToken + 1)
         || BedrockQuery::decodeReply(QByteArrayView(pong).first(pong.size() - 1), queryToken))
         return failure("Bedrock discovery response, request correlation, or datagram length validation.");
+    const auto nether = BedrockQuery::decodeNetherNet(R"({"name":"Fixture","version":"1.26.70","protocol":2235,"players":3,"maxPlayers":10})");
+    if (!nether || !nether->netherNet || nether->online != 3 || nether->capacity != 10
+        || BedrockQuery::decodeNetherNet(R"({"name":"Fixture","version":"1.26.70","protocol":2235,"players":3.5,"maxPlayers":10})"))
+        return failure("NetherNet status metadata validation.");
     if (!BedrockQuery::isPresenceObservation("[INFO] [11:12:13 INFO]: Player Spawned: Fixture player, pfid: 123F")
         || !BedrockQuery::isPresenceObservation("[11:12:13 INFO]: Player disconnected: Fixture player, xuid: 456")
         || BedrockQuery::isPresenceObservation("[INFO] Chat: Player disconnected: Fixture player, xuid: 456")
