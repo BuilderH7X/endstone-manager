@@ -20,7 +20,19 @@ Both sampler defaults are still 1,000 ms. A hosted Ubuntu 24.04 test sampled one
 | 2,000 ms | 2 | 4,412 ms | 0.7% |
 | 5,000 ms | 2 | 10,414 ms | 0.4% |
 
-The 250 ms setting delivered roughly four process readings per second at 1.9% of one logical core on this runner. Windows resource and full companion runs are pending before selecting defaults.
+The 250 ms setting delivered roughly four process readings per second at 1.9% of one logical core on this runner. Windows resource samples are pending before selecting defaults.
+
+A separate full Windows companion run verified these timestamp counts through a series of controlled restarts. Each setting ran once. Windows companion CPU percentages below are shares of total host capacity. The 250 ms setting received four snapshots per second and used 0.130% Manager CPU, compared with 0.065% at 1,000 ms. The fixture also verified companion-free NetherNet at 0 of 10 players and a 2 ms loopback round trip. [Full Windows runtime and cadence run](https://github.com/BuilderH7X/endstone-manager/actions/runs/49173600053)
+
+| Companion interval | Distinct snapshots | Nominal minimum window | Manager CPU |
+| ---: | ---: | ---: | ---: |
+| 50 ms | 117 | 6.0 s | 0.260% |
+| 100 ms | 61 | 6.0 s | 0.195% |
+| 250 ms | 24 | 6.0 s | 0.130% |
+| 500 ms | 11 | 6.0 s | 0.195% |
+| 1,000 ms | 6 | 6.0 s | 0.065% |
+| 2,000 ms | 3 | 6.4 s | 0.122% |
+| 5,000 ms | 3 | 15.4 s | 0.076% |
 
 ## Companion-free status
 
