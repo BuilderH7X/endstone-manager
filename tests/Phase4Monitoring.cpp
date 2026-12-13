@@ -1,4 +1,5 @@
 #include "monitoring/MonitoringService.hpp"
+#include "TelemetryCadence.hpp"
 #include "server/ServerManager.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/PerformanceGraph.hpp"
@@ -191,6 +192,24 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
             return fail("pausing charts interrupted actual resource sampling");
         pause->click();
         if (pause->isChecked()) return fail("performance display did not resume");
+    }
+    for (const int interval : telemetry::intervalsMs) {
+        prefs.interval = interval;
+        prefs.save();
+        monitor.reload();
+        const auto start = monitor.now();
+        const auto before = readManagerResources();
+        until([] { return false; }, qMax(3100, 2 * interval + 400));
+        const auto elapsed = monitor.now() - start;
+        const auto after = readManagerResources();
+        const auto readings = samplesAfter(start);
+        if (readings == 0)
+            return fail("monitoring benchmark did not capture resource readings");
+        const auto cpu = processCpu(before.cpuTicks, after.cpuTicks, elapsed, 1);
+        std::fprintf(stderr, "Resource cadence %d ms: %lld actual samples in %lld ms, "
+            "Manager CPU %s of one logical core, working set %s\n",
+            interval, static_cast<long long>(readings), static_cast<long long>(elapsed),
+            qPrintable(formatPercent(cpu)), qPrintable(formatBytes(after.workingSet)));
     }
     prefs.interval = 50;
     prefs.save();
