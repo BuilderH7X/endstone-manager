@@ -171,6 +171,13 @@ void MonitoringService::reload()
     ++generation_;
     lastBatch_ = -1;
     preferences_ = MonitoringPreferences::load();
+    const QSettings settings;
+    auto &thresholds = gameplayThresholds_;
+    thresholds.tps = qBound(1.0, settings.value("companion/tpsWarning", 18).toDouble(), 20.0);
+    thresholds.mspt = qBound(15.0, settings.value("companion/msptWarning", 40).toDouble(), 1000.0);
+    thresholds.criticalTps = qBound(1.0, settings.value("companion/tpsCritical", 15).toDouble(), thresholds.tps);
+    thresholds.criticalMspt = qBound(thresholds.mspt, settings.value("companion/msptCritical", 50).toDouble(), 5000.0);
+    thresholds.ping = qBound(0.0, settings.value("companion/pingWarning", 150).toDouble(), 60000.0);
     limits_.clear();
     for (const auto *server : manager_.servers()) {
         const auto &id = server->definition().id;
@@ -278,14 +285,9 @@ void MonitoringService::recordGameplay(ServerProcess &server)
     while (!data.gameplayHistory.empty() &&
            (data.gameplayHistory.front().monotonicMs < oldest || data.gameplayHistory.size() > 7201))
         data.gameplayHistory.pop_front();
-    const QSettings settings;
-    const auto low = qBound(1.0, settings.value("companion/tpsWarning", 18).toDouble(), 20.0);
-    const auto high = qBound(15.0, settings.value("companion/msptWarning", 40).toDouble(), 1000.0);
     const auto limits = limits_.value(id, preferences_.limits);
     if (limits.enabled) {
-        const auto criticalTps = qBound(1.0, settings.value("companion/tpsCritical", 15).toDouble(), low);
-        const auto criticalMspt = qBound(high, settings.value("companion/msptCritical", 50).toDouble(), 5000.0);
-        const auto pingLimit = qBound(0.0, settings.value("companion/pingWarning", 150).toDouble(), 60000.0);
+        const auto &[low, high, criticalTps, criticalMspt, pingLimit] = gameplayThresholds_;
         const auto update = [&](AlertLatch &latch, bool alarm, bool clear, const QString &raised, const QString &recovered) {
             const auto change = latch.update(timestamp, alarm, clear, limits.seconds * 1000LL,
                                             limits.cooldown * 1000LL);

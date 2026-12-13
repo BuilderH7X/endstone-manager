@@ -224,6 +224,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         return failure("Integration data directory unavailable.");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
+    if (!bridgeDll.isEmpty()) QSettings().setValue("companion/interval", 100);
     ServerInstaller installer(nullptr, temp.path());
     QString error;
     QObject::connect(&installer, &ServerInstaller::output, &installer, [](const QString &text) {
@@ -484,6 +485,19 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             return failure("Real companion handshake or gameplay telemetry did not arrive.");
         }
         const auto wire = companion.snapshot();
+        if (companion.supports("fast_telemetry")) {
+            QList<qint64> timestamps;
+            const auto connection = QObject::connect(&companion, &CompanionConnection::snapshotChanged, &companion, [&] {
+                timestamps.append(companion.snapshot().value("time").toInteger());
+            });
+            until([] { return false; }, 1500);
+            QObject::disconnect(connection);
+            if (wire.value("sampleIntervalMs").toInt() != 100 || timestamps.size() < 7
+                || !std::ranges::is_sorted(timestamps) || timestamps.front() == timestamps.back())
+                return failure("Requested 100 ms engine telemetry did not produce fresh timestamps.");
+            std::fprintf(stderr, "100 ms companion setting: %lld actual snapshots over %lld ms.\n",
+                static_cast<long long>(timestamps.size()), static_cast<long long>(timestamps.back() - timestamps.front()));
+        }
         std::fprintf(stderr, "Real companion: %.2f TPS, %.3f MSPT, %.2f%% tick usage, %d players\n",
             wire.value("tps").toDouble(), wire.value("mspt").toDouble(), wire.value("tickUsage").toDouble(),
             wire.value("online").toInt());

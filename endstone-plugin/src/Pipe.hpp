@@ -1,6 +1,7 @@
 #pragma once
 
 #include "companion/Frame.hpp"
+#include "TelemetryCadence.hpp"
 #include <nlohmann/json.hpp>
 #include <atomic>
 #include <chrono>
@@ -15,7 +16,7 @@ using Clock = std::chrono::steady_clock;
 
 struct Launch {
     std::string pipe, key, server, session;
-    std::chrono::milliseconds interval{1000};
+    std::chrono::milliseconds interval{telemetry::defaultIntervalMs};
     bool worlds = false, locations = false, chat = false;
     static std::optional<Launch> load();
 };

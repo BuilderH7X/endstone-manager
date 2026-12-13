@@ -1,4 +1,5 @@
 #include "ipc/CompanionConnection.hpp"
+#include "TelemetryCadence.hpp"
 #include "services/Diagnostics.hpp"
 #include "services/CompanionInstaller.hpp"
 
@@ -79,7 +80,8 @@ void CompanionConnection::prepare(QProcessEnvironment &environment, const Server
     environment.insert(bridge::secretVar, toText(key_));
     environment.insert(bridge::serverVar, toText(server_));
     environment.insert(bridge::sessionVar, toText(session_));
-    environment.insert(bridge::intervalVar, settings.value("companion/interval", 1000).toString());
+    requestedInterval_ = telemetry::supportedInterval(settings.value("companion/interval", telemetry::defaultIntervalMs).toInt());
+    environment.insert(bridge::intervalVar, QString::number(requestedInterval_));
     environment.insert(bridge::worldVar, settings.value("companion/worlds", false).toBool() ? "1" : "0");
     environment.insert(bridge::locationVar, settings.value("companion/locations", false).toBool() ? "1" : "0");
     environment.insert(bridge::chatVar, settings.value("companion/chat", false).toBool() ? "1" : "0");
@@ -124,7 +126,10 @@ QString CompanionConnection::status() const
     case State::Waiting: return tr("Waiting for companion");
     case State::Connecting: return tr("Connecting to companion");
     case State::Authenticating: return tr("Authenticating companion");
-    case State::Connected: return tr("Companion connected");
+    case State::Connected:
+        if (requestedInterval_ < 500 && !supports("fast_telemetry"))
+            return tr("Companion connected. Update the companion to use the selected telemetry cadence.");
+        return tr("Companion connected");
     case State::Reconnecting: return tr("Companion disconnected · reconnecting");
     case State::Incompatible: return tr("Incompatible companion protocol");
     }

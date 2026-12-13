@@ -1,4 +1,5 @@
 #include "ui/pages/CompanionSettings.hpp"
+#include "TelemetryCadence.hpp"
 #include "content/ContentTransaction.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "server/ServerProcess.hpp"
@@ -60,10 +61,12 @@ bool editCompanionSettings(QWidget *parent)
     auto *heartbeat = spin("heartbeatMs", tr("Heartbeat interval (ms)"), 2500, 1000, 5000);
     auto *reconnect = spin("reconnectMs", tr("Maximum reconnect delay (ms)"), 8000, 1000, 30000);
     auto *interval = new QComboBox;
-    for (const int value : {500, 1000, 2000, 5000})
+    for (const auto value : telemetry::intervalsMs)
         interval->addItem(tr("%1 ms").arg(value), value);
-    interval->setCurrentIndex(qMax(0, interval->findData(settings.value("interval", 1000).toInt())));
-    form->addRow(tr("Telemetry cadence on next launch"), interval);
+    const auto requested = telemetry::supportedInterval(settings.value("interval", telemetry::defaultIntervalMs).toInt());
+    interval->setCurrentIndex(interval->findData(requested));
+    interval->setToolTip(tr("Sets the companion request interval for the next launch. Actual readings follow server ticks and can include averaged engine counters."));
+    form->addRow(tr("Game telemetry cadence on next launch"), interval);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

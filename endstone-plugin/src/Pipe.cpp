@@ -127,8 +127,9 @@ std::optional<Launch> Launch::load()
     if (!hex(value.pipe, 64) || !hex(value.key, 64) || value.server.empty() || value.server.size() > 128
         || !hex(value.server, value.server.size()) || !hex(value.session, 64))
         return {};
-    for (int interval : {500, 1000, 2000, 5000})
-        if (environment(intervalVar) == std::to_string(interval)) value.interval = std::chrono::milliseconds(interval);
+    const auto requestedInterval = environment(intervalVar);
+    for (const int interval : telemetry::intervalsMs)
+        if (requestedInterval == std::to_string(interval)) value.interval = std::chrono::milliseconds(interval);
     value.worlds = environment(worldVar) == "1";
     value.locations = environment(locationVar) == "1";
     value.chat = environment(chatVar) == "1";
@@ -236,7 +237,7 @@ void Pipe::run(std::stop_token stop)
                     proof(launch_.key, transcript("client", launch_.server, launch_.session, clientNonce, serverNonce))))
                     return false;
                 if (!send({{"type", "ready"}, {"sdk", "0.11.17"},
-                    {"capabilities", {"telemetry", "players", "events", "plugins", "bans", "commands", "allowlist",
+                    {"capabilities", {"telemetry", "fast_telemetry", "players", "events", "plugins", "bans", "commands", "allowlist",
                         "message", "kick", "ban", "unban", "grantOp", "removeOp", "broadcast", "refresh",
                         "allowAdd", "allowRemove", "allowOn", "allowOff"}}}))
                     return false;

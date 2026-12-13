@@ -108,6 +108,9 @@ private:
 
     ServerManager &manager_;
     MonitoringPreferences preferences_;
+    struct GameplayThresholds {
+        double tps = 18, mspt = 40, criticalTps = 15, criticalMspt = 50, ping = 150;
+    } gameplayThresholds_;
     QElapsedTimer clock_, guiTime_;
     QTimer timer_, diskTimer_, guiTimer_;
     QFutureWatcher<Batch> sampler_;

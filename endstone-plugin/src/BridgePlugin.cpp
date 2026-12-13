@@ -107,7 +107,8 @@ private:
         }
         const auto now = Clock::now();
         if (now < nextSample_) return;
-        nextSample_ = now + pipe_->interval();
+        const auto interval = pipe_->interval();
+        nextSample_ = now - nextSample_ < interval ? nextSample_ + interval : now + interval;
         auto &server = getServer();
         const auto online = server.getOnlinePlayers();
         auto players = Json::array();
@@ -144,6 +145,7 @@ private:
             {"averageTickUsage", reading(server.getAverageTickUsage() * 100)}, {"players", std::move(players)}};
         snapshot["endstone"] = limit(server.getVersion());
         snapshot["minecraft"] = limit(server.getMinecraftVersion());
+        snapshot["sampleIntervalMs"] = interval.count();
         const auto measured = std::min(callbackCount_, callbacks_.size());
         if (measured) {
             auto distribution = callbacks_;

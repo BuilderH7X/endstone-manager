@@ -63,6 +63,6 @@ private:
     QHash<quint64, Pending> pending_;
     quint64 expectedSequence_ = 1, nextId_ = 0;
     qint64 deadline_ = 0, nextConnect_ = 0, nextHeartbeat_ = 0;
-    int backoff_ = 250, heartbeat_ = 2500, maxBackoff_ = 8000;
+    int backoff_ = 250, heartbeat_ = 2500, maxBackoff_ = 8000, requestedInterval_ = 1000;
     bool active_ = false, sentProof_ = false;
 };

@@ -335,7 +335,11 @@ QWidget *MainWindow::makePage(Page page)
             applyAppearance();
             showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
         }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
-            [this] { if (editCompanionSettings(this)) showToast(tr("Companion settings saved")); },
+            [this] {
+                if (!editCompanionSettings(this)) return;
+                monitoring_.reload();
+                showToast(tr("Companion settings saved"));
+            },
             [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
             [this] { showAbout(this); }));
         return scroll;

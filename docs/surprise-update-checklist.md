@@ -21,7 +21,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | --- | --- |
 | 7. Fix animation flickering | Page and wizard transitions preserve the themed surface. Confirmation fades affect dialog content. Automated offscreen coverage added. Native desktop verification pending. |
 | 8. Automatic companion detection | Pending |
-| 9. Faster actual telemetry sampling | Resource cadence and minimized throttling implemented with a process-reading regression test. Engine cadence and measured overhead pending. |
+| 9. Faster actual telemetry sampling | Resource and companion cadence options implemented. Minimized resource throttling and real 100 ms companion delivery have regression tests. Full overhead matrix and changed defaults pending. |
 | 10. Smooth real-time performance graphs | Pending |
 | 11. Instant player count updates | Pending |
 | 12. Companion-free network fallback | Pending |
