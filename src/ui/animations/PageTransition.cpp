@@ -38,8 +38,10 @@ void PageTransition::finish()
 
 bool PageTransition::eventFilter(QObject *object, QEvent *event)
 {
-    if (object == parentWidget() && isVisible()
-        && (event->type() == QEvent::Resize || event->type() == QEvent::Hide))
+    if (object == parentWidget() && !frame_.isNull()
+        && (event->type() == QEvent::Resize || event->type() == QEvent::Hide
+            || event->type() == QEvent::DevicePixelRatioChange
+            || (event->type() == QEvent::WindowStateChange && parentWidget()->isMinimized())))
         finish();
     return QWidget::eventFilter(object, event);
 }

@@ -77,7 +77,7 @@ public:
 };
 }
 
-int runPhase4Monitoring(const QString &fixture, bool soak)
+int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
 {
     using Change = AlertLatch::Change;
     if (processCpu({}, 100, 1000, 4) || processCpu(5, 4, 1000, 4) || processCpu(1, 5, 0, 4)
@@ -122,7 +122,8 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
     ServerManager manager(folder.filePath("state"));
     MonitoringService monitor(manager);
     QList<ServerProcess *> servers;
-    for (int i = 0; i < 5; ++i) {
+    const int serverCount = cadenceOnly ? 1 : 5;
+    for (int i = 0; i < serverCount; ++i) {
         ServerDefinition config;
         config.name = QString("Resource fixture %1").arg(i + 1);
         config.directory = folder.filePath(QString("fixture-%1").arg(i));
@@ -148,6 +149,36 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
     first->start();
     using State = ServerProcess::State;
     if (!until([&] { return first->state() == State::Online; })) return fail("first fixture did not start");
+    const auto data = [&] { return monitor.data(id); };
+    const auto samplesAfter = [&](qint64 time) {
+        const auto *state = data();
+        return state ? std::ranges::count_if(state->history, [time](const auto &sample) {
+            return sample.monotonicMs > time && sample.process.workingSet.has_value();
+        }) : 0;
+    };
+    if (cadenceOnly) {
+        prefs.enabled = true;
+        for (const int interval : telemetry::intervalsMs) {
+            prefs.interval = interval;
+            prefs.save();
+            monitor.reload();
+            const auto start = monitor.now();
+            const auto before = readManagerResources();
+            until([] { return false; }, qMax(3100, 2 * interval + 400));
+            const auto elapsed = monitor.now() - start;
+            const auto after = readManagerResources();
+            const auto readings = samplesAfter(start);
+            if (readings == 0)
+                return fail("monitoring benchmark did not capture resource readings");
+            const auto cpu = processCpu(before.cpuTicks, after.cpuTicks, elapsed, 1);
+            std::fprintf(stderr, "Resource cadence %d ms: %lld actual samples in %lld ms, "
+                "Manager CPU %s of one logical core, working set %s\n",
+                interval, static_cast<long long>(readings), static_cast<long long>(elapsed),
+                qPrintable(formatPercent(cpu)), qPrintable(formatBytes(after.workingSet)));
+        }
+        first->stop();
+        return until([&] { return first->state() == State::Offline; }) ? 0 : fail("cadence fixture did not stop");
+    }
     const auto cost = [&](bool enabled) {
         prefs.enabled = enabled;
         prefs.save();
@@ -165,7 +196,6 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
     std::fprintf(stderr, "One idle server (3.1 s each): manager CPU %s → %s, working set %s → %s\n",
         qPrintable(formatPercent(disabledCpu)), qPrintable(formatPercent(enabledCpu)),
         qPrintable(formatBytes(disabledMemory)), qPrintable(formatBytes(enabledMemory)));
-    const auto data = [&] { return monitor.data(id); };
     if (data() && data()->latest()) {
         const auto &p = data()->latest()->process;
         std::fprintf(stderr, "Fixture launcher: %u job members, %s working set, %s private commit, %s CPU\n",
@@ -175,12 +205,6 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
     if (!data() || !data()->latest() || data()->latest()->process.processCount.value_or(0) < 1
         || !data()->latest()->process.workingSet || !data()->latest()->process.privateCommit || !monitor.host().available)
         return fail("launcher, memory, or host resources were unavailable");
-    const auto samplesAfter = [&](qint64 time) {
-        const auto *state = data();
-        return state ? std::ranges::count_if(state->history, [time](const auto &sample) {
-            return sample.monotonicMs > time && sample.process.workingSet.has_value();
-        }) : 0;
-    };
     {
         ServerPerformance performance(manager, monitor);
         performance.show();
@@ -192,24 +216,6 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
             return fail("pausing charts interrupted actual resource sampling");
         pause->click();
         if (pause->isChecked()) return fail("performance display did not resume");
-    }
-    for (const int interval : telemetry::intervalsMs) {
-        prefs.interval = interval;
-        prefs.save();
-        monitor.reload();
-        const auto start = monitor.now();
-        const auto before = readManagerResources();
-        until([] { return false; }, qMax(3100, 2 * interval + 400));
-        const auto elapsed = monitor.now() - start;
-        const auto after = readManagerResources();
-        const auto readings = samplesAfter(start);
-        if (readings == 0)
-            return fail("monitoring benchmark did not capture resource readings");
-        const auto cpu = processCpu(before.cpuTicks, after.cpuTicks, elapsed, 1);
-        std::fprintf(stderr, "Resource cadence %d ms: %lld actual samples in %lld ms, "
-            "Manager CPU %s of one logical core, working set %s\n",
-            interval, static_cast<long long>(readings), static_cast<long long>(elapsed),
-            qPrintable(formatPercent(cpu)), qPrintable(formatBytes(after.workingSet)));
     }
     prefs.interval = 50;
     prefs.save();

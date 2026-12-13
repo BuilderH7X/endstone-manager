@@ -1,5 +1,6 @@
 #include "server/ServerManager.hpp"
 #include "monitoring/MonitoringService.hpp"
+#include "TelemetryCadence.hpp"
 #include "services/ServerInstaller.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "content/PackageArchive.hpp"
@@ -308,7 +309,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
         {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"},
         {"online-mode", "true"}, {"allow-list", "true"},
-        {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "true"}, {"transport", "raknet"}};
+        {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}, {"transport", "nethernet"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
     ServerManager manager(temp.filePath("registry"));
@@ -334,7 +335,16 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             std::fprintf(stderr, "[%s] %s\n", qPrintable(levelName(entry->level)), qPrintable(entry->message));
         }
     });
-    const auto idleProfile = [&](const char *label) {
+    const auto verifyDiscovery = [&] {
+        if (!until([&] { return server->bedrockQuery().latest().has_value(); }, 9000)) return false;
+        const auto &query = *server->bedrockQuery().latest();
+        if (!query.netherNet || query.online != 0 || query.capacity < 1 || query.protocol < 1 || query.version.isEmpty())
+            return false;
+        std::fprintf(stderr, "Local NetherNet discovery verified %d / %d players in %lld ms.\n",
+            query.online, query.capacity, static_cast<long long>(query.roundTripMs));
+        return true;
+    };
+    const auto idleProfile = [&](const char *label, int durationMs = 6000) {
         QElapsedTimer elapsed;
         elapsed.start();
         const auto job = server->resourceQuery();
@@ -342,7 +352,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         const auto managerStart = readManagerResources();
         const auto *data = monitor.data(server->definition().id);
         const auto previousSamples = data ? data->gameplaySamples : 0;
-        until([] { return false; }, 6000);
+        until([] { return false; }, durationMs);
         const auto end = job.read();
         const auto managerEnd = readManagerResources();
         const auto duration = elapsed.elapsed();
@@ -377,7 +387,8 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             return failure("Unpaired online-authenticated Endstone baseline failed.");
         std::fprintf(stderr, "First launch readiness without companion: %lld ms.\n",
                      static_cast<long long>(readiness.elapsed()));
-        if (!idleProfile("without DLL")) return failure("Unpaired Endstone status command failed.");
+        if (!verifyDiscovery() || !idleProfile("without DLL"))
+            return failure("Unpaired Windows NetherNet discovery or Endstone status command failed.");
         server->stop();
         if (!until([&] { return server->state() == State::Offline; }, 28000))
             return failure("Could not stop the unpaired server before installation.");
@@ -452,15 +463,8 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     if (!containsLog(*server, build) || !containsLog(*server, "Version: 1.26.70.3")
         || content::sha256File(bds) != expected)
         return failure("Quick Setup runtime identity differed from the verified BDS build.");
-    if (bridgeDll.isEmpty()) {
-        if (!until([&] { return server->bedrockQuery().latest().has_value(); }, 9000))
-            return failure("Companion-free Bedrock discovery did not return a live snapshot.");
-        const auto &query = *server->bedrockQuery().latest();
-        if (query.online != 0 || query.capacity < 1 || query.protocol < 1 || query.version.isEmpty())
-            return failure("Bedrock discovery reported unexpected live metadata.");
-        std::fprintf(stderr, "Local RakNet discovery verified %d / %d players in %lld ms.\n",
-            query.online, query.capacity, static_cast<long long>(query.roundTripMs));
-    }
+    if (bridgeDll.isEmpty() && !verifyDiscovery())
+        return failure("Companion-free Bedrock discovery did not return live NetherNet metadata.");
     if (optimizer) {
         until([] { return false; }, 2100);
         if (!containsLog(*server, "[CORE-001] Endstone Optimizer enabled")
@@ -786,6 +790,37 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         server->stop();
         if (!until([&]{ return server->state() == State::Offline; },28000))
             return failure("The restored server did not stop.");
+    }
+    if (!bridgeDll.isEmpty() && qEnvironmentVariableIsSet("ENDSTONE_TEST_TELEMETRY_CADENCES")) {
+        for (const int interval : telemetry::intervalsMs) {
+            QSettings().setValue("companion/interval", interval);
+            server->start();
+            if (!until([&] {
+                return server->state() == State::Online && server->companion().supports("fast_telemetry")
+                    && server->companion().snapshot().value("sampleIntervalMs").toInt() == interval;
+            }, 35000))
+                return failure("Companion did not start with the requested benchmark cadence.");
+            auto &companion = server->companion();
+            int snapshots = 0;
+            qint64 last = companion.snapshot().value("time").toInteger();
+            const auto capture = QObject::connect(&companion, &CompanionConnection::snapshotChanged, &companion, [&] {
+                const auto observed = companion.snapshot().value("time").toInteger();
+                if (observed > last) {
+                    last = observed;
+                    ++snapshots;
+                }
+            });
+            const auto label = QStringLiteral("at %1 ms companion cadence").arg(interval);
+            const bool profileOk = idleProfile(qPrintable(label), qMax(6000, 3 * interval + 400));
+            QObject::disconnect(capture);
+            std::fprintf(stderr, "Companion cadence %d ms: %d snapshots with distinct ascending timestamps.\n",
+                interval, snapshots);
+            if (!profileOk || snapshots < 2)
+                return failure("Companion cadence benchmark did not obtain repeated live readings.");
+            server->stop();
+            if (!until([&] { return server->state() == State::Offline; }, 28000))
+                return failure("Server did not stop after a companion cadence trial.");
+        }
     }
     const auto toml = runtimeDir.filePath("endstone.toml");
     if (!content::saveBytes(toml, "[broken\nvalue =\n"))

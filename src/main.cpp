@@ -15,7 +15,7 @@ int runPhase1SmokeTest(const QString &fixture);
 int runPhase2Integration(const QString &fixture);
 int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock, const QString &bridgeDll, bool portable, bool optimizer);
 int runPhase3Console(const QString &fixture, bool benchmark, bool monitoring);
-int runPhase4Monitoring(const QString &fixture, bool soak);
+int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly);
 int runPhase5Protocol();
 int runPhase5PlayerModel();
 int runPhase6Content();
@@ -75,7 +75,7 @@ int main(int argc, char *argv[])
     if (arguments.value(1) == "--console-test")
         return runPhase3Console(arguments.value(2), arguments.contains("--benchmark"), arguments.contains("--monitoring"));
     if (arguments.value(1) == "--monitor-test")
-        return runPhase4Monitoring(arguments.value(2), arguments.contains("--soak"));
+        return runPhase4Monitoring(arguments.value(2), arguments.contains("--soak"), arguments.contains("--cadence"));
     if (arguments.value(1) == "--bridge-protocol")
         return runPhase5Protocol();
     if (arguments.value(1) == "--player-model")

@@ -55,7 +55,9 @@ int runPhase9Polish()
         PageTransition transition(&surface);
         surface.show();
         QApplication::processEvents();
-        QPixmap outgoing(90, 100);
+        const auto pixelRatio = surface.devicePixelRatioF();
+        QPixmap outgoing(qRound(90 * pixelRatio), qRound(100 * pixelRatio));
+        outgoing.setDevicePixelRatio(pixelRatio);
         outgoing.fill(theme.accent);
         transition.play(outgoing, 1);
         const auto frame = surface.grab();
@@ -67,6 +69,17 @@ int runPhase9Polish()
         surface.resize(200, 110);
         QApplication::processEvents();
         if (transition.isVisible()) return fail("Resizing retained an obsolete transition frame.");
+        transition.play(outgoing, 1);
+        surface.showMinimized();
+        QApplication::processEvents();
+        surface.showNormal();
+        QApplication::processEvents();
+        if (transition.isVisible()) return fail("Restoring a minimized window displayed an obsolete frame.");
+        transition.play(outgoing, 1);
+        surface.hide();
+        surface.show();
+        QApplication::processEvents();
+        if (transition.isVisible()) return fail("Reopening the window displayed an obsolete frame.");
     }
     const QTemporaryDir temp;
     const auto logs = temp.filePath("diagnostics");
