@@ -5,6 +5,16 @@ on:
     branches-ignore: [codex/phase6-preview, 'codex/release-v*']
   pull_request:
   workflow_call:
+  workflow_dispatch:
+    inputs:
+      runtime_test:
+        description: Exercise real Linux Endstone and Bedrock lifecycle
+        type: boolean
+        default: false
+      optimizer:
+        description: Verify the optional public Optimizer release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +46,15 @@ jobs:
           cmake --build build/linux --parallel 3
       - name: Test
         run: ctest --test-dir build/linux -E '^phase4-monitoring$' --output-on-failure
+      - name: Verify real Linux Quick Setup and process lifecycle
+        if: github.event_name == 'workflow_dispatch' && inputs.runtime_test
+        env:
+          QT_QPA_PLATFORM: offscreen
+          OPTIMIZER: ${{ inputs.optimizer }}
+        run: |
+          args=()
+          if [[ "$OPTIMIZER" == true ]]; then args+=(--optimizer); fi
+          build/linux/EndstoneManager --endstone-test "$(command -v python3)" --bedrock "${args[@]}"
       - name: Package and test Linux x86-64
         run: |
           mkdir -p preview/lib preview/plugins

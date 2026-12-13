@@ -186,6 +186,7 @@ void ServerProcess::begin()
     prompt_.clear();
     promptHandled_ = false;
     userStop_ = restartAfter_ = ready_ = launcherRestart_ = false;
+    startupFailure_.clear();
     forceRequested_ = promptDeclined_ = false;
     setState(State::Starting);
     record("MANAGER", tr("Launching %1").arg(executable.fileName()));
@@ -297,6 +298,7 @@ bool ServerProcess::submitCommand(QString command, bool echoCommand)
             if (!sendLine(command)) return false;
             launcherRestart_ = true;
             ready_ = false;
+            startupFailure_.clear();
             onlineSince_.invalidate();
             heartbeat_.stop();
             timeout_.start((definition_.startupSeconds + definition_.shutdownSeconds) * 1000);
@@ -523,6 +525,8 @@ void ServerProcess::handleLine(QString line, const QString &source)
     if (ready_ && !line.contains(QStringLiteral("Endstone version:")))
         return;
     line = terminalText(line, false, false).text.trimmed();
+    if (!ready_ && line.contains(QStringLiteral("Failed to parse config file:")))
+        startupFailure_ = tr("Endstone could not parse endstone.toml. Review the parse error in the console and validate a corrected copy before restarting.");
     const auto versions = version.match(line);
     if (versions.hasMatch()) {
         definition_.endstone = versions.captured(1);
@@ -582,6 +586,8 @@ void ServerProcess::finished(int code, QProcess::ExitStatus exit)
             setState(State::Offline);
         else
             setState(State::Error, tr("Server exited with code %1 during shutdown. Check that the world saved.").arg(code));
+    } else if (!startupFailure_.isEmpty()) {
+        setState(State::Error, startupFailure_);
     } else {
         const QString detail = tr("Unexpected %1 exit (%2). See the server console.")
             .arg(ready_ ? tr("server") : tr("startup")).arg(code);

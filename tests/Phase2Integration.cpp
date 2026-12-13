@@ -698,7 +698,15 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             snapshot.value("tps").toDouble(),snapshot.value("mspt").toDouble());
         server->stop();
         if (!until([&]{ return server->state() == State::Offline; },28000))
-            return failure("Phase 8 restored server did not stop.");
+            return failure("The restored server did not stop.");
     }
+    const auto toml = runtimeDir.filePath("endstone.toml");
+    if (!content::saveBytes(toml, "[broken\nvalue =\n"))
+        return failure("Could not stage a malformed TOML fixture.");
+    server->start();
+    if (!until([&] { return server->state() == State::Error && !server->running(); }, 60000)
+        || !server->detail().contains("could not parse endstone.toml"))
+        return failure("The invalid TOML startup failed to surface an actionable diagnostic.");
+    std::fprintf(stderr, "Manager detected invalid Endstone TOML during isolated startup.\n");
     return 0;
 }

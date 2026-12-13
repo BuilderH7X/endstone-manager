@@ -17,6 +17,8 @@ The packaged build is tested on Ubuntu 24.04 x86-64. Normal graphical sessions r
 
 On a minimal Ubuntu 24.04 desktop installation, install `libva2`, `libva-drm2`, `libva-x11-2`, `libxcb-cursor0` and `libpulse0` using APT.
 
+See the [runtime upgrade guide](runtime-upgrade-0.11.17.md) for Quick Setup, companion installation, optional Optimizer installation, and rollback.
+
 ## Upgrade and uninstall
 
 Close Endstone Manager through its interface before replacing program files. Keep your existing application-data directory and server directories. The Windows uninstaller removes the installed program files and shortcuts. Servers, worlds, backups, schedules, and settings are stored independently and remain available after reinstalling.

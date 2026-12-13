@@ -38,4 +38,3 @@ NetResult downloadHttps(const QUrl &url, qint64 limit)
     if (!result.error.isEmpty()) result.bytes.clear();
     return result;
 }
-

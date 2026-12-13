@@ -43,7 +43,7 @@ The dashboard above shows real Endstone and Bedrock telemetry. The console and b
 
 ## Compatibility, performance, and privacy
 
-The Windows companion targets Endstone 0.11.16 and Bedrock 26.65. Linux supports desktop and console management with a local runtime. See the [compatibility table](docs/compatibility.md) for feature coverage.
+Quick Setup and the Windows companion target Endstone 0.11.17 and Bedrock 26.70. Optimizer 0.9.0 is optional. See the [runtime upgrade guide](docs/runtime-upgrade-0.11.17.md). Linux supports desktop and console management with a local runtime. See the [compatibility table](docs/compatibility.md) for feature coverage.
 
 The Phase 9 monitored Windows fixture processed a 65,000-entry burst in 736 ms. See the [verification notes](docs/phase10.md#verification) for measurement conditions and release-specific results.
 

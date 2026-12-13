@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+- Updated Quick Setup and the bundled Windows companion for Endstone 0.11.17 and Bedrock 26.70.
+- Track world readiness separately from runtime initialization. Preserve the owned launcher during its built-in restart and diagnose invalid Endstone TOML.
+- Added optional SHA-256 verified Optimizer installation and a read-only view of local advisor reports.
+- Documented staged runtime upgrade, backup and rollback. The broader Surprise Update remains on the [backlog](docs/surprise-update-backlog.md).
+
 ## 1.0.0
 
 - Original obsidian and emerald branding, Windows installer and portable packages, and a Linux desktop launcher.

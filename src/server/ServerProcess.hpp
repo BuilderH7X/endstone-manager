@@ -34,7 +34,7 @@ public:
     bool running() const { return process_.state() != QProcess::NotRunning; }
     bool busy() const;
     bool canStart() const { return !busy(); }
-    bool canStop() const { return state_ == State::Online || state_ == State::Starting; }
+    bool canStop() const { return state_ == State::Online || state_ == State::Starting || (launcherRestart_ && !userStop_); }
     bool canRestart() const { return state_ == State::Online || state_ == State::Crashed; }
     bool promptPending() const { return !prompt_.isEmpty(); }
     QString prompt() const { return prompt_; }
@@ -113,7 +113,7 @@ private:
     QByteArray diskBuffer_;
     QDate diskDate_;
     quint64 diskEntries_ = 0;
-    QString detail_, prompt_;
+    QString detail_, prompt_, startupFailure_;
     quint64 snapshotLineDrops_ = 0;
     int resumeRetries_ = 0;
     bool snapshotActive_ = false;
