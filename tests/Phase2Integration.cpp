@@ -1,6 +1,8 @@
 #include "server/ServerManager.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "services/ServerInstaller.hpp"
+#include "services/OptimizerIntegration.hpp"
+#include "content/PackageArchive.hpp"
 #include <algorithm>
 #include "services/CompanionInstaller.hpp"
 #include "content/BedrockPacks.hpp"
@@ -215,7 +217,7 @@ int runBackupManagerCrashTest(const QString &fixture)
 }
 #endif
 
-int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock, const QString &bridgeDll, bool portable)
+int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock, const QString &bridgeDll, bool portable, bool optimizer)
 {
     QTemporaryDir temp(QDir::temp().filePath("endstone-integration-XXXXXX"));
     if (!temp.isValid())
@@ -240,11 +242,12 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     bool completed = false;
     ServerDefinition config;
     QObject::connect(&installer, &ServerInstaller::complete, &installer,
-        [&](const QString &message, const QString &exe, const QStringList &args, const QString &version, const QString &) {
+        [&](const QString &message, const QString &exe, const QStringList &args, const QString &version, const QString &minecraft) {
             completed = true;
             error = message;
             config = makeServer(temp.filePath("Real Endstone server"), exe, 43930, args);
             config.endstone = version;
+            config.minecraft = minecraft;
         });
     auto release = ServerInstaller::recommendedRelease();
     if (bundle) {
@@ -377,12 +380,35 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             || !content::installPlugin(server->definition(), pythonPlugin, {}, "original integration fixture").isEmpty())
             return failure("Python Endstone wheel installation failed.");
     }
+    if (optimizer && !downloadOptimizer(server->definition()).isEmpty())
+        return failure("Optional Optimizer release package installation failed.");
     server->start();
     if (!until([&] { return server->state() == State::Online || !server->running(); }, 218000)
         || server->state() != State::Online) {
         server->forceStop();
         until([&] { return !server->running(); });
         return failure("Real Endstone did not report readiness.");
+    }
+    const QDir runtimeDir(config.directory);
+#ifdef Q_OS_WIN
+    const auto bds = runtimeDir.filePath("bedrock_server.exe");
+    const QByteArray expected = "d3a63550e2a8c414941cfed0db71460ecf02b5abb62ce63d65eb9a44b6f684dd";
+    const auto build = "Build ID: 53798458";
+#else
+    const auto bds = runtimeDir.filePath("bedrock_server");
+    const QByteArray expected = "99974bcda94f033a3b715e159a2b6b55da684a9fbe2eb9dfec1d4506f5ed46d7";
+    const auto build = "Build ID: 53798479";
+#endif
+    if (!containsLog(*server, build) || !containsLog(*server, "Version: 1.26.70.3")
+        || content::sha256File(bds) != expected)
+        return failure("Quick Setup runtime identity differed from the verified BDS build.");
+    if (optimizer) {
+        if (!containsLog(*server, "[CORE-001] Endstone Optimizer enabled")
+            || !server->submitCommand("eo advisor export")
+            || !until([&] { return containsLog(*server, "Report ready: advisor-"); }, 20000)
+            || !optimizerSummary(*server).contains("Saved advisor export"))
+            return failure("The optional Optimizer did not load, export, or appear in Manager.");
+        std::fprintf(stderr, "Verified the optional Optimizer release, installation, and advisor export.\n");
     }
     input->setText("list");
     send->click();

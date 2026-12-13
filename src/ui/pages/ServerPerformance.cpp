@@ -2,6 +2,7 @@
 #include "content/BedrockPacks.hpp"
 #include "content/ContentTransaction.hpp"
 #include "server/ServerManager.hpp"
+#include "services/OptimizerIntegration.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/PerformanceGraph.hpp"
 
@@ -11,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QScrollArea>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -47,6 +49,15 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     summary_ = label({}, "caption");
     summary_->setWordWrap(true);
     layout->addWidget(summary_);
+    auto *optimizer = new ActionButton(tr("Optimizer status"));
+    layout->addWidget(optimizer, 0, Qt::AlignLeft);
+    connect(optimizer, &QPushButton::clicked, this, [this] {
+        auto *server = manager_.active();
+        QMessageBox details(QMessageBox::Information, tr("Endstone Optimizer"),
+                            server ? optimizerSummary(*server) : tr("Select a server first."), QMessageBox::Close, this);
+        details.setTextFormat(Qt::PlainText);
+        details.exec();
+    });
     range_ = new QComboBox;
     for (const auto &[title, seconds] : {std::pair{tr("Last 60 seconds"), 60}, {tr("Last 5 minutes"), 300},
          {tr("Last 15 minutes"), 900}, {tr("Last hour"), 3600}})

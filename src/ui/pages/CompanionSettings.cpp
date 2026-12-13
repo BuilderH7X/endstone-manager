@@ -10,23 +10,17 @@
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMessageBox>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QPointer>
-#include <QProgressDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QSpinBox>
-#include <QTemporaryDir>
-#include <QTimer>
 
 namespace {
 const auto tr = [](const char *value) { return QCoreApplication::translate("CompanionSettings", value); };
@@ -99,8 +93,6 @@ QString downloadOfficialCompanion(ServerProcess &server, QWidget *parent)
     Q_UNUSED(parent);
     return tr("The native companion currently supports Windows.");
 #else
-    constexpr qint64 size = 610816;
-    constexpr char sha256[] = "00471f0ac65db43d5c81296b4f6d4d44fdc58064c541dcb3790203756924c50f";
     const QDir bundled(QCoreApplication::applicationDirPath() + "/companion");
     const auto library = bundled.filePath(companionFileName);
     const auto hashes = bundled.filePath("SHA256SUMS");
@@ -111,40 +103,8 @@ QString downloadOfficialCompanion(ServerProcess &server, QWidget *parent)
             return tr("The packaged companion or its verification manifest is incomplete.");
         return installCompanion(server, library, expected.captured(1).toLatin1());
     }
-    const QPointer<ServerProcess> selected(&server);
-    QNetworkAccessManager network;
-    QNetworkRequest request(QUrl("https://github.com/BuilderH7X/endstone-manager/releases/download/v0.6.0-preview.1/endstone_manager_bridge.dll"));
-    request.setHeader(QNetworkRequest::UserAgentHeader, "EndstoneManager");
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setTransferTimeout(35000);
-    auto *reply = network.get(request);
-    QProgressDialog progress(tr("Downloading verified companion…"), tr("Cancel"), 0, int(size), parent);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(100);
-    QEventLoop loop;
-    QByteArray bytes;
-    const auto receive = [&] {
-        bytes.append(reply->read(size + 1 - bytes.size()));
-        if (bytes.size() > size && reply->isRunning()) reply->abort();
-    };
-    QObject::connect(&progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
-    QObject::connect(reply, &QNetworkReply::downloadProgress, &progress, [&](qint64 received, qint64) {
-        progress.setValue(int(qMin(received, size - 1)));
-    });
-    QObject::connect(reply, &QIODevice::readyRead, &loop, receive);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    QTimer timeout;
-    timeout.setSingleShot(true);
-    QObject::connect(&timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
-    timeout.start(120000);
-    if (!reply->isFinished()) loop.exec();
-    receive();
-    if (!selected || reply->error() != QNetworkReply::NoError || bytes.size() != size)
-        return tr("Could not download the companion: %1").arg(reply->errorString());
-    QTemporaryDir stage;
-    if (!stage.isValid() || !content::saveBytes(stage.filePath(companionFileName), bytes))
-        return tr("Could not stage the downloaded companion.");
-    return installCompanion(*selected, stage.filePath(companionFileName), QByteArray(sha256));
+    Q_UNUSED(parent);
+    return tr("The matching companion is available in the official Windows package.");
 #endif
 }
 

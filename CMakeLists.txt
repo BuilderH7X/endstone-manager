@@ -54,6 +54,8 @@ qt_add_executable(EndstoneManager WIN32
     src/content/ContentTransaction.cpp
     src/content/BedrockPacks.cpp
     src/content/Plugins.cpp
+    src/services/Downloads.cpp
+    src/services/OptimizerIntegration.cpp
     src/content/Configuration.cpp
     src/content/ServerFiles.cpp
     src/content/Worlds.cpp

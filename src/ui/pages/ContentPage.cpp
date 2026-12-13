@@ -2,6 +2,7 @@
 #include "ui/components/SoundManager.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
+#include "services/Downloads.hpp"
 #include "server/ServerManager.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "ui/components/Controls.hpp"
@@ -13,7 +14,6 @@
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QEventLoop>
 #include <QFutureWatcher>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -23,8 +23,6 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QHostAddress>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -129,43 +127,6 @@ struct Inventory {
     QList<content::PluginInfo> plugins;
     QStringList worlds;
 };
-
-struct NetResult { QByteArray bytes; QString error; };
-
-NetResult https(const QUrl &url, qint64 limit)
-{
-    if (url.scheme() != "https" || url.host().isEmpty() || !url.userInfo().isEmpty())
-        return {{}, "Enter a public HTTPS address without credentials."};
-    QNetworkAccessManager manager;
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader, "EndstoneManager/0.6");
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setTransferTimeout(20000);
-    auto *reply = manager.get(request);
-    QEventLoop loop;
-    QTimer timeout;
-    timeout.setSingleShot(true);
-    NetResult result;
-    QObject::connect(&timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
-    QObject::connect(reply, &QNetworkReply::readyRead, reply, [&] {
-        while (reply->bytesAvailable() > 0) {
-            const auto remaining = limit - result.bytes.size();
-            if (!remaining) {
-                result.error = "Download exceeds the package size limit.";
-                reply->abort();
-                return;
-            }
-            result.bytes += reply->read(qMin<qint64>(65536, remaining));
-        }
-    });
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    timeout.start(150000);
-    loop.exec();
-    if (reply->error() != QNetworkReply::NoError && result.error.isEmpty()) result.error = reply->errorString();
-    if (reply->url().scheme() != "https") result.error = "The final download URL must use HTTPS.";
-    if (!result.error.isEmpty()) result.bytes.clear();
-    return result;
-}
 
 QListWidgetItem *packReference(QListWidget &list, const QJsonValue &value, const QList<content::Pack> &inventory)
 {
@@ -486,7 +447,7 @@ void ContentPage::chooseRemote(bool update)
         }
         setBusy(true, tr("Downloading %1…").arg(filename));
         run(this, [download, filename] {
-            const auto result = https(download, 128LL * 1024 * 1024);
+            const auto result = downloadHttps(download, 128LL * 1024 * 1024);
             auto directory = std::make_shared<QTemporaryDir>();
             QString error = result.error;
             if (error.isEmpty() && (!directory->isValid() || !content::saveBytes(directory->filePath(filename), result.bytes)))
@@ -503,7 +464,7 @@ void ContentPage::chooseRemote(bool update)
     if (url.scheme() == "https" && url.host() == "github.com" && url.userInfo().isEmpty() && path.hasMatch()) {
         setBusy(true, tr("Checking public GitHub releases…"));
         const QUrl api("https://api.github.com/repos/" + path.captured(1) + '/' + path.captured(2) + "/releases?per_page=20");
-        run(this, [api] { return https(api, 4 * 1024 * 1024); }, [this, pick](const NetResult &response) {
+        run(this, [api] { return downloadHttps(api, 4 * 1024 * 1024); }, [this, pick](const NetResult &response) {
             setBusy(false, response.error);
             if (!response.error.isEmpty()) return;
             QStringList choices;

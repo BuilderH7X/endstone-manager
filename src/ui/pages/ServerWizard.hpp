@@ -50,7 +50,7 @@ private:
     QPlainTextEdit *arguments_, *environment_, *log_;
     QComboBox *method_, *release_;
     QProgressBar *progress_;
-    QCheckBox *quickCompanion_ = nullptr;
+    QCheckBox *quickCompanion_ = nullptr, *quickOptimizer_ = nullptr;
     ActionButton *back_, *next_, *cancel_, *start_, *folder_, *quickInstall_;
     QMap<QString, QWidget *> properties_;
     QMap<QString, QWidget *> settings_;

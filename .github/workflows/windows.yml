@@ -10,6 +10,10 @@ on:
         description: Install and exercise real Endstone and Bedrock with the companion
         type: boolean
         default: false
+      optimizer:
+        description: Verify the optional public Optimizer release
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       installer:
@@ -54,6 +58,7 @@ jobs:
           $python = (Get-Command python.exe).Source
           $bridge = (Resolve-Path preview/companion/endstone_manager_bridge.dll).Path
           $args = @('--endstone-test', "`"$python`"", '--bedrock', '--bridge', "`"$bridge`"")
+          if ('${{ inputs.optimizer }}' -eq 'true') { $args += '--optimizer' }
           $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList $args -Wait -PassThru -WindowStyle Hidden -RedirectStandardError runtime-test.log
           Get-Content runtime-test.log
           if ($test.ExitCode) { exit $test.ExitCode }

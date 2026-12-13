@@ -1,6 +1,7 @@
 #include "ui/pages/ServerWizard.hpp"
 #include <QStandardItemModel>
 #include "ui/pages/CompanionSettings.hpp"
+#include "services/OptimizerIntegration.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
 
@@ -143,8 +144,11 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
         auto *notice = label(tr("Setup downloads portable Python and Endstone. Finish setup and start to fetch Bedrock Dedicated Server inside the app."), "muted");
         notice->setWordWrap(true);
         info->addRow(notice);
+        quickOptimizer_ = new QCheckBox(tr("Install Endstone Optimizer 0.9.0 with Quick Setup"));
+        quickOptimizer_->setToolTip(tr("Adds performance monitoring, diagnostics, and reviewed tuning."));
+        info->addRow(quickOptimizer_);
 #ifdef Q_OS_WIN
-        quickCompanion_ = new QCheckBox(tr("Also download the Windows companion for live telemetry"));
+        quickCompanion_ = new QCheckBox(tr("Also install the bundled Windows companion for live telemetry"));
         quickCompanion_->setToolTip(tr("Approve installation of the official Endstone Manager plugin."));
         info->addRow(quickCompanion_);
 #endif
@@ -623,6 +627,12 @@ void ServerWizard::save(ServerDefinition definition)
     if (quick_) {
         complete_->setText(complete_->text() + "\n\n" + tr("Finish setup and start. Endstone will offer to download Bedrock Dedicated Server when needed."));
         start_->setText(tr("Finish setup and start"));
+        if (quickOptimizer_ && quickOptimizer_->isChecked()) {
+            const auto result = downloadOptimizer(definition_);
+            complete_->setText(complete_->text() + "\n" + (result.isEmpty()
+                ? tr("Endstone Optimizer verified and installed.")
+                : tr("Optimizer installation failed. %1").arg(result)));
+        }
         if (quickCompanion_ && quickCompanion_->isChecked()) {
             if (auto *server = manager_.find(savedId_)) {
                 const auto result = downloadOfficialCompanion(*server, this);
