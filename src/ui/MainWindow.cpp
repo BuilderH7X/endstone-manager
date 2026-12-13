@@ -798,6 +798,7 @@ void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
     if (event->type() == QEvent::WindowStateChange && shell_ && maximize_) {
+        monitoring_.setWindowMinimized(isMinimized());
         if (isMinimized()) {
             transition_->finish();
             particles_->stop();

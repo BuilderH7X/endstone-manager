@@ -1,6 +1,7 @@
 #pragma once
 
 #include "monitoring/ResourceSample.hpp"
+#include "TelemetryCadence.hpp"
 
 #include <QElapsedTimer>
 #include <QFutureWatcher>
@@ -23,7 +24,7 @@ struct ResourceLimits {
 struct MonitoringPreferences {
     bool enabled = true, disk = true, coreCpu = false, privateMemory = false, showHost = true,
          diagnostics = false, animationDiagnostics = false;
-    int interval = 1000, range = 60, retentionMinutes = 60, diskSeconds = 60;
+    int interval = telemetry::defaultIntervalMs, range = 60, retentionMinutes = 60, diskSeconds = 60;
     ResourceLimits limits;
     static MonitoringPreferences load();
     void save() const;
@@ -80,6 +81,7 @@ public:
     unsigned scanProgress(const QString &id) const;
     bool scanning(const QString &id) const { return !id.isEmpty() && scanId_ == id; }
     void sampleNow();
+    void setWindowMinimized(bool minimized);
 
 signals:
     void sampled();
@@ -97,6 +99,7 @@ private:
         double workerMs = 0;
         quint64 generation = 0;
     };
+    void updateSamplingTimer();
     void applyBatch();
     void recordGameplay(ServerProcess &server);
     void evaluateAlerts(ServerProcess &server, ServerData &data);
@@ -116,7 +119,7 @@ private:
     Diagnostics diagnostics_;
     qint64 lastBatch_ = -1;
     quint64 generation_ = 0;
-    bool sampling_ = false;
+    bool sampling_ = false, minimized_ = false;
     QString scanId_, scanPath_, scanLogPath_, priorityScan_;
     std::shared_ptr<std::atomic_bool> scanCancel_;
     std::shared_ptr<std::atomic_uint> visited_;

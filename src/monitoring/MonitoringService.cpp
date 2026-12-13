@@ -58,9 +58,8 @@ MonitoringPreferences MonitoringPreferences::load()
     p.showHost = s.value("showHost", true).toBool();
     p.diagnostics = s.value("diagnostics", false).toBool();
     p.animationDiagnostics = s.value("animationDiagnostics", false).toBool();
-    const auto interval = s.value("interval", 1000).toInt();
+    p.interval = telemetry::supportedInterval(s.value("interval", telemetry::defaultIntervalMs).toInt());
     const auto range = s.value("range", 60).toInt();
-    if (QList<int>{500, 1000, 2000, 5000}.contains(interval)) p.interval = interval;
     if (QList<int>{60, 300, 900, 3600}.contains(range)) p.range = range;
     p.retentionMinutes = qBound(1, s.value("retentionMinutes", 60).toInt(), 60);
     p.diskSeconds = qBound(15, s.value("diskSeconds", 60).toInt(), 3600);
@@ -178,9 +177,8 @@ void MonitoringService::reload()
         if (const auto limits = MonitoringPreferences::overrideFor(id)) limits_.insert(id, *limits);
     }
     if (scanCancel_) scanCancel_->store(true);
-    if (preferences_.enabled) timer_.start(preferences_.interval);
-    else {
-        timer_.stop();
+    updateSamplingTimer();
+    if (!preferences_.enabled) {
         host_ = {};
         hostCpu_.reset();
     }
@@ -198,6 +196,26 @@ void MonitoringService::reload()
     prune();
     emit preferencesChanged();
     sampleNow();
+}
+
+void MonitoringService::setWindowMinimized(bool minimized)
+{
+    if (minimized_ == minimized) return;
+    minimized_ = minimized;
+    updateSamplingTimer();
+    if (!minimized_) sampleNow();
+}
+
+void MonitoringService::updateSamplingTimer()
+{
+    if (!preferences_.enabled) {
+        timer_.stop();
+        return;
+    }
+    const int interval = minimized_ ? std::max(preferences_.interval, telemetry::defaultIntervalMs)
+                                    : preferences_.interval;
+    timer_.setTimerType(interval < 500 ? Qt::PreciseTimer : Qt::CoarseTimer);
+    timer_.start(interval);
 }
 
 const MonitoringService::ServerData *MonitoringService::data(const QString &id) const

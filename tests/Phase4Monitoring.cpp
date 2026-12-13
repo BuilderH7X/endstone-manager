@@ -172,6 +172,27 @@ int runPhase4Monitoring(const QString &fixture, bool soak)
     if (!data() || !data()->latest() || data()->latest()->process.processCount.value_or(0) < 1
         || !data()->latest()->process.workingSet || !data()->latest()->process.privateCommit || !monitor.host().available)
         return fail("launcher, memory, or host resources were unavailable");
+    const auto samplesAfter = [&](qint64 time) {
+        const auto *state = data();
+        return state ? std::ranges::count_if(state->history, [time](const auto &sample) {
+            return sample.monotonicMs > time && sample.process.workingSet.has_value();
+        }) : 0;
+    };
+    prefs.interval = 50;
+    prefs.save();
+    const auto fastStart = monitor.now();
+    monitor.reload();
+    if (monitor.preferences().interval != 50 || !until([&] { return samplesAfter(fastStart) >= 6; }, 1500))
+        return fail("50 ms resource sampling did not deliver real process readings");
+    monitor.setWindowMinimized(true);
+    const auto minimizedAt = monitor.now();
+    until([] { return false; }, 350);
+    if (samplesAfter(minimizedAt) > 2)
+        return fail("resource sampler did not slow down while minimized");
+    prefs.interval = 500;
+    prefs.save();
+    monitor.reload();
+    monitor.setWindowMinimized(false);
     const auto launcherMemory = *data()->latest()->process.workingSet;
     const auto launcherCount = *data()->latest()->process.processCount;
     auto originalJob = first->resourceQuery();

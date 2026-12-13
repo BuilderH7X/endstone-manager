@@ -60,8 +60,11 @@ bool editMonitoringSettings(MonitoringService &monitor, ServerManager &manager, 
             return input;
         };
         option(tr("Enable monitoring"), prefs.enabled);
-        auto *interval = choices(tr("Sample interval"), prefs.interval, {
-            {tr("500 ms"), 500}, {tr("1 second"), 1000}, {tr("2 seconds"), 2000}, {tr("5 seconds"), 5000}});
+        QList<QPair<QString, int>> cadence;
+        for (const auto milliseconds : telemetry::intervalsMs)
+            cadence.append({tr("%1 ms").arg(milliseconds), milliseconds});
+        auto *interval = choices(tr("Resource sample interval"), prefs.interval, cadence);
+        interval->setToolTip(tr("Controls CPU, memory and process measurements. Sampling slows while the window is minimized."));
         auto *range = choices(tr("Default graph range"), prefs.range, {
             {tr("60 seconds"), 60}, {tr("5 minutes"), 300}, {tr("15 minutes"), 900}, {tr("1 hour"), 3600}});
         auto *retention = number(form, tr("History retention"), prefs.retentionMinutes, 1, 60, tr(" min"));

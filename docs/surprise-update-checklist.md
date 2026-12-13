@@ -1,0 +1,120 @@
+# Endstone Manager 1.1.0 implementation checklist
+
+Baseline is Manager v1.0.1 at 12fcad1b876e2d0a0974b8420fb59592f08efee7. Optimizer v1.0.0 is public at 62e3e2bc31b2306793d98ee9eb5b7fc2d3eaea17. Both public platform archives and SHA-256 checksums were independently downloaded and verified. [Optimizer release](https://github.com/BuilderH7X/endstone-optimizer/releases/tag/v1.0.0)
+
+Evidence records confirmed behavior. Pending rows cover the remaining brief, including platform tests and any blocked experimental capabilities.
+
+## Foundation
+
+| Brief item | Status |
+| --- | --- |
+| 1. Project information | Baseline recorded |
+| 2. Mandatory prerequisite | Public Optimizer verified |
+| 3. Current runtime and compatibility | Endstone 0.11.17 inspected. Recheck before release. |
+| 4. STRICT C++ ONLY REQUIREMENT | C++20 and Qt 6 Widgets baseline |
+| 5. Mandatory high-performance requirements | Benchmark targets recorded |
+| 6. Implementation strategy | Stages and checklist recorded |
+
+## Stage A CORE FIXES, TELEMETRY AND PERFORMANCE
+
+| Brief item | Status |
+| --- | --- |
+| 7. Fix animation flickering | Pending |
+| 8. Automatic companion detection | Pending |
+| 9. Faster actual telemetry sampling | Resource cadence and minimized throttling implemented with a process-reading regression test. Engine cadence and measured overhead pending. |
+| 10. Smooth real-time performance graphs | Pending |
+| 11. Instant player count updates | Pending |
+| 12. Companion-free network fallback | Pending |
+| 13. Companion connection repair | Pending |
+| 14. Server lifecycle regression fixes | Pending |
+
+## Stage B NATIVE LEVILAMINA SUPPORT
+
+| Brief item | Status |
+| --- | --- |
+| 15. Add LeviLamina as a fully supported server loader | Pending |
+| 16. Loader-aware Quick Setup | Pending |
+| 17. Optional Endstone Optimizer installation | Stable package selection in integration candidate. Windows and Linux verification pending. |
+| 18. Optional LeviOptimize installation | Pending |
+| 19. Optional LeviAntiCheat installation | Pending |
+| 20. Optional LeviStone support | Pending |
+| 21. Unified plugin and mod management | Pending |
+| 22. Lip integration and dependency resolution | Pending |
+| 23. Native LeviLamina telemetry companion | Pending |
+| 24. Loader migration | Pending |
+
+## Stage C EXPERIMENTAL LEVILAMINA COMPATIBILITY BRIDGE
+
+| Brief item | Status |
+| --- | --- |
+| 25. Major experimental feature | Pending |
+| 26. Research actual compatibility barriers | Pending |
+| 27. Compatibility bridge development stages | Pending |
+| 28. LeviOptimize and LeviAntiCheat bridge testing | Pending |
+| 29. Bridge safety and completion gate | Pending |
+
+## Stage D EXTENSIONS AND CONTENT ECOSYSTEM
+
+| Brief item | Status |
+| --- | --- |
+| 30. Study useful features from the existing LeviLamina Server Manager | Pending |
+| 31. Modular Extensions Center | Pending |
+| 32. Integrated content stores | Pending |
+| 33. Official Marketplace support | Pending |
+| 34. Universal Import Center | Pending |
+| 35. Authorized world template import | Pending |
+| 36. Native download manager | Pending |
+| 37. Offline catalog cache | Pending |
+| 38. Unified Update Center | Pending |
+
+## Stage E PERFORMANCE OPTIMIZATION CENTER
+
+| Brief item | Status |
+| --- | --- |
+| 39. Dedicated Performance Optimization Center | Pending |
+| 40. Endstone Optimizer integration | Pending |
+| 41. Multicore Performance Center | Pending |
+| 42. Hardware Autotuner | Pending |
+| 43. Performance profiles | Pending |
+| 44. Add-on Performance Advisor UI | Pending |
+| 45. Official Pack Optimizer UI | Pending |
+| 46. World preparation and pregeneration UI | Pending |
+| 47. LeviOptimize integration | Pending |
+| 48. Native hook conflict detection | Pending |
+| 49. Benchmark Center | Pending |
+
+## Stage F SERVER MANAGEMENT AND USER EXPERIENCE
+
+| Brief item | Status |
+| --- | --- |
+| 50. Advanced connection preflight | Pending |
+| 51. Advanced player administration | Pending |
+| 52. Loader-aware command autocomplete | Pending |
+| 53. Graphical gamerule editor | Pending |
+| 54. Dependency graph | Pending |
+| 55. Multilingual support | Pending |
+| 56. Advanced diagnostics | Pending |
+| 57. Backup and recovery improvements | Pending |
+
+## Stage G VISUAL POLISH, TESTING AND RELEASE
+
+| Brief item | Status |
+| --- | --- |
+| 58. UI improvements | Pending |
+| 59. Animations, VFX and SFX | Pending |
+| 60. Native performance architecture | Pending |
+| 61. Windows and Linux compatibility | Pending |
+| 62. Security requirements | Pending |
+| 63. Comprehensive testing | Pending |
+| 64. Performance benchmark matrix | Pending |
+| 65. Long-duration stability | Pending |
+| 66. Experimental features policy | Pending |
+| 67. Documentation | Pending |
+| 68. GitHub Pages redesign | Pending |
+| 69. README and launch materials | Pending |
+| 70. Release packaging | Pending |
+| 71. Clean-install verification | Pending |
+| 72. Final acceptance gate | Pending |
+| 73. Official v1.1.0 publication | Pending |
+| 74. Final completion report | Pending |
+| 75. Final objective | Pending |
