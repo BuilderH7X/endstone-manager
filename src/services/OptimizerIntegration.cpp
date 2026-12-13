@@ -27,7 +27,7 @@ constexpr qint64 archiveLimit = 16 * 1024 * 1024;
 
 bool compatible(const ServerDefinition &server)
 {
-    return server.endstone == "0.11.17" && (server.minecraft == "26.70" || server.minecraft == "1.26.70"
+    return server.leviLamina.isEmpty() && server.endstone == "0.11.17" && (server.minecraft == "26.70" || server.minecraft == "1.26.70"
                                           || server.minecraft == "1.26.70.3");
 }
 

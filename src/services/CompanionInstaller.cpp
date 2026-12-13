@@ -61,7 +61,8 @@ QString companionPath(const ServerDefinition &server)
 CompanionInstallation inspectCompanion(const ServerDefinition &server)
 {
     using Installation = CompanionInstallation;
-    if (server.endstone != QLatin1String(companionSdk)) return Installation::UnsupportedRuntime;
+    if (!server.leviLamina.isEmpty() || server.endstone != QLatin1String(companionSdk))
+        return Installation::UnsupportedRuntime;
     if (!cleanDestination(server)) return Installation::UnsafePath;
     const auto file = companionPath(server);
     if (!QFileInfo::exists(file)) return Installation::Missing;

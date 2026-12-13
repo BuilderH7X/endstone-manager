@@ -230,6 +230,10 @@ PluginInfo inspectPlugin(const QString &path, const ServerDefinition &server, bo
     result.name = file.completeBaseName();
     result.size = file.size();
     result.protectedPlugin = file.fileName().compare(companionFileName, Qt::CaseInsensitive) == 0;
+    if (!server.leviLamina.isEmpty()) {
+        result.error = QStringLiteral("This package tool manages Endstone plugins. Use Lip for LeviLamina mods.");
+        return result;
+    }
     if (!file.isFile() || file.isSymLink() || result.size <= 0 || result.size > fileLimit || !safeRelativePath(file.fileName())) {
         result.error = QStringLiteral("Plugin package is unavailable or exceeds its size limit.");
         return result;
@@ -267,6 +271,7 @@ PluginInfo inspectPlugin(const QString &path, const ServerDefinition &server, bo
 
 QList<PluginInfo> installedPlugins(const ServerDefinition &server, const QJsonArray &loaded)
 {
+    if (!server.leviLamina.isEmpty()) return {};
     const auto saved = records(server.directory);
     QList<PluginInfo> result;
     QHash<QString, int> enabled;
@@ -343,6 +348,7 @@ QList<PluginInfo> installedPlugins(const ServerDefinition &server, const QJsonAr
 
 QString installPlugin(const ServerDefinition &server, const PluginInfo &preview, const QString &replace, const QString &source)
 {
+    if (!server.leviLamina.isEmpty()) return QStringLiteral("Use Lip for LeviLamina mods.");
     if (!preview.error.isEmpty() || preview.protectedPlugin || preview.hash.isEmpty())
         return QStringLiteral("Use a validated package and the separate companion workflow for bridge updates.");
     Transaction transaction(server.directory, QStringLiteral("Installed Endstone plugin %1").arg(preview.name));
@@ -373,6 +379,7 @@ QString installPlugin(const ServerDefinition &server, const PluginInfo &preview,
 
 QString changePlugin(const ServerDefinition &server, const PluginInfo &plugin, bool remove)
 {
+    if (!server.leviLamina.isEmpty()) return QStringLiteral("Use Lip for LeviLamina mods.");
     const auto relative = keyFor(server.directory, plugin.path);
     if (relative.isEmpty() || plugin.protectedPlugin || inspectPlugin(plugin.path, server, false).protectedPlugin)
         return QStringLiteral("Use the companion workflow for bridge changes. Other actions require a known package path.");
