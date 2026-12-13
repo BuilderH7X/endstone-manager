@@ -384,8 +384,15 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             || !content::installPlugin(server->definition(), pythonPlugin, {}, "original integration fixture").isEmpty())
             return failure("Python Endstone wheel installation failed.");
     }
-    if (optimizer && !downloadOptimizer(server->definition()).isEmpty())
-        return failure("Optional Optimizer release package installation failed.");
+    if (optimizer) {
+        const auto rejected = installOptimizerArchive(server->definition(), "fixture", {}, "integration test");
+        if (!rejected.contains("SHA-256")) return failure("The missing Optimizer checksum was not rejected.");
+        const auto installError = downloadOptimizer(server->definition());
+        if (!installError.isEmpty()) {
+            std::fprintf(stderr, "%s\n", qPrintable(installError));
+            return failure("Optional Optimizer release package installation failed.");
+        }
+    }
     server->start();
     if (!until([&] { return server->state() == State::Online || !server->running(); }, 218000)
         || server->state() != State::Online) {
@@ -407,6 +414,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         || content::sha256File(bds) != expected)
         return failure("Quick Setup runtime identity differed from the verified BDS build.");
     if (optimizer) {
+        until([] { return false; }, 2100);
         if (!containsLog(*server, "[CORE-001] Endstone Optimizer enabled")
             || !server->submitCommand("eo advisor export")
             || !until([&] { return containsLog(*server, "Report ready: advisor-"); }, 20000)
