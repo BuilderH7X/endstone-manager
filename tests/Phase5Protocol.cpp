@@ -9,6 +9,7 @@
 #include <QMessageAuthenticationCode>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QtEndian>
 #include <cstdio>
 #include <vector>
 
@@ -44,6 +45,19 @@ int runPhase5Protocol()
         return failure("Truncated roster authorized a player count delta.");
     snapshot(1, 105);
     if (presence.online() != 1) return failure("Authoritative player count reconciliation failed.");
+    const quint64 queryToken = 751;
+    QByteArray pong(35, '\0');
+    pong[0] = 0x1c;
+    qToBigEndian(queryToken, pong.data() + 1);
+    pong.replace(17, 16, QByteArray::fromHex("00ffff00fefefefefdfdfdfd12345678"));
+    const QByteArray advertisement("MCPE;Local fixture;924;26.70;3;10;");
+    qToBigEndian(static_cast<quint16>(advertisement.size()), pong.data() + 33);
+    pong += advertisement;
+    const auto query = BedrockQuery::decodeReply(pong, queryToken);
+    if (!query || query->name != "Local fixture" || query->version != "26.70" || query->protocol != 924
+        || query->online != 3 || query->capacity != 10 || BedrockQuery::decodeReply(pong, queryToken + 1)
+        || BedrockQuery::decodeReply(QByteArrayView(pong).first(pong.size() - 1), queryToken))
+        return failure("Bedrock discovery response, request correlation, or datagram length validation.");
     bridge::Decoder decoder;
     const auto first = bridge::frame(R"({"type":"hello"})");
     const auto second = bridge::frame(R"({"type":"ping","v":1})");

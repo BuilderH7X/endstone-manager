@@ -47,6 +47,8 @@ qt_add_executable(EndstoneManager WIN32
     src/server/ServerManager.hpp
     src/server/ServerProcess.cpp
     src/server/ServerProcess.hpp
+    src/server/BedrockQuery.cpp
+    src/server/BedrockQuery.hpp
     src/services/ServerInstaller.cpp
     src/services/CompanionInstaller.cpp
     src/services/Diagnostics.cpp

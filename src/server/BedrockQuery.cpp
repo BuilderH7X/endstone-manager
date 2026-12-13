@@ -1,0 +1,118 @@
+#include "server/BedrockQuery.hpp"
+
+#include <QNetworkDatagram>
+#include <QNetworkInterface>
+#include <QRandomGenerator>
+#include <QStringDecoder>
+#include <QtEndian>
+
+namespace {
+constexpr int pollMs = 2000;
+constexpr int maxPacket = 2048;
+constexpr int freshnessMs = 6000;
+const auto &offlineMagic()
+{
+    static const auto magic = QByteArray::fromHex("00ffff00fefefefefdfdfdfd12345678");
+    return magic;
+}
+}
+
+BedrockQuery::BedrockQuery(QObject *parent) : QObject(parent)
+{
+    clock_.start();
+    timer_.setInterval(pollMs);
+    connect(&timer_, &QTimer::timeout, this, &BedrockQuery::query);
+    connect(&socket_, &QUdpSocket::readyRead, this, &BedrockQuery::readReplies);
+}
+
+void BedrockQuery::configure(const QString &address, int port, int ipv6Port, const QString &transport)
+{
+    setEnabled(false);
+    port_ = 0;
+    if (!transport.isEmpty() && transport != "raknet") return;
+    const auto configured = QHostAddress(address);
+    if (!address.isEmpty() && configured.isNull()) return;
+    if (configured == QHostAddress::AnyIPv6) address_ = QHostAddress::LocalHostIPv6;
+    else if (configured.isNull() || configured == QHostAddress::AnyIPv4 || configured == QHostAddress::Any)
+        address_ = QHostAddress::LocalHost;
+    else address_ = configured;
+    if (!address_.isLoopback() && !QNetworkInterface::allAddresses().contains(address_)) return;
+    const int selected = address_.protocol() == QAbstractSocket::IPv6Protocol ? ipv6Port : port;
+    if (selected > 0 && selected <= 65535) port_ = static_cast<quint16>(selected);
+}
+
+void BedrockQuery::setEnabled(bool enabled)
+{
+    if (enabled && port_) {
+        if (timer_.isActive()) return;
+        clientId_ = QRandomGenerator::global()->generate64();
+        socket_.connectToHost(address_, port_);
+        timer_.start();
+        query();
+        return;
+    }
+    timer_.stop();
+    socket_.abort();
+    sentAt_ = -1;
+    clearReading();
+}
+
+void BedrockQuery::query()
+{
+    const auto now = clock_.elapsed();
+    if (observedAt_ >= 0 && now - observedAt_ >= freshnessMs) clearReading();
+    request_ = QRandomGenerator::global()->generate64();
+    QByteArray packet(33, '\0');
+    packet[0] = 0x01;
+    qToBigEndian(request_, packet.data() + 1);
+    packet.replace(9, 16, offlineMagic());
+    qToBigEndian(clientId_, packet.data() + 25);
+    sentAt_ = socket_.write(packet) == packet.size() ? now : -1;
+}
+
+void BedrockQuery::readReplies()
+{
+    for (int i = 0; i < 32 && socket_.hasPendingDatagrams(); ++i) {
+        const auto size = socket_.pendingDatagramSize();
+        const auto datagram = socket_.receiveDatagram(maxPacket);
+        if (size > maxPacket || sentAt_ < 0 || datagram.senderAddress() != address_ || datagram.senderPort() != port_)
+            continue;
+        const auto now = clock_.elapsed();
+        if (now - sentAt_ >= pollMs) continue;
+        auto reading = decodeReply(datagram.data(), request_);
+        if (!reading) continue;
+        reading->roundTripMs = now - sentAt_;
+        sentAt_ = -1;
+        observedAt_ = now;
+        latest_ = std::move(reading);
+        emit changed();
+    }
+}
+
+void BedrockQuery::clearReading()
+{
+    observedAt_ = -1;
+    if (!latest_) return;
+    latest_.reset();
+    emit changed();
+}
+
+std::optional<BedrockQueryReading> BedrockQuery::decodeReply(QByteArrayView packet, quint64 request)
+{
+    if (packet.size() < 35 || packet.size() > maxPacket || packet[0] != 0x1c
+        || qFromBigEndian<quint64>(packet.data() + 1) != request
+        || packet.sliced(17, 16) != QByteArrayView(offlineMagic())
+        || qFromBigEndian<quint16>(packet.data() + 33) != packet.size() - 35)
+        return {};
+    QStringDecoder decode(QStringDecoder::Utf8);
+    const auto fields = QString(decode(packet.sliced(35))).split(';');
+    if (decode.hasError() || fields.size() < 6 || fields[0] != "MCPE"
+        || fields[1].size() > 256 || fields[3].isEmpty() || fields[3].size() > 64) return {};
+    bool protocolOk = false, playersOk = false, maximumOk = false;
+    const auto protocol = fields[2].toInt(&protocolOk);
+    const auto players = fields[4].toInt(&playersOk);
+    const auto maximum = fields[5].toInt(&maximumOk);
+    if (!protocolOk || !playersOk || !maximumOk || protocol < 1 || players < 0 || players > 100000
+        || maximum < 0 || maximum > 100000) return {};
+    return BedrockQueryReading{fields[1], fields[3], protocol, players, maximum};
+}

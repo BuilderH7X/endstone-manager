@@ -11,6 +11,13 @@
 ServerProcess::ServerProcess(ServerDefinition definition, QObject *parent)
     : QObject(parent), definition_(std::move(definition))
 {
+    const auto updateQuery = [this] {
+        bedrockQuery_.setEnabled(state_ == State::Online && running()
+            && (!companion_.supports("players") || companion_.telemetryStale()));
+    };
+    connect(this, &ServerProcess::stateChanged, this, updateQuery);
+    connect(&companion_, &CompanionConnection::stateChanged, this, updateQuery);
+    connect(&companion_, &CompanionConnection::healthChanged, this, updateQuery);
     timeout_.setSingleShot(true);
     retry_.setSingleShot(true);
     batch_.setSingleShot(true);
@@ -176,6 +183,8 @@ void ServerProcess::begin()
     const int port = properties.value("server-port", QString::number(definition_.port)).toInt();
     const int ipv6Port = properties.value("server-portv6", QString::number(definition_.ipv6Port)).toInt();
     const auto address = properties.value("server-ip").trimmed();
+    if (!definition_.endstone.isEmpty() || executable.completeBaseName() == "bedrock_server")
+        bedrockQuery_.configure(address, port, ipv6Port, properties.value("transport").trimmed());
     if (port != definition_.port || ipv6Port != definition_.ipv6Port || address != definition_.address) {
         definition_.address = address;
         definition_.port = port;
@@ -613,6 +622,7 @@ void ServerProcess::finished(int code, QProcess::ExitStatus exit)
 void ServerProcess::cleanup()
 {
     endDatabaseSnapshot();
+    bedrockQuery_.setEnabled(false);
     companion_.stop();
     process_.setProcessEnvironment({});
     if (sessionClock_.isValid()) {

@@ -3,6 +3,7 @@
 #include "platform/ProcessTree.hpp"
 #include "platform/WindowsResources.hpp"
 #include "server/ServerDefinition.hpp"
+#include "server/BedrockQuery.hpp"
 #include "console/ConsolePreferences.hpp"
 #include "console/LogEntry.hpp"
 #include "console/LogWriter.hpp"
@@ -44,6 +45,7 @@ public:
     quint64 sequence() const { return sequence_; }
     quint64 session() const { return session_; }
     CompanionConnection &companion() { return companion_; }
+    BedrockQuery &bedrockQuery() { return bedrockQuery_; }
     qint64 sessionDurationMs() const { return sessionClock_.isValid() ? sessionClock_.elapsed() : lastSessionMs_; }
     JobResourceQuery resourceQuery() const { return tree_.resourceQuery(); }
     quint64 evicted() const { return evicted_; }
@@ -101,6 +103,7 @@ private:
     std::unique_ptr<QLockFile> directoryLock_;
     QTimer timeout_, retry_, heartbeat_, batch_, diskTimer_, captureTimer_, snapshotRecovery_;
     CompanionConnection companion_;
+    BedrockQuery bedrockQuery_;
     QElapsedTimer onlineSince_;
     std::deque<LogPtr> logs_;
     ConsolePreferences console_ = ConsolePreferences::load();

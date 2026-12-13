@@ -359,6 +359,7 @@ void Dashboard::setServer(ServerProcess *server)
         if (server_) {
             disconnect(server_, nullptr, this, nullptr);
             disconnect(&server_->companion(), nullptr, this, nullptr);
+            disconnect(&server_->bedrockQuery(), nullptr, this, nullptr);
         }
         server_ = server;
         console_->setServer(server);
@@ -375,6 +376,7 @@ void Dashboard::setServer(ServerProcess *server)
             connect(&server->companion(), &CompanionConnection::stateChanged, this, &Dashboard::updateMetrics);
             connect(&server->companion(), &CompanionConnection::healthChanged, this, &Dashboard::updateMetrics);
             connect(&server->companion(), &CompanionConnection::playerCountChanged, this, &Dashboard::updatePlayerCount);
+            connect(&server->bedrockQuery(), &BedrockQuery::changed, this, &Dashboard::updatePlayerCount);
             connect(&server->companion(), &CompanionConnection::playerEvent, this, [this](const QJsonObject &event) {
                 const auto kind = event.value("event").toString();
                 const auto player = event.value("name").toString().left(64);
@@ -501,9 +503,17 @@ void Dashboard::updatePlayerCount()
     const auto *data = server_ ? monitor_.data(server_->definition().id) : nullptr;
     if (!count || !data || data->gameplaySession != server_->session() || data->gameplayHistory.empty()
         || monitor_.now() - data->gameplayHistory.back().monotonicMs >= 16000) {
-        metricValues_[0]->setText(tr("N/A"));
+        if (server_ && server_->bedrockQuery().latest()) {
+            const auto &query = *server_->bedrockQuery().latest();
+            metricValues_[0]->setText(tr("%1 / %2").arg(query.online).arg(query.capacity));
+            metricValues_[0]->setToolTip(tr("Local Bedrock RakNet query · %1 ms round trip").arg(query.roundTripMs));
+        } else {
+            metricValues_[0]->setText(tr("N/A"));
+            metricValues_[0]->setToolTip(tr("Player count unavailable"));
+        }
         return;
     }
+    metricValues_[0]->setToolTip(tr("Authenticated companion"));
     const auto maximum = server_->companion().snapshot().value("capacity").toInt(-1);
     metricValues_[0]->setText(maximum >= 0 && maximum <= 100000
         ? tr("%1 / %2").arg(*count).arg(maximum) : QString::number(*count));
