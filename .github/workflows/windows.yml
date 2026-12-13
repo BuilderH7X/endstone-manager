@@ -48,7 +48,11 @@ jobs:
       - name: Build
         run: cmake --build --preset windows-release --parallel
       - name: Smoke test
-        run: ctest --preset windows-release
+        shell: pwsh
+        run: |
+          ctest --preset windows-release -E '^phase4-cadence$'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --preset windows-release -R '^phase4-cadence$' --verbose
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: endstone-manager-bridge-windows-x64

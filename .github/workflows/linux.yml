@@ -45,7 +45,9 @@ jobs:
           cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DENDSTONE_RELEASE_BUILD=ON
           cmake --build build/linux --parallel 3
       - name: Test
-        run: ctest --test-dir build/linux -E '^phase4-monitoring$' --output-on-failure
+        run: |
+          ctest --test-dir build/linux -E '^phase4-(monitoring|cadence)$' --output-on-failure
+          ctest --test-dir build/linux -R '^phase4-cadence$' --verbose
       - name: Verify real Linux Quick Setup and process lifecycle
         if: github.event_name == 'workflow_dispatch' && inputs.runtime_test
         env:

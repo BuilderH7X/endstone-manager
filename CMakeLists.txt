@@ -151,9 +151,10 @@ if(BUILD_TESTING)
     add_test(NAME phase3-benchmark COMMAND EndstoneManager --console-test $<TARGET_FILE:EndstoneServerFixture> --benchmark)
     add_test(NAME phase4-console-benchmark COMMAND EndstoneManager --console-test $<TARGET_FILE:EndstoneServerFixture> --benchmark --monitoring)
     add_test(NAME phase4-monitoring COMMAND EndstoneManager --monitor-test $<TARGET_FILE:EndstoneServerFixture>)
+    add_test(NAME phase4-cadence COMMAND EndstoneManager --monitor-test $<TARGET_FILE:EndstoneServerFixture> --cadence)
     set_tests_properties(phase3-benchmark phase4-console-benchmark PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" LABELS "benchmark" RUN_SERIAL ON TIMEOUT 100)
-    set_tests_properties(phase4-monitoring PROPERTIES
+    set_tests_properties(phase4-monitoring phase4-cadence PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" RUN_SERIAL ON TIMEOUT 120)
     add_test(NAME phase5-protocol COMMAND EndstoneManager --bridge-protocol)
     add_test(NAME phase5-player-model COMMAND EndstoneManager --player-model)
