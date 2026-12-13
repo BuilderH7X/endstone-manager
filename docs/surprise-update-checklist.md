@@ -17,6 +17,8 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 
 ## Stage A CORE FIXES, TELEMETRY AND PERFORMANCE
 
+[Stage A validation and exact measurements](surprise-stage-a-validation.md)
+
 | Brief item | Status |
 | --- | --- |
 | 7. Fix animation flickering | Page and wizard transitions preserve the themed surface. Confirmation fades affect dialog content. Automated offscreen coverage added. Native desktop verification pending. |
@@ -24,9 +26,9 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 9. Faster actual telemetry sampling | Resource and companion cadence options implemented. Minimized resource throttling and real 100 ms companion delivery have regression tests. Full overhead matrix and changed defaults pending. |
 | 10. Smooth real-time performance graphs | View updates are batched apart from sampling. Charts retain timestamps and extrema. The Performance page can pause and resume its display. Export and range controls are preserved. |
 | 11. Instant player count updates | Dashboard consumes authenticated join and leave deltas and reconciles them with snapshots. Duplicate, stale, kick and truncated-roster cases have regression coverage. |
-| 12. Companion-free network fallback | The dashboard reads bounded RakNet replies from the configured local managed server. Discovery reports player count and round-trip time. Live runtime verification and console reconciliation pending. |
+| 12. Companion-free network fallback | Dashboard supports local NetherNet and legacy RakNet status. Console presence messages can refresh an authoritative reply. Exact live verification pending. |
 | 13. Companion connection repair | Connection retry is available for pending reconnect or stale telemetry. Verification of reconnect and restart is in hosted CI. |
-| 14. Server lifecycle regression fixes | Pending |
+| 14. Server lifecycle regression fixes | Windows verified approved live backup, offline restore, automatic reconnect, and the original Endstone launcher restart. Exact Stage A runtime checks are in progress. |
 
 ## Stage B NATIVE LEVILAMINA SUPPORT
 
