@@ -531,7 +531,8 @@ void ServerProcess::handleLine(QString line, const QString &source)
     if (ready_ && !line.contains(QStringLiteral("Endstone version:")))
         return;
     line = terminalText(line, false, false).text.trimmed();
-    if (!ready_ && line.contains(QStringLiteral("Failed to parse config file:")))
+    if (!ready_ && (line.startsWith(QStringLiteral("tomlkit.exceptions."))
+                    || line.contains(QStringLiteral("Failed to parse config file:"))))
         startupFailure_ = tr("Endstone could not parse endstone.toml. Review the parse error in the console and validate a corrected copy before restarting.");
     const auto versions = version.match(line);
     if (versions.hasMatch()) {
