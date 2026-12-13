@@ -8,7 +8,19 @@ A Windows x64 test with the actual Manager companion at 100 ms reported 15 disti
 
 The same run verified that a live database backup held and resumed saving in 2,994 ms, with 30 gameplay samples during the operation. The lowest sampled rate was 20 TPS and peak sampled tick time was 0.351 MSPT. It reopened the backup database after offline restore and restored telemetry after a restart through the original launcher. [Live backup and restart evidence](https://github.com/BuilderH7X/endstone-manager/actions/runs/49170986838)
 
-Both sampler defaults are still 1,000 ms. The full 50 through 5,000 ms resource and companion matrices have dedicated test paths. Publish measurements and choose defaults after checking Windows, Linux, and the faster companion settings.
+Both sampler defaults are still 1,000 ms. A hosted Ubuntu 24.04 test sampled one managed idle process from the real OS. Manager CPU is expressed as a share of one logical core. Working set was 28.9 MiB at each setting. Each setting ran once. [Linux resource sampling run](https://github.com/BuilderH7X/endstone-manager/actions/runs/49173674515)
+
+| Requested interval | Actual samples | Window | Manager CPU |
+| ---: | ---: | ---: | ---: |
+| 50 ms | 61 | 3,103 ms | 7.4% |
+| 100 ms | 31 | 3,108 ms | 4.2% |
+| 250 ms | 12 | 3,112 ms | 1.9% |
+| 500 ms | 5 | 3,106 ms | 1.0% |
+| 1,000 ms | 3 | 3,104 ms | 0.6% |
+| 2,000 ms | 2 | 4,412 ms | 0.7% |
+| 5,000 ms | 2 | 10,414 ms | 0.4% |
+
+The 250 ms setting delivered roughly four process readings per second at 1.9% of one logical core on this runner. Windows resource and full companion runs are pending before selecting defaults.
 
 ## Companion-free status
 
