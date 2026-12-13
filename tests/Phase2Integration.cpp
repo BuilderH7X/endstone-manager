@@ -338,11 +338,16 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             return false;
         });
     };
+    QElapsedTimer readiness;
     if (!bridgeDll.isEmpty()) {
+        readiness.start();
         server->start();
         if (!until([&] { return server->state() == State::Online || !server->running(); }, 218000)
-            || server->state() != State::Online || !idleProfile("without DLL"))
+            || server->state() != State::Online)
             return failure("Unpaired online-authenticated Endstone baseline failed.");
+        std::fprintf(stderr, "First launch readiness without companion: %lld ms.\n",
+                     static_cast<long long>(readiness.elapsed()));
+        if (!idleProfile("without DLL")) return failure("Unpaired Endstone status command failed.");
         server->stop();
         if (!until([&] { return server->state() == State::Offline; }, 28000))
             return failure("Could not stop the unpaired server before installation.");
@@ -393,6 +398,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             return failure("Optional Optimizer release package installation failed.");
         }
     }
+    readiness.start();
     server->start();
     if (!until([&] { return server->state() == State::Online || !server->running(); }, 218000)
         || server->state() != State::Online) {
@@ -400,6 +406,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         until([&] { return !server->running(); });
         return failure("Real Endstone did not report readiness.");
     }
+    std::fprintf(stderr, "Main fixture readiness: %lld ms.\n", static_cast<long long>(readiness.elapsed()));
     const QDir runtimeDir(config.directory);
 #ifdef Q_OS_WIN
     const auto bds = runtimeDir.filePath("bedrock_server.exe");
