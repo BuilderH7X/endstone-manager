@@ -225,20 +225,10 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
     ServerInstaller installer(nullptr, temp.path());
-    bool releasesDone = false;
     QString error;
-    QObject::connect(&installer, &ServerInstaller::releasesReady, &installer, [&](const QString &message) {
-        releasesDone = true;
-        error = message;
-    });
     QObject::connect(&installer, &ServerInstaller::output, &installer, [](const QString &text) {
         std::fprintf(stderr, "%s\n", qPrintable(text));
     });
-    installer.fetchReleases();
-    if (!until([&] { return releasesDone; }, 45000) || !error.isEmpty() || installer.releases().isEmpty()) {
-        std::fprintf(stderr, "%s\n", qPrintable(error));
-        return failure("Could not verify official release metadata.");
-    }
     bool completed = false;
     ServerDefinition config;
     QObject::connect(&installer, &ServerInstaller::complete, &installer,
@@ -255,6 +245,19 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         });
     auto release = ServerInstaller::recommendedRelease();
     if (bundle) {
+        bool releasesDone = false;
+        const auto response = QObject::connect(&installer, &ServerInstaller::releasesReady, &installer,
+            [&](const QString &message) {
+                releasesDone = true;
+                error = message;
+            });
+        installer.fetchReleases();
+        const bool fetched = until([&] { return releasesDone; }, 45000);
+        QObject::disconnect(response);
+        if (!fetched || !error.isEmpty() || installer.releases().isEmpty()) {
+            std::fprintf(stderr, "%s\n", qPrintable(error));
+            return failure("Could not verify official bundle metadata.");
+        }
         const auto releases = installer.releases();
         const auto selected = std::ranges::find(releases, release.version, &ServerInstaller::Release::version);
         if (selected == releases.end()) return failure("The pinned official Endstone release was unavailable.");
