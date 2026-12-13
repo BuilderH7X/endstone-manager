@@ -235,7 +235,7 @@ void Pipe::run(std::stop_token stop)
                 if (!equalProof(stringAt(object, "proof", 64).value_or(""),
                     proof(launch_.key, transcript("client", launch_.server, launch_.session, clientNonce, serverNonce))))
                     return false;
-                if (!send({{"type", "ready"}, {"sdk", "0.11.16"},
+                if (!send({{"type", "ready"}, {"sdk", "0.11.17"},
                     {"capabilities", {"telemetry", "players", "events", "plugins", "bans", "commands", "allowlist",
                         "message", "kick", "ban", "unban", "grantOp", "removeOp", "broadcast", "refresh",
                         "allowAdd", "allowRemove", "allowOn", "allowOff"}}}))

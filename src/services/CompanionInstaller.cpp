@@ -40,7 +40,7 @@ bool compatibleDll(const QByteArray &bytes)
     const auto *header = bytes.constData() + offset;
     return qFromLittleEndian<quint16>(header + 4) == 0x8664
         && (qFromLittleEndian<quint16>(header + 22) & 0x2000)
-        && bytes.contains("init_endstone_plugin") && bytes.contains("endstone_manager_sdk_0_11_16");
+        && bytes.contains("init_endstone_plugin") && bytes.contains("endstone_manager_sdk_0_11_17");
 }
 
 bool cleanDestination(const ServerDefinition &server)
@@ -86,7 +86,7 @@ QString installCompanion(ServerProcess &server, const QString &source, const QBy
     directoryLock.setStaleLockTime(0);
     if (!directoryLock.tryLock()) return translate("The server directory could not be locked.");
     if (def.endstone != QLatin1String(companionSdk))
-        return translate("The companion requires a verified Endstone 0.11.16 installation.");
+        return translate("The companion requires a verified Endstone 0.11.17 installation.");
     if (QFileInfo(source).fileName() != QLatin1String(companionFileName) || !cleanDestination(def))
         return translate("The companion filename or plugin directory is invalid.");
     const auto bytes = readDll(source);

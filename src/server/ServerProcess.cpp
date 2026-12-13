@@ -101,7 +101,7 @@ QString ServerProcess::status() const
     switch (state_) {
     case State::Offline: return tr("Offline");
     case State::Installing: return tr("Installing");
-    case State::Starting: return tr("Starting");
+    case State::Starting: return detail_.isEmpty() ? tr("Starting") : detail_;
     case State::Online: return tr("Online");
     case State::Stopping: return tr("Stopping");
     case State::Restarting: return tr("Restarting");
@@ -185,7 +185,7 @@ void ServerProcess::begin()
     sessionClock_.start();
     prompt_.clear();
     promptHandled_ = false;
-    userStop_ = restartAfter_ = ready_ = false;
+    userStop_ = restartAfter_ = ready_ = launcherRestart_ = false;
     forceRequested_ = promptDeclined_ = false;
     setState(State::Starting);
     record("MANAGER", tr("Launching %1").arg(executable.fileName()));
@@ -196,7 +196,10 @@ void ServerProcess::begin()
 void ServerProcess::stop()
 {
     cancelRetry();
-    if (canStop() || (running() && state_ == State::Error))
+    if (launcherRestart_ && running()) {
+        userStop_ = true;
+        setState(State::Stopping, tr("Waiting for the restarted world before stopping."));
+    } else if (canStop() || (running() && state_ == State::Error))
         gracefulStop(false);
     else if (state_ == State::Restarting) {
         restartAfter_ = false;
@@ -270,14 +273,15 @@ bool ServerProcess::submitCommand(QString command, bool echoCommand)
     command = command.trimmed();
     if (command.startsWith('/'))
         command.remove(0, 1);
+    static const QRegularExpression separator(QStringLiteral("\\s+"));
+    const auto verb = command.section(separator, 0, 0).section(':', -1).toLower();
     static const QRegularExpression unsafe(QStringLiteral(R"([\x00-\x08\x0a-\x1f\x7f\x{2028}\x{2029}])"));
     if (state_ != State::Online || command.isEmpty() || command.size() > 4096 || command.contains(unsafe))
         return false;
     if (snapshotActive_) {
         if (snapshotRecovery_.isActive() && command.compare("save resume", Qt::CaseInsensitive) == 0)
             return snapshotCommand("save resume");
-        static const QRegularExpression separator(QStringLiteral("\\s+"));
-        if (command.section(separator, 0, 0).section(':', -1).compare("save", Qt::CaseInsensitive) == 0)
+        if (verb == "save" || verb == "restart")
             return false;
     }
     if (process_.bytesToWrite() > 65536) {
@@ -288,9 +292,19 @@ bool ServerProcess::submitCommand(QString command, bool echoCommand)
     if (command.compare("stop", Qt::CaseInsensitive) == 0) {
         record("CMD", echo);
         stop();
-    } else if (command.compare("restart", Qt::CaseInsensitive) == 0) {
+    } else if (verb == "restart" && command.section(separator, 1).isEmpty()) {
+        if (definition_.endstone == "0.11.17") {
+            if (!sendLine(command)) return false;
+            launcherRestart_ = true;
+            ready_ = false;
+            onlineSince_.invalidate();
+            heartbeat_.stop();
+            timeout_.start((definition_.startupSeconds + definition_.shutdownSeconds) * 1000);
+            setState(State::Restarting, tr("Endstone is restarting its own server process."));
+        } else {
+            restart();
+        }
         record("CMD", echo);
-        restart();
     } else {
         if (!sendLine(command))
             return false;
@@ -514,10 +528,12 @@ void ServerProcess::handleLine(QString line, const QString &source)
         definition_.endstone = versions.captured(1);
         definition_.minecraft = versions.captured(2);
         emit metadataChanged();
+        if (state_ == State::Starting) setState(State::Starting, tr("Runtime initialized · loading world"));
     }
-    if (!ready_ && (state_ == State::Starting || state_ == State::Stopping || state_ == State::Error)
+    if (!ready_ && (state_ == State::Starting || state_ == State::Stopping || state_ == State::Error || launcherRestart_)
         && (line == "Server started." || readiness.match(line).hasMatch())) {
         ready_ = true;
+        launcherRestart_ = false;
         if (userStop_) {
             sendLine(QStringLiteral("stop"));
             return;

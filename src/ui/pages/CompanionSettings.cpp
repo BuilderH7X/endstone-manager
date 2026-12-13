@@ -155,7 +155,7 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
     const bool installed = companionInstalled(def);
     const bool enabled = companionEnabled(def);
     QMessageBox window(QMessageBox::Information, tr("Endstone Manager companion"),
-        tr("%1 · %2\nCompatible with Endstone 0.11.16 and Bedrock 26.65. Changes apply on the next server launch.")
+        tr("%1 · %2\nCompatible with Endstone 0.11.17 and Bedrock 26.70. Changes apply on the next server launch.")
             .arg(def.name, installed ? tr("Verified DLL installed") : tr("No verified DLL installed")),
         QMessageBox::Close, parent);
     window.setTextFormat(Qt::PlainText);

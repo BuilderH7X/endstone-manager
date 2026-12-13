@@ -1,6 +1,7 @@
 #include "server/ServerManager.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "services/ServerInstaller.hpp"
+#include <algorithm>
 #include "services/CompanionInstaller.hpp"
 #include "content/BedrockPacks.hpp"
 #include "content/Worlds.hpp"
@@ -245,7 +246,13 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             config = makeServer(temp.filePath("Real Endstone server"), exe, 43930, args);
             config.endstone = version;
         });
-    const auto release = portable ? ServerInstaller::recommendedRelease() : installer.releases().first();
+    auto release = ServerInstaller::recommendedRelease();
+    if (bundle) {
+        const auto releases = installer.releases();
+        const auto selected = std::ranges::find(releases, release.version, &ServerInstaller::Release::version);
+        if (selected == releases.end()) return failure("The pinned official Endstone release was unavailable.");
+        release = *selected;
+    }
     const auto runtime = portable ? QString{} : python;
     installer.install(ServerInstaller::Method::Pip, release, runtime);
     installer.cancel();
@@ -263,7 +270,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     config.shutdownSeconds = 25;
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
         {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"},
-        {"online-mode", !portable && bridgeDll.isEmpty() ? "false" : "true"}, {"allow-list", "false"},
+        {"online-mode", "true"}, {"allow-list", "true"},
         {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
@@ -650,6 +657,17 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         },10000))
             return failure("The companion did not report gameplay telemetry after scheduled restart.");
         const auto snapshot = server->companion().snapshot();
+        const auto launcherPid = server->pid();
+        const auto established = server->sequence();
+        if (!server->submitCommand("restart") || server->state() != State::Restarting
+            || !until([&] {
+                return server->state() == State::Online && std::ranges::any_of(server->logs(), [&](const auto &entry) {
+                    return entry->sequence > established && entry->message.contains("Server is restarting...");
+                });
+            }, 60000) || server->pid() != launcherPid
+            || !until([&] { return server->companion().snapshot().value("tps").isDouble(); }, 15000))
+            return failure("Endstone-owned restart or companion reconnect failed.");
+        std::fprintf(stderr, "Endstone 0.11.17 restarted through the original launcher and restored telemetry.\n");
         std::fprintf(stderr,"Phase 8 real recovery: %.2f TPS, %.3f MSPT after offline restore and scheduled restart.\n",
             snapshot.value("tps").toDouble(),snapshot.value("mspt").toDouble());
         server->stop();

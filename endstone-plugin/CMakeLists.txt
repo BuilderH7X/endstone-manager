@@ -3,7 +3,7 @@ project(EndstoneManagerBridge VERSION 0.5.0 LANGUAGES CXX)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang"
    OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR NOT CMAKE_GENERATOR MATCHES "^Ninja")
-    message(FATAL_ERROR "The Endstone 0.11.16 bridge requires Windows x64, Ninja, and clang-cl.")
+    message(FATAL_ERROR "The Endstone 0.11.17 bridge requires Windows x64, Ninja, and clang-cl.")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -16,8 +16,8 @@ FetchContent_Declare(expected-lite
     GIT_REPOSITORY https://github.com/martinmoene/expected-lite.git
     GIT_TAG 182165b584dad130afaf4bcd25b8629799baea38)
 FetchContent_Declare(endstone
-    URL https://codeload.github.com/EndstoneMC/endstone/tar.gz/refs/tags/v0.11.16
-    URL_HASH SHA256=8441b2aafd289111a4002b50f49472adbc67250785f374bf3903eaa980295b3c)
+    URL https://codeload.github.com/EndstoneMC/endstone/tar.gz/refs/tags/v0.11.17
+    URL_HASH SHA256=b02ca7f1016875d80c517353617607bcd0a79d9a97639ce0ad88311a18790ec5)
 FetchContent_Declare(json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
     GIT_TAG 55f93686c01528224f448c19128836e7df245f72)

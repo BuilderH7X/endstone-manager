@@ -155,7 +155,7 @@ void showAbout(QWidget *parent)
     icon->setPixmap(QIcon(":/branding/icon_master.png").pixmap(96, 96));
     layout->addWidget(icon, 0, Qt::AlignHCenter);
     layout->addWidget(label(tr("Endstone Manager %1").arg(ENDSTONE_VERSION), "section"), 0, Qt::AlignHCenter);
-    auto *summary = label(tr("Native Minecraft Bedrock server management with Endstone.\nBuilderH7X and contributors · Apache License 2.0 source\nQt %1 · %2\nWindows companion for Endstone 0.11.16 and Bedrock 26.65")
+    auto *summary = label(tr("Native Minecraft Bedrock server management with Endstone.\nBuilderH7X and contributors · Apache License 2.0 source\nQt %1 · %2\nWindows companion for Endstone 0.11.17 and Bedrock 26.70")
         .arg(qVersion(), QSysInfo::currentCpuArchitecture()), "caption");
     summary->setWordWrap(true);
     layout->addWidget(summary);

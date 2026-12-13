@@ -4,7 +4,7 @@
 
 class ServerProcess;
 
-inline constexpr char companionSdk[] = "0.11.16";
+inline constexpr char companionSdk[] = "0.11.17";
 inline constexpr char companionFileName[] = "endstone_manager_bridge.dll";
 
 QString companionPath(const ServerDefinition &server);

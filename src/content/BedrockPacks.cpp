@@ -74,13 +74,12 @@ void checkScript(Pack &pack, const PackDependency &dependency, const QVersionNum
             QStringLiteral("%1 requires the matching experimental API and world settings. Verify at runtime.").arg(request));
         return;
     }
-    // Mojang's 26.60 release documented @minecraft/server 2.11.0. The 26.65 hotfix
-    // uses that release family. Older compatible minor versions use Microsoft's stable-track policy.
+    // The 26.60 through 26.70 stable release family supports @minecraft/server 2.11.0.
     const auto requested = QVersionNumber::fromString(request);
-    if (module == "@minecraft/server" && target >= QVersionNumber(1, 26, 60) && target <= QVersionNumber(1, 26, 65)) {
+    if (module == "@minecraft/server" && target >= QVersionNumber(1, 26, 60) && target <= QVersionNumber(1, 26, 70)) {
         if (requested.majorVersion() == 2 && requested > QVersionNumber(2, 11, 0))
             add(pack, Finding::Incompatible, "script_newer", module,
-                QStringLiteral("Requested %1 exceeds the verified 2.11.0 stable API for Bedrock 26.60–26.65.").arg(request));
+                QStringLiteral("Requested %1 exceeds the verified 2.11.0 stable API for Bedrock 26.60–26.70.").arg(request));
         else if (requested.majorVersion() != 2)
             add(pack, Finding::Unknown, "script_major", module, QStringLiteral("This release catalog does not verify the requested API major version."));
     } else {

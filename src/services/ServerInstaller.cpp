@@ -91,7 +91,7 @@ ServerInstaller::ServerInstaller(QObject *parent, QString dataDirectory)
 
 ServerInstaller::Release ServerInstaller::recommendedRelease()
 {
-    return {QStringLiteral("0.11.16"), QStringLiteral("26.65"), {}, {}, 0};
+    return {QStringLiteral("0.11.17"), QStringLiteral("26.70"), {}, {}, 0};
 }
 
 ServerInstaller::~ServerInstaller()

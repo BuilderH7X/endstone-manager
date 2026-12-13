@@ -119,7 +119,7 @@ private:
     bool snapshotActive_ = false;
     State state_ = State::Offline;
     bool userStop_ = false, restartAfter_ = false, ready_ = false, promptHandled_ = false;
-    bool forceRequested_ = false, promptDeclined_ = false;
+    bool forceRequested_ = false, promptDeclined_ = false, launcherRestart_ = false;
     int attempts_ = 0, exitCode_ = 0;
     quint64 sequence_ = 0, session_ = 0, evicted_ = 0;
     quint64 warnings_ = 0, errors_ = 0;
