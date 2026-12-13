@@ -58,13 +58,36 @@ QString companionPath(const ServerDefinition &server)
     return QDir(server.directory).filePath(QStringLiteral("plugins/") + companionFileName);
 }
 
+CompanionInstallation inspectCompanion(const ServerDefinition &server)
+{
+    using Installation = CompanionInstallation;
+    if (server.endstone != QLatin1String(companionSdk)) return Installation::UnsupportedRuntime;
+    if (!cleanDestination(server)) return Installation::UnsafePath;
+    const auto file = companionPath(server);
+    if (!QFileInfo::exists(file)) return Installation::Missing;
+    const auto bytes = readDll(file);
+    if (!compatibleDll(bytes)) return Installation::Damaged;
+    const auto expected = QSettings().value(key(server)).toByteArray();
+    if (expected.size() != 64) return Installation::Untrusted;
+    return checksum(bytes) == expected ? Installation::Verified : Installation::Damaged;
+}
+
+QString companionInstallationStatus(CompanionInstallation installation)
+{
+    switch (installation) {
+    case CompanionInstallation::Missing: return translate("Companion DLL is missing.");
+    case CompanionInstallation::Verified: return translate("Verified companion DLL installed.");
+    case CompanionInstallation::Untrusted: return translate("Companion DLL has no trusted installation record.");
+    case CompanionInstallation::Damaged: return translate("Companion DLL failed checksum, architecture, or SDK validation.");
+    case CompanionInstallation::UnsupportedRuntime: return translate("Install Endstone 0.11.17 before enabling this companion.");
+    case CompanionInstallation::UnsafePath: return translate("Companion files require a regular plugins directory and DLL.");
+    }
+    return {};
+}
+
 bool companionInstalled(const ServerDefinition &server)
 {
-    const auto expected = QSettings().value(key(server)).toByteArray();
-    if (server.endstone != QLatin1String(companionSdk) || expected.size() != 64 || !cleanDestination(server))
-        return false;
-    const auto bytes = readDll(companionPath(server));
-    return compatibleDll(bytes) && checksum(bytes) == expected;
+    return inspectCompanion(server) == CompanionInstallation::Verified;
 }
 
 bool companionEnabled(const ServerDefinition &server)

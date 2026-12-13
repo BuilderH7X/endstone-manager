@@ -20,12 +20,12 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | Brief item | Status |
 | --- | --- |
 | 7. Fix animation flickering | Page and wizard transitions preserve the themed surface. Confirmation fades affect dialog content. Automated offscreen coverage added. Native desktop verification pending. |
-| 8. Automatic companion detection | Pending |
+| 8. Automatic companion detection | Missing, untrusted, damaged, unsupported runtime, and unsafe destinations are distinguished. Live states include stale telemetry and bad authentication. |
 | 9. Faster actual telemetry sampling | Resource and companion cadence options implemented. Minimized resource throttling and real 100 ms companion delivery have regression tests. Full overhead matrix and changed defaults pending. |
 | 10. Smooth real-time performance graphs | Pending |
 | 11. Instant player count updates | Dashboard consumes authenticated join and leave deltas and reconciles them with snapshots. Duplicate, stale, kick and truncated-roster cases have regression coverage. |
 | 12. Companion-free network fallback | Pending |
-| 13. Companion connection repair | Pending |
+| 13. Companion connection repair | Connection retry is available for pending reconnect or stale telemetry. Verification of reconnect and restart is in hosted CI. |
 | 14. Server lifecycle regression fixes | Pending |
 
 ## Stage B NATIVE LEVILAMINA SUPPORT

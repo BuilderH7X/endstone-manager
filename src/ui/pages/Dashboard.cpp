@@ -373,6 +373,7 @@ void Dashboard::setServer(ServerProcess *server)
             connect(server, &ServerProcess::tick, this, &Dashboard::updateMetrics);
             connect(server, &ServerProcess::metadataChanged, this, &Dashboard::updateStatus);
             connect(&server->companion(), &CompanionConnection::stateChanged, this, &Dashboard::updateMetrics);
+            connect(&server->companion(), &CompanionConnection::healthChanged, this, &Dashboard::updateMetrics);
             connect(&server->companion(), &CompanionConnection::playerCountChanged, this, &Dashboard::updatePlayerCount);
             connect(&server->companion(), &CompanionConnection::playerEvent, this, [this](const QJsonObject &event) {
                 const auto kind = event.value("event").toString();

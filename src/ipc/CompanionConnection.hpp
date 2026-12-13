@@ -17,13 +17,18 @@ struct ServerDefinition;
 class CompanionConnection final : public QObject {
     Q_OBJECT
 public:
-    enum class State { Disabled, NotInstalled, Waiting, Connecting, Authenticating, Connected, Reconnecting, Incompatible };
+    enum class State {
+        Disabled, NotInstalled, Waiting, Connecting, Authenticating, Connected, Reconnecting, Incompatible, AuthenticationFailed
+    };
 
     explicit CompanionConnection(QObject *parent = nullptr);
     void prepare(QProcessEnvironment &environment, const ServerDefinition &server);
     void stop();
     State state() const { return state_; }
     QString status() const;
+    bool canRetry() const;
+    void retry();
+    bool telemetryStale() const { return telemetryStale_; }
     bool supports(const QString &capability) const { return state_ == State::Connected && capabilities_.contains(capability); }
     const QJsonObject &snapshot() const { return snapshot_; }
     std::optional<int> onlinePlayers() const { return presence_.online(); }
@@ -35,6 +40,7 @@ public:
 
 signals:
     void stateChanged();
+    void healthChanged();
     void snapshotChanged();
     void playerCountChanged();
     void playerEvent(const QJsonObject &event);
@@ -66,7 +72,8 @@ private:
     QJsonValue allowlist_;
     QHash<quint64, Pending> pending_;
     quint64 expectedSequence_ = 1, nextId_ = 0;
-    qint64 deadline_ = 0, nextConnect_ = 0, nextHeartbeat_ = 0;
+    qint64 deadline_ = 0, nextConnect_ = 0, nextHeartbeat_ = 0, lastTelemetry_ = 0;
+    QString installationStatus_;
     int backoff_ = 250, heartbeat_ = 2500, maxBackoff_ = 8000, requestedInterval_ = 1000;
-    bool active_ = false, sentProof_ = false;
+    bool active_ = false, sentProof_ = false, telemetryStale_ = false;
 };

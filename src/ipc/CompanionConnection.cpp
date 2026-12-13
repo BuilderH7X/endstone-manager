@@ -67,7 +67,9 @@ void CompanionConnection::prepare(QProcessEnvironment &environment, const Server
 #ifdef Q_OS_WIN
     QSettings settings;
     if (!settings.value("companion/autoConnect", true).toBool() || !companionEnabled(server)) return;
-    if (!companionInstalled(server)) {
+    const auto installation = inspectCompanion(server);
+    if (installation != CompanionInstallation::Verified) {
+        installationStatus_ = companionInstallationStatus(installation);
         setState(State::NotInstalled);
         return;
     }
@@ -111,6 +113,7 @@ void CompanionConnection::stop()
     nonce_.clear();
     snapshot_ = {};
     presence_ = {};
+    installationStatus_.clear();
     bans_ = {};
     plugins_ = {};
     commands_ = {};
@@ -123,18 +126,34 @@ QString CompanionConnection::status() const
 {
     switch (state_) {
     case State::Disabled: return tr("Companion disabled");
-    case State::NotInstalled: return tr("Companion unavailable");
+    case State::NotInstalled: return installationStatus_;
     case State::Waiting: return tr("Waiting for companion");
     case State::Connecting: return tr("Connecting to companion");
     case State::Authenticating: return tr("Authenticating companion");
     case State::Connected:
+        if (telemetryStale_) return tr("Companion authenticated. Telemetry is stale.");
         if (requestedInterval_ < 500 && !supports("fast_telemetry"))
             return tr("Companion connected. Update the companion to use the selected telemetry cadence.");
         return tr("Companion connected");
     case State::Reconnecting: return tr("Companion disconnected · reconnecting");
-    case State::Incompatible: return tr("Incompatible companion protocol");
+    case State::Incompatible: return tr("Incompatible companion protocol or SDK");
+    case State::AuthenticationFailed: return tr("Companion authentication failed. Check the trusted DLL and restart the server.");
     }
     return {};
+}
+
+bool CompanionConnection::canRetry() const
+{
+    return active_ && (state_ == State::Waiting || state_ == State::Reconnecting
+        || (state_ == State::Connected && telemetryStale_));
+}
+
+void CompanionConnection::retry()
+{
+    if (!canRetry()) return;
+    if (state_ == State::Connected) disconnected();
+    backoff_ = 250;
+    nextConnect_ = clock_.elapsed();
 }
 
 void CompanionConnection::setState(State state)
@@ -142,8 +161,12 @@ void CompanionConnection::setState(State state)
     if (state_ == state) return;
     if (state == State::Incompatible)
         Diagnostics::record(Diagnostics::Level::Error, Diagnostics::Area::Companion, "IPC-001",
-                            "Companion compatibility or authentication verification failed. Check the installed companion.");
+                            "Companion protocol or SDK verification failed.");
+    if (state == State::AuthenticationFailed)
+        Diagnostics::record(Diagnostics::Level::Error, Diagnostics::Area::Companion, "IPC-002",
+                            "Companion authentication proof was rejected.");
     state_ = state;
+    if (state_ != State::Connected) telemetryStale_ = false;
     emit stateChanged();
 }
 
@@ -166,7 +189,8 @@ void CompanionConnection::connectToPipe()
 
 void CompanionConnection::disconnected()
 {
-    if (!active_ || state_ == State::Reconnecting || state_ == State::Incompatible) return;
+    if (!active_ || state_ == State::Reconnecting || state_ == State::Incompatible
+        || state_ == State::AuthenticationFailed) return;
     nextConnect_ = clock_.elapsed() + backoff_;
     backoff_ = qMin(backoff_ * 2, maxBackoff_);
     capabilities_.clear();
@@ -189,6 +213,10 @@ void CompanionConnection::tick()
         if (now >= nextConnect_) connectToPipe();
         break;
     case State::Connected:
+        if (!telemetryStale_ && supports("telemetry") && now - lastTelemetry_ >= 16000) {
+            telemetryStale_ = true;
+            emit healthChanged();
+        }
         if (now >= nextHeartbeat_) {
             nextHeartbeat_ = now + heartbeat_;
             if (!send({{"type", "ping"}})) disconnected();
@@ -231,7 +259,10 @@ bool CompanionConnection::receive(std::string_view bytes)
     if (state_ == State::Authenticating && !sentProof_ && type == "challenge") {
         const auto peer = value.value("nonce").toString().toStdString();
         if (!bridge::hex(peer, 64) || !bridge::equalProof(value.value("proof").toString().toStdString(),
-            bridge::proof(key_, bridge::transcript("server", server_, session_, nonce_, peer)))) return false;
+            bridge::proof(key_, bridge::transcript("server", server_, session_, nonce_, peer)))) {
+            setState(State::AuthenticationFailed);
+            return false;
+        }
         const auto proof = bridge::proof(key_, bridge::transcript("client", server_, session_, nonce_, peer));
         sentProof_ = true;
         return !proof.empty() && send({{"type", "authenticate"}, {"proof", toText(proof)}});
@@ -248,6 +279,8 @@ bool CompanionConnection::receive(std::string_view bytes)
         const auto now = clock_.elapsed();
         deadline_ = now + 10000;
         nextHeartbeat_ = now + heartbeat_;
+        lastTelemetry_ = now;
+        snapshot_ = {};
         backoff_ = 250;
         setState(State::Connected);
         return true;
@@ -275,7 +308,11 @@ bool CompanionConnection::receive(std::string_view bytes)
         }
         snapshot_ = value;
         presence_.observeSnapshot(snapshot_);
+        lastTelemetry_ = clock_.elapsed();
+        const auto recovered = telemetryStale_;
+        telemetryStale_ = false;
         emit snapshotChanged();
+        if (recovered) emit healthChanged();
         return true;
     }
     if (type == "event") {

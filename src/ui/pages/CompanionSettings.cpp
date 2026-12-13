@@ -1,4 +1,5 @@
 #include "ui/pages/CompanionSettings.hpp"
+#include "ui/pages/DiagnosticsCenter.hpp"
 #include "TelemetryCadence.hpp"
 #include "content/ContentTransaction.hpp"
 #include "services/CompanionInstaller.hpp"
@@ -115,11 +116,12 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
 {
     const QPointer<ServerProcess> selected(&server);
     const auto def = server.definition();
-    const bool installed = companionInstalled(def);
+    const auto installation = inspectCompanion(def);
+    const bool installed = installation == CompanionInstallation::Verified;
     const bool enabled = companionEnabled(def);
     QMessageBox window(QMessageBox::Information, tr("Endstone Manager companion"),
-        tr("%1 · %2\nCompatible with Endstone 0.11.17 and Bedrock 26.70. Changes apply on the next server launch.")
-            .arg(def.name, installed ? tr("Verified DLL installed") : tr("No verified DLL installed")),
+        tr("%1\n%2\n%3\nCompatible with Endstone 0.11.17 and Bedrock 26.70.")
+            .arg(def.name, companionInstallationStatus(installation), server.companion().status()),
         QMessageBox::Close, parent);
     window.setTextFormat(Qt::PlainText);
     auto *install = window.addButton(installed ? tr("Update DLL…") : tr("Install DLL…"), QMessageBox::ActionRole);
@@ -130,6 +132,9 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
     auto *remove = window.addButton(tr("Remove DLL"), QMessageBox::DestructiveRole);
     auto *toggle = window.addButton(enabled ? tr("Disable connection") : tr("Enable connection"), QMessageBox::ActionRole);
     auto *directory = window.addButton(tr("Open plugins folder"), QMessageBox::ActionRole);
+    auto *repair = window.addButton(tr("Retry connection"), QMessageBox::ActionRole);
+    auto *diagnostics = window.addButton(tr("View diagnostics"), QMessageBox::ActionRole);
+    repair->setEnabled(server.companion().canRetry());
     install->setEnabled(!server.busy());
     remove->setEnabled(!server.busy() && installed);
     toggle->setEnabled(installed);
@@ -137,6 +142,14 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
     window.exec();
     if (!selected) return;
     QString result;
+    if (window.clickedButton() == repair) {
+        selected->companion().retry();
+        return;
+    }
+    if (window.clickedButton() == diagnostics) {
+        showDiagnosticsCenter(parent);
+        return;
+    }
     if (window.clickedButton() == directory) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(companionPath(def)).absolutePath()));
         return;

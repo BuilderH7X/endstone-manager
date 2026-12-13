@@ -239,6 +239,7 @@ void PlayersPage::switchServer()
             if (isVisible() && !tableRefresh_.isActive()) tableRefresh_.start();
         });
         connect(&companion, &CompanionConnection::stateChanged, this, &PlayersPage::refresh);
+        connect(&companion, &CompanionConnection::healthChanged, this, &PlayersPage::refresh);
         connect(&companion, &CompanionConnection::playerCountChanged, this, [this] {
             if (isVisible()) refreshSummary();
         });
@@ -258,7 +259,8 @@ void PlayersPage::refreshSummary()
     }
     const auto &companion = server_->companion();
     const auto &current = companion.snapshot();
-    const auto count = companion.supports("players") ? companion.onlinePlayers() : std::nullopt;
+    const auto count = companion.supports("players") && !companion.telemetryStale()
+        ? companion.onlinePlayers() : std::nullopt;
     const auto capacity = current.value("capacity").toInt(-1);
     const auto maximum = capacity >= 0 && capacity <= 100000 ? QString::number(capacity) : tr("N/A");
     const auto numbers = count ? tr("%1 / %2 players · Avg ping %3").arg(*count).arg(maximum,
@@ -274,7 +276,8 @@ void PlayersPage::refresh()
     QJsonArray entries;
     if (server_) {
         auto &companion = server_->companion();
-        const auto current = companion.supports("players") ? companion.snapshot() : QJsonObject{};
+        const auto current = companion.supports("players") && !companion.telemetryStale()
+            ? companion.snapshot() : QJsonObject{};
         if (tab == 0) entries = current.value("players").toArray();
         if (tab == 2 && companion.supports("bans")) entries = companion.bans();
         if (tab == 3 && companion.supports("allowlist")) entries = companion.allowlist().toArray();

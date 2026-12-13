@@ -358,8 +358,10 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         QFile artifact(bridgeDll);
         if (!artifact.open(QIODevice::ReadOnly)) return failure("Could not open the built companion artifact.");
         const auto digest = QCryptographicHash::hash(artifact.readAll(), QCryptographicHash::Sha256).toHex();
-        if (installCompanion(*server, bridgeDll, QByteArray(64, '0')).isEmpty()
-            || !installCompanion(*server, bridgeDll, digest).isEmpty() || !companionInstalled(server->definition()))
+        if (inspectCompanion(server->definition()) != CompanionInstallation::Missing
+            || installCompanion(*server, bridgeDll, QByteArray(64, '0')).isEmpty()
+            || !installCompanion(*server, bridgeDll, digest).isEmpty()
+            || inspectCompanion(server->definition()) != CompanionInstallation::Verified)
             return failure("Companion installation or artifact hash rejection failed.");
         const auto fixtures = QFileInfo(bridgeDll).absoluteDir();
         const auto native = fixtures.filePath("endstone_phase6_fixture.dll");
