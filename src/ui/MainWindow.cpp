@@ -17,6 +17,7 @@
 #include "ui/pages/ImportPage.hpp"
 #include "ui/pages/LeviCataloguePage.hpp"
 #include "ui/pages/ConfigurationPage.hpp"
+#include "ui/pages/UpdateCenter.hpp"
 #include "ui/pages/GamerulesPage.hpp"
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/OptimizationPage.hpp"
@@ -362,7 +363,10 @@ QWidget *MainWindow::makePage(Page page)
                 showToast(tr("Companion settings saved"));
             },
             [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
-            [this] { showAbout(this); }));
+            [this] { showAbout(this); }, [this] {
+                showUpdateCenter(this, manager_.active(), [this] { navigate(Page::Servers); },
+                    [this] { navigate(Page::Plugins); }, [this] { navigate(Page::Extensions); });
+            }));
         return scroll;
     }
     if (page == Page::Dashboard) {

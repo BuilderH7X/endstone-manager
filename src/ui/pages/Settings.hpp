@@ -11,5 +11,6 @@ public:
                  std::function<void()> companionSettings,
                  std::function<void()> visualChanged, std::function<void()> audioSettings,
                  std::function<void()> diagnosticsCenter, std::function<void()> about,
+                 std::function<void()> updates,
                  QWidget *parent = nullptr);
 };

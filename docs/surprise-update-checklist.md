@@ -67,7 +67,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 35. Authorized world template import | Plain Bedrock world templates can be reviewed and imported as separate copies. Original and existing active worlds are preserved. Real runtime template validation pending. |
 | 36. Native download manager | Import Center offers an asynchronous HTTPS queue with real progress, rate, ETA when known, cancellation, retry, bounded recent results and optional SHA-256 validation. One transfer runs at a time. Range resume and provider handoff remain pending. |
 | 37. Offline catalog cache | LeviMC metadata has one bounded seven-day offline cache with timestamp and manual clearing. Thumbnail and multi-provider caching pending. |
-| 38. Unified Update Center | Pending |
+| 38. Unified Update Center | Settings shows the current Manager, server runtime, companion and native package inventory. Official Manager release checks show notes and download sizes. Links open the existing reviewed setup, plugin, mod and extension workflows. A unified remote update comparison for all components remains pending. |
 
 ## Stage E PERFORMANCE OPTIMIZATION CENTER
 
