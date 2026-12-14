@@ -105,7 +105,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | Brief item | Status |
 | --- | --- |
 | 58. UI improvements | Offscreen checks cover the new navigation, Console, Dashboard and feature pages. The showcase includes captures from the development build. Physical desktop review remains open. |
-| 59. Animations, VFX and SFX | Offscreen theme, navigation, transition and effects checks passed at 100%, 125% and 200% scale. Desktop compositor and audible playback checks remain open. [Linux suite](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245560540) |
+| 59. Animations, VFX and SFX | Linux offscreen and Windows native-backend theme and transition checks passed at 100%, 125% and 200% scale. Qt's Windows audio backend reported completed playback for four representative clips. Visual desktop review remains open. [Validation report](surprise-validation-report.md) |
 | 60. Native performance architecture | Manager remains a C++20 Qt Widgets application. Process sampling, storage scans and disk logging use background workers with bounded queues and caches. Longer memory verification remains open. [Validation report](surprise-validation-report.md) |
 | 61. Windows and Linux compatibility | Both platforms passed builds and real Endstone 0.11.17 start, console, restart and backup checks. The native companion and verified LeviLamina runtime target Windows x64. [Runtime compatibility](surprise-compatibility-evidence.md) |
 | 62. Security requirements | CI covers local companion authentication and malformed message handling, reviewed package hashes, unsafe path rejection, and disposal of test worlds. Full release review remains open. [Release checklist](surprise-release-drafts.md) |

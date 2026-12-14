@@ -38,6 +38,8 @@ The initial candidate built a Windows x64 installer, Windows portable ZIP, Linux
 
 The updated candidate at `f4fedd2` passed Windows installer and Linux portable package verification. All five downloaded files independently matched the candidate SHA-256 manifest. The same source commit passed standalone Windows and Linux CI. [Candidate artifacts](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245630095) · [Windows CI](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245560551) · [Linux CI](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245560540)
 
+The checksum-verified Windows portable candidate passed the theme and transition tests on the native Windows Qt backend at scale factors 1, 1.25, and 2. The Windows audio backend reported completed playback for the click, online, offline, and warning clips in 405, 747, 547, and 305 ms respectively. These timings include media preparation. The fixture checked playback completion and widget pixels programmatically.
+
 ## Additional release checks
 
 - The Windows installer upgraded the pinned public v1.0.1 installation to v1.1.0 and preserved the external server fixture through setup and uninstall. [Upgrade test](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240650189)
