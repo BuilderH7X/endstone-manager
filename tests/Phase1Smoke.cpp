@@ -1,5 +1,7 @@
 #include "ui/MainWindow.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 
+#include <QAction>
 #include <QComboBox>
 #include <QApplication>
 #include <QDialog>
@@ -10,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -75,9 +78,38 @@ int runPhase1SmokeTest(const QString &fixture)
         toggle->click();
         if (!waitFor([=] { return sidebar->width() == 62; }))
             return fail("animated collapse did not finish");
+        if (window.findChild<QToolButton *>("serversNav")->toolTip().isEmpty())
+            return fail("compact sidebar buttons are missing tooltips");
+        if (!QSettings().value("sidebar/compact", false).toBool())
+            return fail("compact sidebar state was not persisted");
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-sidebar-compact.png")))
+            return fail("compact sidebar screenshot failed");
         toggle->click();
         if (!waitFor([=] { return sidebar->width() == expanded; }))
             return fail("animated expansion did not finish");
+
+        // Verify responsive collapse on narrow resize without clobbering persisted preference
+        window.resize(980, 720);
+        if (!waitFor([=] { return sidebar->width() == 62; }))
+            return fail("responsive narrow collapse did not trigger");
+        window.resize(1320, 900);
+        if (!waitFor([=] { return sidebar->width() == expanded; }))
+            return fail("responsive wide restore did not trigger");
+
+        // Verify legacy settings migration helper
+        QString migratedSection;
+        if (MainWindow::migrateLegacyPageName("plugins", &migratedSection) != Page::Content || migratedSection != "plugins")
+            return fail("legacy plugins page migration failed");
+        if (MainWindow::migrateLegacyPageName("optimization", &migratedSection) != Page::Performance || migratedSection != "optimization")
+            return fail("legacy optimization page migration failed");
+        if (MainWindow::migrateLegacyPageName("gamerules", &migratedSection) != Page::Configuration || migratedSection != "gamerules")
+            return fail("legacy gamerules page migration failed");
+        if (MainWindow::migrateLegacyPageName("backups", &migratedSection) != Page::Worlds || migratedSection != "backups")
+            return fail("legacy backups page migration failed");
+        if (MainWindow::migrateLegacyPageName("files", &migratedSection) != Page::Configuration || migratedSection != "advanced")
+            return fail("legacy files page migration failed");
+        if (MainWindow::migrateLegacyPageName("9", &migratedSection) != Page::Configuration)
+            return fail("legacy numeric page migration failed");
 
         window.findChild<QToolButton *>("serversNav")->click();
         const auto testWizard = [&](const char *action, const QString &path) {
@@ -125,46 +157,88 @@ int runPhase1SmokeTest(const QString &fixture)
             || readServerProperties(imported) != original)
             return fail("import wizard modified the original configuration");
 
+        static_assert(static_cast<int>(Page::Count) == 8, "Eight primary sidebar destinations required.");
+        for (const auto *obsolete : {"filesNav", "settingsNav", "pluginsNav", "addonsNav", "backupsNav",
+                                      "schedulerNav", "extensionsNav", "downloadNav", "catalogueNav",
+                                      "optimizationNav", "gamerulesNav"}) {
+            if (window.findChild<QToolButton *>(QString::fromLatin1(obsolete)))
+                return fail("obsolete standalone sidebar destination still exists");
+        }
         for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
             auto *button = window.findChild<QToolButton *>(pageIcon(static_cast<Page>(i)) + "Nav");
-            if (!button)
-                return fail("navigation button is missing");
-            if (!button->isVisible()) continue;
+            if (!button || !button->isVisible())
+                return fail("primary navigation button is missing");
             button->click();
             if (!button->isChecked() || stack->currentWidget()->property("pageIndex").toInt() != i)
                 return fail("navigation and page stack are out of sync");
         }
 
-        auto *extensions = window.findChild<QToolButton *>("extensionsNav");
-        if (!extensions) return fail("Extensions navigation entry is missing");
-        extensions->click();
+        // Verify unified workspaces and contextual dialogs
+        window.findChild<QToolButton *>("contentNav")->click();
         const auto background = stack->grab().toImage();
         if (background.isNull()
             || background.pixelColor(background.width() / 2, background.height() * 9 / 10) != Theme::make(false).background)
-            return fail("Extensions repaint did not preserve the themed page background");
-        if (capture) {
-            const auto *transition = window.findChild<QWidget *>("pageTransition");
-            if (!transition) return fail("page transition widget is missing");
-            window.findChild<QToolButton *>("performanceNav")->click();
-            auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
-            if (!optimization) return fail("Optimization Center entry is missing");
-            optimization->click();
-            if (!waitFor([&] { return stack->currentWidget()->property("pageIndex").toInt() == static_cast<int>(Page::Optimization)
-                && stack->currentWidget()->findChild<QPlainTextEdit *>("optimizationAdvisorReport") && !transition->isVisible(); })
-                || !window.grab().save(screenshots.filePath("surprise-optimization-center.png")))
-                return fail("could not capture the Optimization Center");
-            window.findChild<QToolButton *>("extensionsNav")->click();
-            if (!waitFor([&] { return !transition->isVisible(); })
-                || !window.grab().save(screenshots.filePath("surprise-extensions.png")))
-                return fail("could not capture Extensions");
-        }
-        window.findChild<QToolButton *>("settingsNav")->click();
-        auto *theme = window.findChild<QComboBox *>("themeOptions");
-        auto *motion = window.findChild<QComboBox *>("motionOptions");
+            return fail("Content repaint did not preserve the themed page background");
+        auto *contentTabs = window.findChild<SectionTabs *>("contentSectionTabs");
+        if (!contentTabs) return fail("Content section tabs missing");
+        contentTabs->setCurrentId("addons", true);
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-content-workspace.png")))
+            return fail("could not capture Content workspace");
+
+        window.findChild<QToolButton *>("performanceNav")->click();
+        auto *perfTabs = window.findChild<SectionTabs *>("performanceSectionTabs");
+        if (!perfTabs) return fail("Performance section tabs missing");
+        perfTabs->setCurrentId("metrics", true);
+        auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
+        if (!optimization) return fail("Optimization Center entry is missing");
+        optimization->click();
+        if (!waitFor([&] { return perfTabs->currentId() == "optimization"
+            && stack->currentWidget()->findChild<QPlainTextEdit *>("optimizationAdvisorReport"); }))
+            return fail("Optimization section inside Performance did not open");
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-performance-workspace.png")))
+            return fail("could not capture Performance workspace");
+
+        window.findChild<QToolButton *>("configurationNav")->click();
+        auto *advFilesBtn = window.findChild<QPushButton *>("openAdvancedFilesButton");
+        if (!advFilesBtn) return fail("Contextual advanced file browser button is missing");
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-configuration-workspace.png")))
+            return fail("could not capture Configuration workspace");
+        advFilesBtn->click();
+        auto *filesDialog = window.findChild<QDialog *>("advancedFilesDialog");
+        if (!filesDialog || !waitFor([=] { return filesDialog->isVisible(); }))
+            return fail("Contextual advanced file browser dialog did not open");
+        filesDialog->close();
+        waitFor([&] { return !window.findChild<QDialog *>("advancedFilesDialog"); });
+
+        window.findChild<QToolButton *>("worldsNav")->click();
+        auto *worldsTabs = window.findChild<SectionTabs *>("worldsSectionTabs");
+        if (!worldsTabs) return fail("Worlds section tabs missing");
+        worldsTabs->setCurrentId("backups", true);
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-worlds-workspace.png")))
+            return fail("could not capture Worlds & Backups workspace");
+
+        // Open compact Settings & Tools menu -> Application Settings dialog
+        auto *settingsBtn = window.findChild<QPushButton *>("sidebarSettingsButton");
+        if (!settingsBtn) return fail("compact bottom Settings & Tools button is missing");
+        settingsBtn->click();
+        auto *settingsMenu = window.findChild<QMenu *>("appSettingsMenu");
+        auto *openPrefs = window.findChild<QAction *>("openApplicationSettingsAction");
+        if (!settingsMenu || !openPrefs) return fail("Settings & Tools menu or Application Settings action is missing");
+        openPrefs->trigger();
+        settingsMenu->close();
+        auto *settingsDialog = window.findChild<QDialog *>("applicationSettingsDialog");
+        if (!settingsDialog || !waitFor([=] { return settingsDialog->isVisible(); }))
+            return fail("Application Settings dialog did not open");
+        if (capture && !settingsDialog->grab().save(screenshots.filePath("v1.2.0-settings-dialog.png")))
+            return fail("could not capture Settings dialog");
+        auto *theme = settingsDialog->findChild<QComboBox *>("themeOptions");
+        auto *motion = settingsDialog->findChild<QComboBox *>("motionOptions");
         if (!theme || !motion)
             return fail("appearance settings are missing");
         theme->setCurrentIndex(1);
         motion->setCurrentIndex(1);
+        settingsDialog->close();
+        waitFor([&] { return !window.findChild<QDialog *>("applicationSettingsDialog"); });
         toggle->click();
         if (sidebar->width() != 62)
             return fail("reduced motion still animates the sidebar");
@@ -248,5 +322,15 @@ int runPhase1SmokeTest(const QString &fixture)
     reopened.findChild<QToolButton *>("sidebarToggle")->click();
     if (sidebar->width() != 62)
         return fail("reduced-motion preference was not persisted");
+
+    // Verify Arabic RTL layout direction handling on MainWindow & Sidebar
+    reopened.setLayoutDirection(Qt::RightToLeft);
+    reopened.findChild<QToolButton *>("sidebarToggle")->click();
+    reopened.findChild<QToolButton *>("contentNav")->click();
+    QApplication::processEvents();
+    if (reopened.layoutDirection() != Qt::RightToLeft || sidebar->layoutDirection() != Qt::RightToLeft)
+        return fail("RTL layout direction did not propagate to sidebar");
+    if (capture && !reopened.grab().save(screenshots.filePath("v1.2.0-rtl-arabic.png")))
+        return fail("RTL screenshot failed");
     return 0;
 }

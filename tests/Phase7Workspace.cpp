@@ -10,6 +10,7 @@
 #include "services/OptimizerIntegration.hpp"
 #include "services/LoaderMigration.hpp"
 #include "ui/MainWindow.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 #include "ui/components/Artwork.hpp"
 
 #include <QApplication>
@@ -273,8 +274,8 @@ int runPhase7Workspace()
     window.resize(1600, 900);
     window.show();
     QApplication::processEvents();
-    const Page pages[]{Page::Dashboard, Page::Console, Page::Servers, Page::Players, Page::Plugins, Page::Addons,
-        Page::Performance, Page::Configuration, Page::Worlds, Page::Files, Page::Settings, Page::Extensions};
+    const Page pages[]{Page::Dashboard, Page::Servers, Page::Console, Page::Players, Page::Performance,
+        Page::Content, Page::Configuration, Page::Worlds};
     for (const auto page : pages) {
         auto *nav = window.findChild<QToolButton *>(pageIcon(page) + "Nav");
         if (!nav || !nav->isVisible()) return fail("Navigation button unavailable.");
@@ -285,30 +286,38 @@ int runPhase7Workspace()
         if (!capture(window, pageIcon(page))) return fail("Could not capture the UI page.");
     }
     window.findChild<QToolButton *>("performanceNav")->click();
+    auto *perfTabs = window.findChild<SectionTabs *>("performanceSectionTabs");
+    if (!perfTabs) return fail("Performance section tabs missing.");
+    perfTabs->setCurrentId("metrics", true);
     auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
     if (!optimization) return fail("Optimization Center entry point is missing.");
     optimization->click();
     if (!window.findChild<QPlainTextEdit *>("optimizationAdvisorReport")) return fail("Optimization Center did not open.");
-    window.findChild<QToolButton *>("extensionsNav")->click();
-    auto *imports = window.findChild<QToolButton *>("downloadNav");
-    auto *extensions = window.findChild<QToolButton *>("extensionsNav");
+    window.findChild<QToolButton *>("contentNav")->click();
+    auto *contentTabs = window.findChild<SectionTabs *>("contentSectionTabs");
+    if (!contentTabs) return fail("Content section tabs missing.");
+    contentTabs->setCurrentId("extensions", true);
+    auto *importButton = window.findChild<QPushButton *>("importContentButton");
     auto *enable = window.findChild<QPushButton *>("changeImportExtension");
-    if (!imports || imports->isVisible() || !enable) return fail("Disabled import extension is exposed.");
+    if (!importButton || !enable) return fail("Extension controls or contextual import action missing.");
+    importButton->click();
+    if (window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Disabled import extension unexpectedly loaded ImportPage.");
+    contentTabs->setCurrentId("extensions", true);
     enable->click();
-    if (!imports->isVisible()) return fail("Enabling the import extension did not expose its page.");
-    imports->click();
+    importButton->click();
     if (!window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Import extension page was not created lazily.");
-    extensions->click();
+    contentTabs->setCurrentId("extensions", true);
     enable->click();
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    if (imports->isVisible() || window.findChild<QPlainTextEdit *>("importReviewDetails"))
-        return fail("Disabling the import extension retained its sidebar button or page.");
+    if (window.findChild<QPlainTextEdit *>("importReviewDetails"))
+        return fail("Disabling the import extension retained its page.");
     auto *remove = window.findChild<QPushButton *>("removeImportExtension");
     if (!remove) return fail("Built-in extension removal control is missing.");
     remove->click();
     if (enable->text() != "Install") return fail("Removing the import extension did not reset its installed state.");
     enable->click();
-    if (enable->text() != "Enable" || imports->isVisible()) return fail("Installing the module unexpectedly enabled it.");
+    if (enable->text() != "Enable" || window.findChild<QPlainTextEdit *>("importReviewDetails"))
+        return fail("Installing the module unexpectedly enabled it.");
     window.findChild<QToolButton *>("dashboardNav")->click();
     window.resize(1280, 720);
     QApplication::processEvents();

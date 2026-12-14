@@ -109,6 +109,11 @@ public:
         update_ = menu_->addAction(tr("Update Endstone"));
         auto *companion = menu_->addAction(tr("Manage companion…"));
         connect(companion, &QAction::triggered, this, [this] { manageCompanion(server_, this); });
+        auto *browseFiles = menu_->addAction(tr("Advanced file browser…"));
+        connect(browseFiles, &QAction::triggered, this, [this] {
+            if (select) select();
+            if (openFiles) openFiles();
+        });
         duplicate_ = menu_->addAction(tr("Duplicate configuration"));
         auto *migration = menu_->addAction(tr("Compare server loaders…"));
         connect(migration, &QAction::triggered, this, [this] {
@@ -292,7 +297,7 @@ public:
         resources_->setToolTip(data->recentAlerts.isEmpty() ? QString() : data->recentAlerts.front());
     }
 
-    std::function<void()> select, openConsole, forceStop;
+    std::function<void()> select, openConsole, openFiles, forceStop;
     std::function<void(ServerWizard::Mode)> edit;
     std::function<void(bool)> remove;
     std::function<void(const QString &)> report;
@@ -426,6 +431,7 @@ void ServersPage::refresh()
             if (manager_.active() == manager_.find(id) && openConsole)
                 openConsole();
         };
+        card->openFiles = [this] { if (openFiles) openFiles(); };
         card->forceStop = [this, server] { if (forceStop) forceStop(server); };
         card->edit = [this, server](ServerWizard::Mode mode) { wizard(mode, server); };
         card->remove = [this, server](bool permanent) { remove(server, permanent); };

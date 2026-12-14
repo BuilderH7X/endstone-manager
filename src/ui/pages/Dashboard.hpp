@@ -13,6 +13,7 @@
 class ActionButton;
 class ArtworkBackdrop;
 class ConsolePanel;
+class InlineNotice;
 class QFrame;
 class QGridLayout;
 class QLabel;
@@ -33,6 +34,11 @@ public:
     std::function<void()> forceStopRequested;
     std::function<void()> consoleRequested;
     std::function<void()> performanceRequested;
+    std::function<void()> configurationRequested;
+    std::function<void()> contentRequested;
+    std::function<void()> serversRequested;
+    std::function<void()> filesRequested;
+    std::function<void()> companionRequested;
     std::function<void(const QString &)> notify;
     std::function<void(const QString &)> configureAlerts;
 
@@ -77,6 +83,8 @@ private:
     QWidget *details_;
     ActionButton *refreshDisk_, *export_, *alerts_, *more_;
     ActionButton *performancePage_, *clearPreview_, *exportConsole_;
+    ActionButton *openConfig_ = nullptr, *openContent_ = nullptr, *moreMenuButton_ = nullptr;
+    InlineNotice *telemetryNotice_ = nullptr;
     QVariantAnimation counters_;
     QTimer renderTimer_;
     std::array<std::optional<double>, 4> displayed_{}, targets_{}, from_{};

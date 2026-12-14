@@ -7,12 +7,23 @@
 #include <array>
 #include <functional>
 
-class QLabel;
-class QToolButton;
 class ArtworkBackdrop;
+class QFrame;
+class QLabel;
+class QPushButton;
+class QToolButton;
 
-enum class Page { Dashboard, Console, Servers, Players, Plugins, Addons, Performance, Configuration,
-                  Worlds, Files, Backups, Scheduler, Settings, ImportCenter, Extensions, LeviCatalogue, Optimization, Gamerules, Count };
+enum class Page {
+    Dashboard,
+    Servers,
+    Console,
+    Players,
+    Performance,
+    Content,
+    Configuration,
+    Worlds,
+    Count
+};
 
 QString pageTitle(Page page);
 QString pageIcon(Page page);
@@ -21,31 +32,32 @@ class Sidebar final : public QWidget {
 public:
     explicit Sidebar(QWidget *parent = nullptr);
     void select(Page page);
-    void setExpanded(bool expanded);
+    void setExpanded(bool expanded, bool persist = true);
+    bool isExpanded() const { return expanded_; }
     void setPageAvailable(Page page, bool available);
     void setAppearance(const Theme &theme, bool animated);
     void setServerStatus(const QString &name, const QString &status);
     std::function<void(Page)> pageRequested;
     std::function<void(const QPoint &)> serverRequested;
+    std::function<void(const QPoint &)> settingsRequested;
 
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
 
 private:
-    QWidget *contents_;
-    ArtworkBackdrop *artwork_;
-    QWidget *indicator_;
-    QLabel *serverIcon_;
-    QLabel *serverStatus_;
-    QLabel *serverName_;
-    QToolButton *toggle_;
-    QToolButton *switcher_;
-    std::array<QToolButton *, static_cast<int>(Page::Count)> buttons_{};
-    QPropertyAnimation widthAnimation_;
-    QPropertyAnimation indicatorAnimation_;
-    Theme theme_ = Theme::make(false);
+    bool expanded_ = true, animated_ = true, indicatorPlaced_ = false;
     Page selected_ = Page::Dashboard;
-    bool expanded_ = true;
-    bool animated_ = true;
-    bool indicatorPlaced_ = false;
+    Theme theme_ = Theme::make(false);
+    QWidget *contents_, *indicator_;
+    QFrame *serverCard_ = nullptr;
+    QWidget *serverTextGroup_ = nullptr;
+    QLabel *workspaceLabel_ = nullptr, *quickSwitchLabel_ = nullptr;
+    ArtworkBackdrop *artwork_;
+    QToolButton *toggle_, *switcher_;
+    QPushButton *settingsButton_ = nullptr;
+    QLabel *serverIcon_, *serverName_, *serverStatus_;
+    std::array<QToolButton *, static_cast<int>(Page::Count)> buttons_{};
+    QPropertyAnimation widthAnimation_, indicatorAnimation_;
 };

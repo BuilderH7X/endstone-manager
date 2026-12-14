@@ -4,11 +4,13 @@
 #include "ui/components/Artwork.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/PerformanceGraph.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 
 #include <QComboBox>
 #include <QApplication>
 #include <QClipboard>
 #include <QCompleter>
+#include <QDesktopServices>
 #include <QFileDialog>
 #include <QFrame>
 #include <QJsonArray>
@@ -17,6 +19,7 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPointer>
 #include <QPlainTextEdit>
@@ -132,6 +135,11 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
             forceStopRequested();
     });
     layout->addWidget(serverCard_);
+
+    telemetryNotice_ = new InlineNotice(NoticeTone::Info);
+    telemetryNotice_->setObjectName("dashboardTelemetryNotice");
+    telemetryNotice_->hide();
+    layout->addWidget(telemetryNotice_);
 
     metricGrid_ = new QGridLayout;
     metricGrid_->setSpacing(10);
@@ -326,8 +334,38 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     consoleHeading->addStretch();
     auto *clear = clearPreview_ = new ActionButton(tr("Clear"), "trash");
     auto *exportConsole = exportConsole_ = new ActionButton(tr("Export logs"), "send");
+    openConfig_ = new ActionButton(tr("Configuration"), "configuration");
+    openConfig_->setObjectName("dashboardQuickConfig");
+    openContent_ = new ActionButton(tr("Content"), "plugins");
+    openContent_->setObjectName("dashboardQuickContent");
+    moreMenuButton_ = new ActionButton(tr("More"), "settings");
+    moreMenuButton_->setObjectName("dashboardMoreMenu");
+    auto *moreMenu = new QMenu(moreMenuButton_);
+    moreMenu->addAction(tr("Open server folder"), this, [this] {
+        if (server_)
+            QDesktopServices::openUrl(QUrl::fromLocalFile(server_->definition().directory));
+    });
+    moreMenu->addAction(tr("Advanced file browser…"), this, [this] {
+        if (filesRequested) filesRequested();
+    });
+    moreMenu->addAction(tr("Companion settings…"), this, [this] {
+        if (companionRequested) companionRequested();
+    });
+    moreMenu->addAction(tr("Alert thresholds…"), this, [this] {
+        if (server_ && configureAlerts) configureAlerts(server_->definition().id);
+    });
+    moreMenu->addAction(tr("Open Server Performance"), this, [this] {
+        if (performanceRequested) performanceRequested();
+    });
+    moreMenuButton_->setMenu(moreMenu);
+    connect(openConfig_, &QPushButton::clicked, this, [this] { if (configurationRequested) configurationRequested(); });
+    connect(openContent_, &QPushButton::clicked, this, [this] { if (contentRequested) contentRequested(); });
+
     consoleHeading->addWidget(clear);
     consoleHeading->addWidget(exportConsole);
+    consoleHeading->addWidget(openConfig_);
+    consoleHeading->addWidget(openContent_);
+    consoleHeading->addWidget(moreMenuButton_);
     consoleHeading->addWidget(actions_[4]);
     connect(actions_[4], &QPushButton::clicked, this, [this] {
         if (consoleRequested)
@@ -418,8 +456,10 @@ void Dashboard::setAppearance(const Theme &theme, bool animated)
     auto danger = theme;
     danger.border = theme.error;
     actions_[3]->setAppearance(danger, animated);
-    for (auto *button : {more_, refreshDisk_, alerts_, export_, performancePage_, clearPreview_, exportConsole_})
-        button->setAppearance(theme, animated);
+    for (auto *button : {more_, refreshDisk_, alerts_, export_, performancePage_, clearPreview_, exportConsole_,
+                         openConfig_, openContent_, moreMenuButton_})
+        if (button) button->setAppearance(theme, animated);
+    if (telemetryNotice_) telemetryNotice_->setAppearance(theme, animated);
     graph_->setAppearance(theme, animated);
     console_->setAppearance(theme);
     updateStatus();
@@ -460,6 +500,8 @@ void Dashboard::updateStatus()
     refreshDisk_->setEnabled(server_ && monitor_.preferences().enabled && monitor_.preferences().disk);
     alerts_->setEnabled(server_);
     export_->setEnabled(server_ && !exporting_);
+    if (openConfig_) openConfig_->setEnabled(server_ != nullptr);
+    if (openContent_) openContent_->setEnabled(server_ != nullptr);
     if (!server_ || !server_->running()) {
         counters_.stop();
         displayed_ = {};
@@ -501,6 +543,36 @@ void Dashboard::updateMetrics()
         : tr("TPS N/A · MSPT N/A · Tick usage N/A"));
     gameplayValues_->setStyleSheet(fresh && data->lag.active
         ? QStringLiteral("color:%1").arg(theme_.warning.name()) : QString{});
+
+    if (telemetryNotice_) {
+        if (!server_) {
+            telemetryNotice_->setNotice(NoticeTone::Info, tr("No server selected"),
+                tr("Create a new server with Quick Setup or select an existing server to see live metrics and alerts."));
+            telemetryNotice_->setActions(tr("Open Servers"), [this] {
+                if (serversRequested) serversRequested();
+            });
+            telemetryNotice_->show();
+        } else if (server_->state() == ServerProcess::State::Online && !server_->definition().leviLamina.isEmpty()) {
+            telemetryNotice_->setNotice(NoticeTone::Info, tr("Native LeviLamina telemetry note"),
+                tr("Process CPU, RAM and player query metrics are live. Full native LeviLamina TPS/MSPT companion hooks arrive in a future update."));
+            telemetryNotice_->clearActions();
+            telemetryNotice_->show();
+        } else if (server_->state() == ServerProcess::State::Online && !fresh) {
+            telemetryNotice_->setNotice(NoticeTone::Warning, tr("Gameplay TPS & MSPT unavailable"),
+                tr("Companion status: %1. Verify or install the Endstone companion, or retry the local connection.").arg(link));
+            telemetryNotice_->setActions(
+                tr("Companion settings…"), [this] { if (companionRequested) companionRequested(); },
+                server_->companion().canRetry() ? tr("Retry connection") : QString{},
+                [this] {
+                    if (server_ && server_->companion().canRetry())
+                        server_->companion().retry();
+                    updateMetrics();
+                });
+            telemetryNotice_->show();
+        } else {
+            telemetryNotice_->hide();
+        }
+    }
 }
 
 void Dashboard::updatePlayerCount()

@@ -19,6 +19,7 @@ public:
     void setAppearance(const Theme &theme, bool animated);
     bool operationInProgress() const;
     std::function<void()> openConsole;
+    std::function<void()> openFiles;
     std::function<void(const QString &)> notify;
     std::function<void(ServerProcess *)> forceStop;
 

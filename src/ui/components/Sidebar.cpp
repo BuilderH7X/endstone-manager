@@ -4,8 +4,11 @@
 
 #include <QCoreApplication>
 #include <QFrame>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
 #include <QSettings>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -13,17 +16,41 @@
 namespace {
 constexpr int expandedWidth = 220;
 constexpr int collapsedWidth = 62;
-constexpr int rowHeight = 33;
-constexpr const char *titles[] = {"Dashboard", "Console", "Servers", "Players", "Plugins",
-    "Add-ons", "Server Performance", "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings", "Import Center", "Extensions", "LeviMC Catalogue", "Optimization Center", "Game Rules"};
-constexpr const char *icons[] = {"dashboard", "console", "servers", "players", "plugins",
-    "addons", "performance", "configuration", "worlds", "files", "backups", "scheduler", "settings", "download", "extensions", "catalogue", "optimization", "gamerules"};
+constexpr int rowHeight = 35;
+constexpr const char *titles[] = {
+    "Dashboard",
+    "Servers",
+    "Console",
+    "Players",
+    "Performance",
+    "Content",
+    "Configuration",
+    "Worlds & Backups"
+};
+constexpr const char *icons[] = {
+    "dashboard",
+    "servers",
+    "console",
+    "players",
+    "performance",
+    "content",
+    "configuration",
+    "worlds"
+};
 static_assert(std::size(titles) == static_cast<int>(Page::Count));
 static_assert(std::size(icons) == std::size(titles));
 
 class NavigationButton final : public QToolButton {
 public:
     using QToolButton::QToolButton;
+
+    void setCompact(bool compact)
+    {
+        if (compact_ == compact)
+            return;
+        compact_ = compact;
+        update();
+    }
 
     void setAppearance(const Theme &theme, bool selected, const QString &iconName)
     {
@@ -49,25 +76,39 @@ protected:
             painter.setBrush(tint);
             painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 7, 7);
         }
-        icon().paint(&painter, 10, (height() - 20) / 2, 20, 20);
+        const bool rtl = layoutDirection() == Qt::RightToLeft;
+        if (compact_ || width() < 96) {
+            icon().paint(&painter, (width() - 20) / 2, (height() - 20) / 2, 20, 20);
+            return;
+        }
+        const int iconX = rtl ? width() - 30 : 10;
+        icon().paint(&painter, iconX, (height() - 20) / 2, 20, 20);
         painter.setPen(textColor_);
-        painter.drawText(rect().adjusted(41, 0, 0, 0), Qt::AlignVCenter, text());
+        const QRect textRect = rtl ? rect().adjusted(8, 0, -41, 0) : rect().adjusted(41, 0, -6, 0);
+        painter.drawText(textRect, Qt::AlignVCenter | (rtl ? Qt::AlignRight : Qt::AlignLeft), text());
     }
 
 private:
     QColor textColor_;
     QColor iconColor_;
+    bool compact_ = false;
 };
 }
 
 QString pageTitle(Page page)
 {
-    return QCoreApplication::translate("Navigation", titles[static_cast<int>(page)]);
+    const int idx = static_cast<int>(page);
+    if (idx < 0 || idx >= static_cast<int>(Page::Count))
+        return {};
+    return QCoreApplication::translate("Navigation", titles[idx]);
 }
 
 QString pageIcon(Page page)
 {
-    return QString::fromLatin1(icons[static_cast<int>(page)]);
+    const int idx = static_cast<int>(page);
+    if (idx < 0 || idx >= static_cast<int>(Page::Count))
+        return {};
+    return QString::fromLatin1(icons[idx]);
 }
 
 Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)),
@@ -77,8 +118,10 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     setObjectName("sidebar");
     setAttribute(Qt::WA_StyledBackground);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
-    setFixedWidth(expandedWidth);
-    contents_->setFixedWidth(expandedWidth - 1);
+    expanded_ = !QSettings().value("sidebar/compact", false).toBool();
+    const int initialWidth = expanded_ ? expandedWidth : collapsedWidth;
+    setFixedWidth(initialWidth);
+    contents_->setFixedWidth(initialWidth - 1);
     artwork_ = new ArtworkBackdrop(":/artwork/sidebar_voxel_cave.jpg", true, contents_);
     artwork_->setAttribute(Qt::WA_TransparentForMouseEvents);
     indicator_->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -89,18 +132,27 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     widthAnimation_.setDuration(245);
     widthAnimation_.setEasingCurve(QEasingCurve::InOutCubic);
     connect(&widthAnimation_, &QPropertyAnimation::valueChanged, this, [this](const QVariant &value) {
-        setFixedWidth(value.toInt());
+        const int w = value.toInt();
+        setFixedWidth(w);
+        contents_->setFixedWidth(qMax(1, w - 1));
+        artwork_->setGeometry(contents_->rect());
+    });
+    connect(&widthAnimation_, &QPropertyAnimation::finished, this, [this] {
+        contents_->setFixedWidth(qMax(1, width() - 1));
+        artwork_->setGeometry(contents_->rect());
+        select(selected_);
     });
 
     auto *layout = new QVBoxLayout(contents_);
     layout->setContentsMargins(11, 10, 11, 12);
-    layout->setSpacing(3);
+    layout->setSpacing(4);
     toggle_ = iconButton("chevron", tr("Collapse sidebar"), theme_.muted);
     toggle_->setObjectName("sidebarToggle");
-    connect(toggle_, &QToolButton::clicked, this, [this] { setExpanded(!expanded_); });
+    connect(toggle_, &QToolButton::clicked, this, [this] { setExpanded(!expanded_, true); });
     auto *header = new QHBoxLayout;
     header->addWidget(toggle_);
-    header->addWidget(label(tr("Workspace"), "caption"));
+    workspaceLabel_ = label(tr("Workspace"), "caption");
+    header->addWidget(workspaceLabel_);
     header->addStretch();
     layout->addLayout(header);
     layout->addSpacing(8);
@@ -125,39 +177,60 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     }
     layout->addStretch();
 
-    layout->addWidget(label(tr("Quick Switch"), "caption"));
-    auto *serverCard = panel("serverCard");
-    auto *server = new QHBoxLayout(serverCard);
+    quickSwitchLabel_ = label(tr("Active Server"), "caption");
+    layout->addWidget(quickSwitchLabel_);
+    serverCard_ = panel("serverCard");
+    serverCard_->setCursor(Qt::PointingHandCursor);
+    serverCard_->installEventFilter(this);
+    auto *server = new QHBoxLayout(serverCard_);
     server->setContentsMargins(5, 5, 5, 5);
-    server->setSpacing(10);
+    server->setSpacing(8);
     auto *tile = panel("iconTile");
-    tile->setFixedSize(30, 30);
+    tile->setFixedSize(28, 28);
     auto *tileLayout = new QHBoxLayout(tile);
     tileLayout->setContentsMargins(0, 0, 0, 0);
     serverIcon_ = label({});
     tileLayout->addWidget(serverIcon_, 0, Qt::AlignCenter);
     server->addWidget(tile);
-    auto *serverLabels = new QVBoxLayout;
-    serverLabels->setSpacing(2);
+    serverTextGroup_ = new QWidget;
+    auto *serverLabels = new QVBoxLayout(serverTextGroup_);
+    serverLabels->setContentsMargins(0, 0, 0, 0);
+    serverLabels->setSpacing(1);
     serverName_ = label(tr("No server selected"), "smallStrong");
     serverName_->setMaximumWidth(108);
     serverLabels->addWidget(serverName_);
     serverStatus_ = label(tr("Offline"), "caption");
     serverLabels->addWidget(serverStatus_);
-    server->addLayout(serverLabels, 1);
+    server->addWidget(serverTextGroup_, 1);
     switcher_ = iconButton("chevron", tr("Switch managed server"), theme_.muted);
+    switcher_->setObjectName("serverSwitcherButton");
     connect(switcher_, &QToolButton::clicked, this, [this] {
         if (serverRequested) serverRequested(switcher_->mapToGlobal(QPoint(0, switcher_->height())));
     });
     server->addWidget(switcher_);
-    layout->addWidget(serverCard);
+    layout->addWidget(serverCard_);
+
+    settingsButton_ = new QPushButton(tr("Settings & Tools"), this);
+    settingsButton_->setObjectName("sidebarSettingsButton");
+    settingsButton_->setCursor(Qt::PointingHandCursor);
+    settingsButton_->setFocusPolicy(Qt::StrongFocus);
+    settingsButton_->setIconSize(QSize(16, 16));
+    settingsButton_->setAccessibleName(tr("Settings & Tools"));
+    connect(settingsButton_, &QPushButton::clicked, this, [this] {
+        if (settingsRequested)
+            settingsRequested(settingsButton_->mapToGlobal(QPoint(0, 0)));
+    });
+    layout->addWidget(settingsButton_);
     setAppearance(theme_, true);
 }
 
 void Sidebar::select(Page page)
 {
+    const int idx = static_cast<int>(page);
+    if (idx < 0 || idx >= static_cast<int>(Page::Count))
+        return;
     selected_ = page;
-    auto *button = buttons_[static_cast<int>(page)];
+    auto *button = buttons_[idx];
     button->setChecked(true);
     for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
         const auto item = static_cast<Page>(i);
@@ -177,15 +250,20 @@ void Sidebar::select(Page page)
 
 void Sidebar::setPageAvailable(Page page, bool available)
 {
-    buttons_[static_cast<int>(page)]->setVisible(available);
+    const int idx = static_cast<int>(page);
+    if (idx < 0 || idx >= static_cast<int>(Page::Count))
+        return;
+    buttons_[idx]->setVisible(available);
     contents_->layout()->activate();
     indicatorPlaced_ = false;
     select(selected_);
 }
 
-void Sidebar::setExpanded(bool expanded)
+void Sidebar::setExpanded(bool expanded, bool persist)
 {
     expanded_ = expanded;
+    if (persist)
+        QSettings().setValue("sidebar/compact", !expanded);
     widthAnimation_.stop();
     const int target = expanded ? expandedWidth : collapsedWidth;
     if (animated_ && width() != target) {
@@ -194,17 +272,32 @@ void Sidebar::setExpanded(bool expanded)
         widthAnimation_.start();
     } else {
         setFixedWidth(target);
+        contents_->setFixedWidth(target - 1);
     }
 
     const QString description = expanded ? tr("Collapse sidebar") : tr("Expand sidebar");
     toggle_->setToolTip(description);
     toggle_->setAccessibleName(description);
     QPixmap arrow = interfaceIcon("chevron", theme_.muted).pixmap(QSize(18, 18), devicePixelRatioF());
-    if (!expanded)
+    const bool rtl = layoutDirection() == Qt::RightToLeft;
+    if (expanded == rtl)
         arrow = arrow.transformed(QTransform().rotate(180));
     toggle_->setIcon(QIcon(arrow));
-    for (auto *button : buttons_)
+
+    if (workspaceLabel_) workspaceLabel_->setVisible(expanded);
+    if (quickSwitchLabel_) quickSwitchLabel_->setVisible(expanded);
+    if (serverTextGroup_) serverTextGroup_->setVisible(expanded);
+    if (switcher_) switcher_->setVisible(expanded);
+    if (settingsButton_) {
+        settingsButton_->setText(expanded ? tr("Settings & Tools") : QString{});
+        settingsButton_->setToolTip(expanded ? tr("Preferences, themes, updates and diagnostics")
+                                             : tr("Settings & Tools"));
+    }
+    for (auto *button : buttons_) {
+        auto *nav = static_cast<NavigationButton *>(button);
+        nav->setCompact(!expanded);
         button->setToolTip(expanded ? QString{} : button->text());
+    }
 }
 
 void Sidebar::setAppearance(const Theme &theme, bool animated)
@@ -220,7 +313,9 @@ void Sidebar::setAppearance(const Theme &theme, bool animated)
     auto icon = bundledArtwork(":/artwork/server_default.png", {23, 23}, devicePixelRatioF());
     serverIcon_->setPixmap(icon.isNull() ? interfaceIcon("servers", theme.accent).pixmap(QSize(17, 17), devicePixelRatioF()) : icon);
     switcher_->setIcon(interfaceIcon("chevron", theme.muted));
-    setExpanded(expanded_);
+    if (settingsButton_)
+        settingsButton_->setIcon(interfaceIcon("settings", theme.accent));
+    setExpanded(expanded_, false);
     select(selected_);
 }
 
@@ -230,6 +325,45 @@ void Sidebar::setServerStatus(const QString &name, const QString &status)
     serverName_->setText(serverName_->fontMetrics().elidedText(name, Qt::ElideRight, 108));
     serverName_->setToolTip(name);
     serverStatus_->setText(status);
+    if (serverCard_)
+        serverCard_->setToolTip(status.isEmpty() ? name : QString("%1 — %2").arg(name, status));
+}
+
+bool Sidebar::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == serverCard_ && event->type() == QEvent::MouseButtonRelease) {
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->button() == Qt::LeftButton && serverRequested) {
+            serverRequested(serverCard_->mapToGlobal(QPoint(serverCard_->width(), 0)));
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void Sidebar::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) {
+        const int delta = event->key() == Qt::Key_Up ? -1 : 1;
+        int current = -1;
+        for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
+            if (buttons_[i]->hasFocus()) {
+                current = i;
+                break;
+            }
+        }
+        if (current < 0)
+            current = static_cast<int>(selected_);
+        for (int step = 1; step <= static_cast<int>(Page::Count); ++step) {
+            const int next = (current + delta * step + static_cast<int>(Page::Count)) % static_cast<int>(Page::Count);
+            if (buttons_[next]->isVisible() && buttons_[next]->isEnabled()) {
+                buttons_[next]->setFocus();
+                event->accept();
+                return;
+            }
+        }
+    }
+    QWidget::keyPressEvent(event);
 }
 
 void Sidebar::resizeEvent(QResizeEvent *event)
@@ -238,9 +372,6 @@ void Sidebar::resizeEvent(QResizeEvent *event)
     artwork_->setGeometry(contents_->rect());
     if (contents_->height() != height()) {
         contents_->setFixedHeight(height());
-        artwork_->setGeometry(contents_->rect());
-        contents_->layout()->activate();
-        indicatorPlaced_ = false;
         select(selected_);
     }
 }

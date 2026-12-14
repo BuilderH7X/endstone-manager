@@ -93,9 +93,9 @@ jobs:
         run: |
           $baseline = Join-Path $env:RUNNER_TEMP 'endstone-console-baseline'
           $archive = "$baseline.zip"
-          $source = 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.0.1/EndstoneManager-1.0.1-Windows-x64-Portable.zip'
+          $source = 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.1.0/EndstoneManager-1.1.0-Windows-x64-Portable.zip'
           Invoke-WebRequest -UseBasicParsing $source -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '18adfa6ceef4a3e3794de3db9aca2d3d6973813b6141e8a1d7fbacd8e1525e62') {
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '04403048b53ce47c72a1d3cb09ac4bb543a737d054aaef0dcc9973f595d805f5') {
               throw 'Baseline package SHA-256 did not verify.'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $baseline

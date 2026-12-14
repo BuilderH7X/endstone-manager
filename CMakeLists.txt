@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 1.1.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 1.2.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -75,6 +75,7 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/animations/PageTransition.cpp
     src/ui/components/Artwork.cpp
     src/ui/components/Controls.cpp
+    src/ui/components/WorkspaceKit.cpp
     src/ui/components/SoundManager.cpp
     src/ui/components/SoundManager.hpp
     src/ui/animations/FeedbackParticles.cpp
@@ -92,8 +93,12 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ImportPage.cpp
     src/ui/pages/LeviCataloguePage.cpp
     src/ui/pages/ContentPage.cpp
+    src/ui/pages/ContentWorkspace.cpp
     src/ui/pages/ConfigurationPage.cpp
+    src/ui/pages/ConfigurationWorkspace.cpp
     src/ui/pages/ServerPerformance.cpp
+    src/ui/pages/PerformanceWorkspace.cpp
+    src/ui/pages/WorldsWorkspace.cpp
     src/ui/pages/OptimizationPage.cpp
     src/ui/pages/WorldPreparation.cpp
     src/ui/pages/DownloadQueue.cpp

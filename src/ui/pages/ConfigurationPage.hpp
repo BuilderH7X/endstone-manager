@@ -10,10 +10,10 @@ class ConfigurationPage final : public QWidget {
 public:
     explicit ConfigurationPage(ServerManager &manager);
     void openPluginFile();
+    void edit(const QString &relative);
     std::function<void()> openGamerules;
 
 private:
-    void edit(const QString &relative);
     ServerManager &manager_;
     QLabel *server_;
 };
