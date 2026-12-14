@@ -39,7 +39,9 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QListView>
+#include <QNetworkInterface>
 #include <QPlainTextEdit>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QUdpSocket>
 #include <QToolButton>
@@ -92,6 +94,70 @@ bool containsLog(const ServerProcess &server, const QString &text)
         if (entry->message.contains(text))
             return true;
     return false;
+}
+
+int verifyConnectedPlayer(ServerProcess &server, const QString &name)
+{
+    auto &companion = server.companion();
+    const auto action = [&](const QString &command, const QString &target, const QString &text = {}) {
+        std::optional<bool> result;
+        quint64 requestId = 0;
+        const auto connection = QObject::connect(&companion, &CompanionConnection::actionResult, &companion,
+            [&](quint64 id, const QString &, const QString &, bool ok, const QString &) {
+                if (id == requestId) result = ok;
+            });
+        requestId = companion.request(command, target, text);
+        const bool accepted = requestId && until([&] { return result.has_value(); }) && result.value_or(false);
+        QObject::disconnect(connection);
+        return accepted;
+    };
+    if (!action("allowAdd", name))
+        return failure("The companion could not add the test gamertag to the disposable allowlist.");
+
+    QString identity;
+    int joins = 0, quits = 0;
+    bool wrongIdentity = false;
+    const auto events = QObject::connect(&companion, &CompanionConnection::playerEvent, &companion,
+        [&](const QJsonObject &event) {
+            if (event.value("name").toString().compare(name, Qt::CaseInsensitive) != 0) return;
+            const auto id = event.value("id").toString();
+            if (identity.isEmpty()) identity = id;
+            wrongIdentity |= identity != id;
+            const auto type = event.value("event").toString();
+            if (type == "join") ++joins;
+            if (type == "quit") ++quits;
+        });
+    const auto waitForPresence = [&](int count, int eventCount, const int &observed) {
+        return until([&] {
+            return server.state() != State::Online || wrongIdentity
+                || (companion.onlinePlayers() == count && observed >= eventCount);
+        }, 300000) && server.state() == State::Online && !wrongIdentity
+            && companion.onlinePlayers() == count && observed >= eventCount;
+    };
+    bool passed = true;
+    for (int pass = 1; pass <= 2; ++pass) {
+        std::fprintf(stderr, "Player fixture ready for connection %d at %s:%d.\n", pass,
+                     qPrintable(server.definition().address), server.definition().port);
+        if (!waitForPresence(1, pass, joins) || identity.isEmpty()
+            || !action("message", identity, "Endstone Manager accepted your test connection. You can disconnect.")) {
+            passed = false;
+            break;
+        }
+        std::fprintf(stderr, "Player join, live count and direct-message response confirmed. Disconnect to continue.\n");
+        if (!waitForPresence(0, pass, quits)) {
+            passed = false;
+            break;
+        }
+    }
+    QObject::disconnect(events);
+    const bool removed = action("allowRemove", name);
+    server.stop();
+    if (!until([&] { return server.state() == State::Offline; }, 28000))
+        return failure("The disposable player fixture did not stop cleanly.");
+    if (!passed || !removed)
+        return failure("The connected-player lifecycle or allowlist cleanup check failed.");
+    std::fprintf(stderr, "Two authenticated joins and quits, stable identity, live player counts and allowlist cleanup passed.\n");
+    return 0;
 }
 }
 
@@ -328,6 +394,20 @@ int runBackupManagerCrashTest(const QString &fixture)
 
 int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock, const QString &bridgeDll, bool portable, bool optimizer)
 {
+    const auto player = qEnvironmentVariable("ENDSTONE_TEST_PLAYER");
+    const auto playerAddress = qEnvironmentVariable("ENDSTONE_TEST_PLAYER_ADDRESS", "127.0.0.1");
+    if (!player.isEmpty()) {
+        static const QRegularExpression gamertag(QStringLiteral("\\A[A-Za-z0-9 _-]{1,32}\\z"));
+        const QHostAddress address(playerAddress);
+        const bool privateAddress = address.isLoopback()
+            || address.isInSubnet(QHostAddress("10.0.0.0"), 8)
+            || address.isInSubnet(QHostAddress("172.16.0.0"), 12)
+            || address.isInSubnet(QHostAddress("192.168.0.0"), 16);
+        if (bridgeDll.isEmpty() || !allowBedrock || !gamertag.match(player).hasMatch() || player != player.trimmed()
+            || address.protocol() != QAbstractSocket::IPv4Protocol || !privateAddress
+            || !QNetworkInterface::allAddresses().contains(address))
+            return failure("Player acceptance needs a valid gamertag, local private IPv4 address and built companion.");
+    }
     QTemporaryDir temp(QDir::temp().filePath("endstone-integration-XXXXXX"));
     if (!temp.isValid())
         return failure("Integration data directory unavailable.");
@@ -391,7 +471,8 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
         {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"}, {"level-seed", "4310926"},
         {"online-mode", "true"}, {"allow-list", "true"}, {"allow-cheats", "true"},
-        {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}, {"transport", "nethernet"}};
+        {"server-ip", player.isEmpty() ? QStringLiteral("127.0.0.1") : playerAddress},
+        {"enable-lan-visibility", "false"}, {"transport", "nethernet"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
     ServerManager manager(temp.filePath("registry"));
@@ -852,6 +933,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             std::fprintf(stderr, "Companion state: %s\n", qPrintable(companion.status()));
             return failure("Real companion handshake or gameplay telemetry did not arrive.");
         }
+        if (!player.isEmpty()) return verifyConnectedPlayer(*server, player);
         const auto wire = companion.snapshot();
         if (companion.supports("fast_telemetry")) {
             QList<qint64> timestamps;
