@@ -80,8 +80,8 @@ jobs:
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
         with:
-          name: surprise-showcase-linux
-          path: ${{ runner.temp }}/endstone-showcase/surprise-*.png
+          name: v1.2.0-showcase-linux
+          path: ${{ runner.temp }}/endstone-showcase/*.png
           if-no-files-found: error
       - name: Soak Manager with managed server fixtures
         if: github.event_name == 'workflow_dispatch' && inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0'
