@@ -377,7 +377,9 @@ void MaintenancePage::createBackup()
     form.addRow(tr("Server"),label(server->definition().name + " · " + server->status()));
     form.addRow(tr("Repository"),label(service_.repository(id),"caption"));
     form.addRow(tr("Type"),kind);
-    auto *scope = label(tr("Database backups include the active world's db folder and can run while the server is online."), "caption");
+    const bool levi = !server->definition().leviLamina.isEmpty();
+    auto *scope = label(levi ? tr("Stop the LeviLamina server before backing up the active world's database.")
+                             : tr("Database backups include the active world's db folder and can run while the server is online."), "caption");
     scope->setWordWrap(true);
     form.addRow(scope);
     form.addRow(tr("Selection"),selection);

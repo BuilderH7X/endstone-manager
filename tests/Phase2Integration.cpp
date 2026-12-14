@@ -205,6 +205,12 @@ int runPhase2Integration(const QString &fixture)
         || !imported->submitCommand("say fixture")
         || !until([&] { return containsLog(*imported, "received: say fixture"); }))
         return failure("The imported Windows process lost loader metadata, console or duplicate-process protection.");
+    MonitoringService leviMonitor(leviManager);
+    Maintenance leviMaintenance(leviManager, leviMonitor);
+    const auto leviDatabase = leviMaintenance.runManual({{"server", imported->definition().id}, {"name", "Live LeviLamina fixture"},
+        {"action", "backup"}, {"kind", int(content::BackupKind::Database)}});
+    if (imported->beginDatabaseSnapshot() || !leviDatabase.contains("Stop the LeviLamina server") || leviMaintenance.busy())
+        return failure("An unverified LeviLamina runtime allowed a live database save hold.");
     imported->stop();
     if (!until([&] { return imported->state() == State::Offline; }) || !QFile::remove(manifest))
         return failure("Could not stop the imported Windows process fixture.");

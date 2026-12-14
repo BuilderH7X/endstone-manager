@@ -387,8 +387,8 @@ QString Maintenance::invoke(const QJsonObject &task, const QDateTime &scheduled,
     if (!ready(task,*server)) return tr("Required server conditions are unavailable or unmet.");
     if ((action == "command" || action == "announce") && server->state() != ServerProcess::State::Online)
         return tr("The server must be online.");
-    const bool database = action == "backup" && (!manual || !string(task,"id").isEmpty()
-        || task.value("kind").toInt() == int(content::BackupKind::Database));
+    const int databaseKind = int(content::BackupKind::Database);
+    const bool database = action == "backup" && task.value("kind").toInt(databaseKind) == databaseKind;
     const bool snapshot = (action == "backup" && !database) || action == "restore" || action == "maintenance" || action == "recoverRestore";
     const bool lifecycle = snapshot || action == "restart" || action == "stop" || action == "start";
     const bool online = server->running();
@@ -398,6 +398,8 @@ QString Maintenance::invoke(const QJsonObject &task, const QDateTime &scheduled,
         return tr("Offline backup or restore requires permission to stop the server.");
     if (database && online && server->state() != ServerProcess::State::Online)
         return tr("Wait for the server to finish starting or stopping.");
+    if (database && online && !server->definition().leviLamina.isEmpty())
+        return tr("Stop the LeviLamina server before creating a world database backup.");
     if (action == "command") {
         const auto commands = task.value("commands").toArray();
         if (commands.isEmpty() || commands.size() > 20) return tr("Enter one to twenty Minecraft commands.");

@@ -69,6 +69,10 @@ int runLiveDatabaseBackup(const QString &fixture)
         || server->state() != ServerProcess::State::Online)
         return fail(QStringLiteral("Fixture did not start. %1").arg(server->detail()));
     const auto pid = server->pid();
+    const QJsonObject configuration{{"name","Configuration-only fixture"},{"server",id},{"action","backup"},
+        {"kind",int(content::BackupKind::Configuration)}};
+    if (!scheduler.runManual(configuration).contains("permission to stop") || scheduler.busy() || server->pid() != pid)
+        return fail("A configuration backup used the live database path.");
     const auto due = QDateTime::currentDateTimeUtc().addSecs(60);
     const QJsonObject task{{"name","Automatic database fixture"},{"server",id},{"action","backup"},
         {"trigger","once"},{"anchor",due.toMSecsSinceEpoch()},{"enabled",true},{"verify",true}};
@@ -138,6 +142,15 @@ int runLiveDatabaseBackup(const QString &fixture)
         || !repository.restore(portable.id, server->definition()).isEmpty()
         || content::boundedRead(root.filePath("worlds/Fixture world/level.dat"), 64) != "metadata")
         return fail("Portable database round trip did not preserve database-only scope.");
+    if (!scheduler.runManual(configuration).isEmpty() || !wait([&] { return !scheduler.busy(); }))
+        return fail("Offline configuration backup did not complete.");
+    const auto configurationRun = scheduler.history().first().toObject();
+    const auto configurationManifest = repository.manifest(configurationRun.value("backup").toString(), error);
+    if (configurationRun.value("status") != "Completed" || !error.isEmpty()
+        || configurationManifest.value("kind").toInt(-1) != int(content::BackupKind::Configuration)
+        || configurationManifest.value("consistency") != "offline"
+        || configurationManifest.value("roots").toArray().contains(database))
+        return fail("An offline configuration backup did not preserve the selected scope.");
     return 0;
 }
 

@@ -347,7 +347,8 @@ bool ServerProcess::submitCommand(QString command, bool echoCommand)
 
 bool ServerProcess::beginDatabaseSnapshot()
 {
-    if (snapshotActive_ || state_ != State::Online || process_.bytesToWrite() > 65536 || !sendLine("save hold"))
+    if (!definition_.leviLamina.isEmpty() || snapshotActive_ || state_ != State::Online
+        || process_.bytesToWrite() > 65536 || !sendLine("save hold"))
         return false;
     snapshotActive_ = true;
     snapshotLineDrops_ = 0;
