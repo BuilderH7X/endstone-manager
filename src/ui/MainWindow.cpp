@@ -120,6 +120,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     pageLayout->setContentsMargins(0, 0, 0, 0);
     stack_ = new QStackedWidget;
     stack_->setObjectName("pageStack");
+    stack_->setAttribute(Qt::WA_StyledBackground);
     pageLayout->addWidget(stack_);
     transition_ = new PageTransition(pageHost);
     transition_->setObjectName("pageTransition");

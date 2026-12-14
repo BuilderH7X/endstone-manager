@@ -135,6 +135,13 @@ int runPhase1SmokeTest(const QString &fixture)
                 return fail("navigation and page stack are out of sync");
         }
 
+        auto *extensions = window.findChild<QToolButton *>("extensionsNav");
+        if (!extensions) return fail("Extensions navigation entry is missing");
+        extensions->click();
+        const auto background = stack->grab().toImage();
+        if (background.isNull()
+            || background.pixelColor(background.width() / 2, background.height() * 9 / 10) != Theme::make(false).background)
+            return fail("Extensions repaint did not preserve the themed page background");
         if (capture) {
             const auto *transition = window.findChild<QWidget *>("pageTransition");
             if (!transition) return fail("page transition widget is missing");
