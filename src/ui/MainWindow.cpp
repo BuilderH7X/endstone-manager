@@ -15,6 +15,7 @@
 #include "ui/pages/Settings.hpp"
 #include "ui/pages/ContentPage.hpp"
 #include "ui/pages/ImportPage.hpp"
+#include "ui/pages/LeviCataloguePage.hpp"
 #include "ui/pages/ConfigurationPage.hpp"
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/Files.hpp"
@@ -49,6 +50,19 @@
 namespace {
 constexpr int resizeGrip = 5;
 
+struct BuiltinExtension {
+    Page page;
+    const char *key;
+    const char *objectSuffix;
+    const char *permissions;
+};
+
+constexpr BuiltinExtension extensions[]{
+    {Page::ImportCenter, "extensions/importCenter", "Import",
+        QT_TRANSLATE_NOOP("MainWindow", "Reads selected local packages and writes reviewed content to a stopped managed server.")},
+    {Page::LeviCatalogue, "extensions/leviCatalogue", "Catalogue",
+        QT_TRANSLATE_NOOP("MainWindow", "Reads the public LeviMC catalogue and stores a bounded offline copy on this device.")}
+};
 }
 
 MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWindow(parent), manager_(dataDirectory)
@@ -79,7 +93,8 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     workspace->setContentsMargins(0, 0, 0, 0);
     workspace->setSpacing(0);
     sidebar_ = new Sidebar;
-    sidebar_->setPageAvailable(Page::ImportCenter, settings_.value("extensions/importCenter", "installed").toString() == "enabled");
+    for (const auto &extension : extensions)
+        sidebar_->setPageAvailable(extension.page, settings_.value(extension.key).toString() == "enabled");
     sidebar_->pageRequested = [this](Page page) { navigate(page); };
     sidebar_->serverRequested = [this](const QPoint &where) {
         QMenu menu;
@@ -401,57 +416,60 @@ QWidget *MainWindow::makePage(Page page)
         auto *layout = new QVBoxLayout(center);
         layout->setContentsMargins(26, 20, 26, 20);
         layout->addWidget(label(tr("Extensions"), "heading"));
-        auto *card = panel("card");
-        auto *module = new QVBoxLayout(card);
-        module->addWidget(label(tr("Import Center"), "section"));
-        auto *status = label({}, "caption");
-        auto *details = label(tr("Bundled extension 1.0 · Manager extension API %1\n"
-                                 "Can read selected local packages and write reviewed content to a stopped managed server. "
-                                 "Updates come with Endstone Manager.").arg(ExtensionPage::interfaceVersion), "muted");
-        details->setWordWrap(true);
-        module->addWidget(details);
-        module->addWidget(status);
-        auto *choices = new QHBoxLayout;
-        auto *change = new ActionButton(tr("Enable"), {}, true);
-        auto *remove = new ActionButton(tr("Remove"));
-        change->setObjectName("changeImportExtension");
-        remove->setObjectName("removeImportExtension");
-        choices->addWidget(change);
-        choices->addWidget(remove);
-        choices->addStretch();
-        module->addLayout(choices);
-        layout->addWidget(card);
-        layout->addStretch();
-        const auto state = [this] { return settings_.value("extensions/importCenter", "installed").toString(); };
-        const auto render = [=, this] {
-            const auto value = state();
-            change->setText(value == "removed" ? tr("Install") : value == "enabled" ? tr("Disable") : tr("Enable"));
-            remove->setVisible(value != "removed");
-            status->setText(value == "removed" ? tr("Available") : value == "enabled" ? tr("Enabled") : tr("Installed · disabled"));
-        };
-        const auto apply = [=, this](const QString &value) {
-            auto *&page = pages_[static_cast<int>(Page::ImportCenter)];
-            if (value != "enabled" && page && static_cast<ExtensionPage *>(page)->busy()) {
-                status->setText(tr("Finish the current import review or installation first."));
-                return;
-            }
-            if (value != "enabled" && page) {
-                stack_->removeWidget(page);
-                page->deleteLater();
-                page = nullptr;
-            }
-            settings_.setValue("extensions/importCenter", value);
-            sidebar_->setPageAvailable(Page::ImportCenter, value == "enabled");
+        for (const auto extension : extensions) {
+            auto *card = panel("card");
+            auto *module = new QVBoxLayout(card);
+            module->addWidget(label(pageTitle(extension.page), "section"));
+            auto *status = label({}, "caption");
+            auto *details = label(tr("Bundled extension 1.0 · Manager extension API %1\n%2\nUpdates come with Endstone Manager.")
+                .arg(ExtensionPage::interfaceVersion).arg(tr(extension.permissions)), "muted");
+            details->setWordWrap(true);
+            module->addWidget(details);
+            module->addWidget(status);
+            auto *choices = new QHBoxLayout;
+            auto *change = new ActionButton(tr("Enable"), {}, true);
+            auto *remove = new ActionButton(tr("Remove"));
+            change->setObjectName("change" + QString::fromLatin1(extension.objectSuffix) + "Extension");
+            remove->setObjectName("remove" + QString::fromLatin1(extension.objectSuffix) + "Extension");
+            choices->addWidget(change);
+            choices->addWidget(remove);
+            choices->addStretch();
+            module->addLayout(choices);
+            layout->addWidget(card);
+            const auto state = [this, extension] { return settings_.value(extension.key, "installed").toString(); };
+            const auto render = [=, this] {
+                const auto value = state();
+                change->setText(value == "removed" ? tr("Install") : value == "enabled" ? tr("Disable") : tr("Enable"));
+                remove->setVisible(value != "removed");
+                status->setText(value == "removed" ? tr("Available") : value == "enabled" ? tr("Enabled") : tr("Installed · disabled"));
+            };
+            const auto apply = [=, this](const QString &value) {
+                auto *&page = pages_[static_cast<int>(extension.page)];
+                if (value != "enabled" && page && static_cast<ExtensionPage *>(page)->busy()) {
+                    status->setText(tr("Wait for the current extension operation to finish."));
+                    return;
+                }
+                if (value != "enabled" && page) {
+                    stack_->removeWidget(page);
+                    page->deleteLater();
+                    page = nullptr;
+                }
+                settings_.setValue(extension.key, value);
+                sidebar_->setPageAvailable(extension.page, value == "enabled");
+                render();
+            };
+            connect(change, &QPushButton::clicked, center, [=] {
+                const auto value = state();
+                apply(value == "installed" ? QStringLiteral("enabled") : QStringLiteral("installed"));
+            });
+            connect(remove, &QPushButton::clicked, center, [=] { apply("removed"); });
             render();
-        };
-        connect(change, &QPushButton::clicked, center, [=] {
-            const auto value = state();
-            apply(value == "installed" ? QStringLiteral("enabled") : QStringLiteral("installed"));
-        });
-        connect(remove, &QPushButton::clicked, center, [=] { apply("removed"); });
-        render();
+        }
+        layout->addStretch();
         return center;
     }
+    if (page == Page::LeviCatalogue)
+        return new LeviCataloguePage(manager_);
     if (page == Page::ImportCenter) {
         auto *imports = new ImportPage(manager_);
         imports->setAppearance(theme_, animationsEnabled());
@@ -472,8 +490,8 @@ QWidget *MainWindow::makePage(Page page)
 
 void MainWindow::navigate(Page page)
 {
-    if (page == Page::ImportCenter && settings_.value("extensions/importCenter").toString() != "enabled")
-        return;
+    for (const auto &extension : extensions)
+        if (page == extension.page && settings_.value(extension.key).toString() != "enabled") return;
     if (consoleFullScreen_ && page != Page::Console)
         toggleConsoleFullScreen();
     auto *&selected = pages_[static_cast<int>(page)];

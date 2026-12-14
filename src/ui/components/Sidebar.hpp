@@ -12,7 +12,7 @@ class QToolButton;
 class ArtworkBackdrop;
 
 enum class Page { Dashboard, Console, Servers, Players, Plugins, Addons, Performance, Configuration,
-                  Worlds, Files, Backups, Scheduler, Settings, ImportCenter, Extensions, Count };
+                  Worlds, Files, Backups, Scheduler, Settings, ImportCenter, Extensions, LeviCatalogue, Count };
 
 QString pageTitle(Page page);
 QString pageIcon(Page page);

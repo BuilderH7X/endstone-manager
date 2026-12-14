@@ -51,6 +51,7 @@ qt_add_executable(EndstoneManager WIN32
     src/server/BedrockQuery.hpp
     src/services/ServerInstaller.cpp
     src/services/LeviLaminaPlan.cpp
+    src/services/LeviCatalogue.cpp
     src/services/LoaderMigration.cpp
     src/services/CompanionInstaller.cpp
     src/services/Diagnostics.cpp
@@ -86,6 +87,7 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ConsoleView.cpp
     src/content/ImportReview.cpp
     src/ui/pages/ImportPage.cpp
+    src/ui/pages/LeviCataloguePage.cpp
     src/ui/pages/ContentPage.cpp
     src/ui/pages/ConfigurationPage.cpp
     src/ui/pages/ServerPerformance.cpp

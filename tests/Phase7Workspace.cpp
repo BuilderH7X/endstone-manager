@@ -6,6 +6,7 @@
 #include "content/Plugins.hpp"
 #include "services/ServerInstaller.hpp"
 #include "services/LeviLaminaPlan.hpp"
+#include "services/LeviCatalogue.hpp"
 #include "services/LoaderMigration.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/components/Artwork.hpp"
@@ -13,6 +14,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QEventLoop>
 #include <QLabel>
 #include <QLineEdit>
@@ -132,6 +134,15 @@ int runPhase7Workspace()
     if (installLeviLaminaSetup(temp.filePath("unused-cache"), root.path(), {}, false).isEmpty()
         || QFileInfo::exists(temp.filePath("unused-cache")))
         return fail("LeviLamina setup touched disk before terms acceptance.");
+    const auto catalogue = parseLeviCatalogue(R"({"mods":[
+        {"id":"github.com/example/server","name":"Manager fixture","owner":"example","side":["server"],
+         "platform":["win-x64"],"games":{"server":["1.26.60"]},"url":"https://example.invalid/fake"},
+        {"id":"github.com/example/client","name":"Client fixture","side":["client"],"platform":["win-x64"]},
+        {"id":"github.com/example/..","name":"Malformed fixture","side":["server"],"platform":["win-x64"]}
+    ]})");
+    if (!catalogue.error.isEmpty() || catalogue.entries.size() != 1 || catalogue.entries.first().page.host() != "levimc.org"
+        || catalogue.entries.first().bedrockVersions != QStringList{"1.26.60"} || parseLeviCatalogue("{}").error.isEmpty())
+        return fail("The LeviMC catalogue lost declared compatibility or accepted an unsafe provider link.");
     const QByteArray reviewedPlan(
         "Dry run: would install bds 1.26.60 (3382 files)\n"
         "Dry run: would install bedrock-runtime-data 26.60.6-server.21 (1 file)\n"
