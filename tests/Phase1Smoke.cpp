@@ -135,6 +135,20 @@ int runPhase1SmokeTest(const QString &fixture)
                 return fail("navigation and page stack are out of sync");
         }
 
+        if (capture) {
+            window.findChild<QToolButton *>("performanceNav")->click();
+            auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
+            if (!optimization) return fail("Optimization Center entry is missing");
+            optimization->click();
+            if (!waitFor([&] { return stack->currentWidget()->property("pageIndex").toInt() == static_cast<int>(Page::Optimization)
+                && stack->currentWidget()->findChild<QPlainTextEdit *>("optimizationAdvisorReport"); })
+                || !window.grab().save(screenshots.filePath("surprise-optimization-center.png")))
+                return fail("could not capture the Optimization Center");
+            window.findChild<QToolButton *>("extensionsNav")->click();
+            QApplication::processEvents();
+            if (!window.grab().save(screenshots.filePath("surprise-extensions.png")))
+                return fail("could not capture Extensions");
+        }
         window.findChild<QToolButton *>("settingsNav")->click();
         auto *theme = window.findChild<QComboBox *>("themeOptions");
         auto *motion = window.findChild<QComboBox *>("motionOptions");

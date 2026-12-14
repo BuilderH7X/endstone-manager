@@ -10,6 +10,10 @@ on:
         description: Install and exercise real Endstone and Bedrock with the companion
         type: boolean
         default: false
+      showcase_capture:
+        description: Capture actual Manager pages from the offscreen smoke fixture
+        type: boolean
+        default: false
       ui_soak_minutes:
         description: Offscreen Manager soak with ten synthetic managed servers
         type: choice
@@ -66,6 +70,20 @@ jobs:
           ctest --preset windows-release -E '^phase4-cadence$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --preset windows-release -R '^phase4-cadence$' --verbose
+      - name: Capture Manager showcase
+        if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
+        shell: pwsh
+        run: |
+          $env:ENDSTONE_TEST_SCREENSHOTS = Join-Path $env:RUNNER_TEMP 'endstone-showcase'
+          $env:QT_SCALE_FACTOR = '1'
+          New-Item -ItemType Directory -Path $env:ENDSTONE_TEST_SCREENSHOTS -Force | Out-Null
+          ctest --preset windows-release -R '^phase1-smoke$' --output-on-failure
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
+        with:
+          name: surprise-showcase-windows
+          path: ${{ runner.temp }}/endstone-showcase/surprise-*.png
+          if-no-files-found: error
       - name: Soak Manager with managed server fixtures
         if: github.event_name == 'workflow_dispatch' && inputs.ui_soak_minutes != '0'
         shell: pwsh

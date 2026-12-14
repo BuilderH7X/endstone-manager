@@ -114,7 +114,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 65. Long-duration stability | Windows and Linux workflows can run 15-, 30-, 60-, 120- and 240-minute offscreen soaks. The Manager window owns ten fixture processes and records navigation, console traffic and telemetry history. Real server long-duration tests remain pending. |
 | 66. Experimental features policy | Pending |
 | 67. Documentation | Pending |
-| 68. GitHub Pages redesign | Pending |
+| 68. GitHub Pages redesign | The development branch contains an unpublished responsive Surprise Update page. It presents measured results, runtime evidence, stable downloads and the existing labeled showcase image. Current-version screenshots and public deployment remain pending. |
 | 69. README and launch materials | Pending |
 | 70. Release packaging | Pending |
 | 71. Clean-install verification | Pending |

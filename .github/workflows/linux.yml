@@ -15,6 +15,10 @@ on:
         description: Verify the optional public Optimizer release
         type: boolean
         default: false
+      showcase_capture:
+        description: Capture actual Manager pages from the offscreen smoke fixture
+        type: boolean
+        default: false
       ui_soak_minutes:
         description: Offscreen Manager soak with ten synthetic managed servers
         type: choice
@@ -57,6 +61,19 @@ jobs:
         run: |
           ctest --test-dir build/linux -E '^phase4-(monitoring|cadence)$' --output-on-failure
           ctest --test-dir build/linux -R '^phase4-cadence$' --verbose
+      - name: Capture Manager showcase
+        if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
+        env:
+          QT_SCALE_FACTOR: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/endstone-showcase"
+          ENDSTONE_TEST_SCREENSHOTS="$RUNNER_TEMP/endstone-showcase" ctest --test-dir build/linux -R '^phase1-smoke$' --output-on-failure
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
+        with:
+          name: surprise-showcase-linux
+          path: ${{ runner.temp }}/endstone-showcase/surprise-*.png
+          if-no-files-found: error
       - name: Soak Manager with managed server fixtures
         if: github.event_name == 'workflow_dispatch' && inputs.ui_soak_minutes != '0'
         env:
