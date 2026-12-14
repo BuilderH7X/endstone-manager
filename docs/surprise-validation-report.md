@@ -24,6 +24,12 @@ The same hosted runner executed the published v1.0.1 portable build and the v1.1
 
 The 2,667 ms difference between stable export runs shows why this test does not establish a general export speedup. The comparison covers one offscreen runner and an identical synthetic console workload. [Paired benchmark log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49241172063)
 
+## Real 15-minute Endstone soaks
+
+Manager sent a console `list` command every 15 seconds to the same idle Endstone session and checked that process telemetry continued without sample drops. Linux completed all 60 intervals. The reported server working set went from 631.0 to 632.0 MiB and Manager from 63.4 to 63.6 MiB. [Linux log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240791362)
+
+The Windows companion reported 20.00 TPS at all 15 one-minute readings and MSPT ranged from 0.129 to 0.224. Server private commit went from 418.1 to 418.8 MiB, while the resident working set fell from 437.3 to 52.6 MiB. Manager working set went from 54.2 to 16.4 MiB. These runs used an idle world with zero connected players. [Windows log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240796577)
+
 ## First v1.1.0 candidate
 
 The initial candidate built a Windows x64 installer, Windows portable ZIP, Linux x86-64 archive and Windows Endstone companion. After downloading the artifacts, every file matched the candidate checksum manifest. A separately extracted Windows portable copy also passed its release, translation and companion protocol checks with the development Qt path cleared. The Windows portable executable reported version 1.1.0 and was unsigned. This artifact corresponds to commit `541a51e`. [Initial candidate build](https://github.com/BuilderH7X/endstone-manager/actions/runs/49233883230)
@@ -31,8 +37,7 @@ The initial candidate built a Windows x64 installer, Windows portable ZIP, Linux
 ## Additional release checks
 
 - The Windows installer upgraded the pinned public v1.0.1 installation to v1.1.0 and preserved the external server fixture through setup and uninstall. [Upgrade test](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240650189)
-- [Disposable native Windows LeviLamina setup and launch](https://github.com/BuilderH7X/endstone-manager/actions/runs/49241047584)
-- [Paired console workload on the same Windows runner](https://github.com/BuilderH7X/endstone-manager/actions/runs/49241172063)
-- [Real Endstone soak on Linux](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240791362)
-- [Real Endstone and companion soak on Windows](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240796577)
+- The shared download queue passed the pause/resume and SHA-256 verification against a published archive on both platforms. Windows also imported a real Bedrock world, verified the original archive digest and activated and reopened the imported copy. [Linux run](https://github.com/BuilderH7X/endstone-manager/actions/runs/49241380113) · [Windows run](https://github.com/BuilderH7X/endstone-manager/actions/runs/49241384723)
+
+- Windows disposable tests verified the pinned LeviLamina runtime and individual native load and shutdown of LeviOptimize and LeviAntiCheat. [Native setup review and runtime evidence](surprise-levilamina-validation.md)
 
