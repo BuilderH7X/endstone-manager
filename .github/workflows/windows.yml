@@ -15,6 +15,10 @@ on:
         type: choice
         options: ['0', '15', '30', '60', '120', '240']
         default: '0'
+      compare_stable_console:
+        description: Compare the public v1.0.1 and current Manager console benchmarks on the same runner
+        type: boolean
+        default: false
       showcase_capture:
         description: Capture actual Manager pages from the offscreen smoke fixture
         type: boolean
@@ -57,7 +61,7 @@ jobs:
   build:
     needs: companion
     runs-on: windows-2022
-    timeout-minutes: ${{ ((inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') || (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0')) && 270 || ((inputs.installer || inputs.levi_runtime_accepted) && 30 || 20) }}
+    timeout-minutes: ${{ ((inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') || (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0')) && 270 || ((inputs.installer || inputs.levi_runtime_accepted || inputs.compare_stable_console) && 30 || 20) }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -79,6 +83,45 @@ jobs:
           ctest --preset windows-release -E '^phase4-cadence$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --preset windows-release -R '^phase4-cadence$' --verbose
+      - name: Compare stable and development console workloads
+        if: github.event_name == 'workflow_dispatch' && inputs.compare_stable_console
+        shell: pwsh
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'endstone-console-baseline'
+          $archive = "$baseline.zip"
+          $source = 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.0.1/EndstoneManager-1.0.1-Windows-x64-Portable.zip'
+          Invoke-WebRequest -UseBasicParsing $source -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '18adfa6ceef4a3e3794de3db9aca2d3d6973813b6141e8a1d7fbacd8e1525e62') {
+              throw 'Baseline package SHA-256 did not verify.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $baseline
+          $stable = (Get-ChildItem -LiteralPath $baseline -Recurse -Filter EndstoneManager.exe | Select-Object -First 1).FullName
+          $current = (Resolve-Path build/msvc/Release/EndstoneManager.exe).Path
+          $fixture = (Resolve-Path build/msvc/Release/EndstoneServerFixture.exe).Path
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:PATH = "$env:QT_ROOT_DIR/bin;$env:PATH"
+          $cases = @(
+              @{Name='stable-A'; Executable=$stable},
+              @{Name='current-A'; Executable=$current},
+              @{Name='current-B'; Executable=$current},
+              @{Name='stable-B'; Executable=$stable}
+          )
+          $failed = $false
+          foreach ($case in $cases) {
+              $log = "$($case.Name)-console.log"
+              $arguments = @('--console-test', ('"' + $fixture + '"'), '--benchmark', '--monitoring')
+              $process = Start-Process $case.Executable -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $log
+              Write-Output "$($case.Name) exited $($process.ExitCode)"
+              Get-Content -LiteralPath $log
+              if ($process.ExitCode) { $failed = $true }
+          }
+          if ($failed) { throw 'At least one paired console benchmark failed.' }
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.compare_stable_console
+        with:
+          name: paired-console-benchmark-logs
+          path: '*-console.log'
+          if-no-files-found: error
       - name: Capture Manager showcase
         if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
         shell: pwsh
