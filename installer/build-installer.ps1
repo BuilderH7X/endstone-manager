@@ -39,12 +39,31 @@ $expected = (Get-FileHash -LiteralPath $fixture).Hash
 $env:QT_QPA_PLATFORM = 'offscreen'
 $env:QT_PLUGIN_PATH = ''
 $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
-foreach ($cycle in @('fresh', 'upgrade')) {
-    $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+if ($version -eq '1.1.0') {
+    $previous = Join-Path $sandbox 'EndstoneManager-1.0.1-Windows-x64-Setup.exe'
+    Invoke-WebRequest -UseBasicParsing 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.0.1/EndstoneManager-1.0.1-Windows-x64-Setup.exe' -OutFile $previous
+    if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '965f136c950a24f97f5a0f7cd2f553dfa45aa54d8c8595c9362085c12be216fb') {
+        throw 'The previous stable installer failed the pinned SHA-256 check.'
+    }
+    $installations = @(
+        @{ Path = $previous; Version = '1.0.1' }
+        @{ Path = $setup; Version = $version }
+    )
+} else {
+    $installations = @(
+        @{ Path = $setup; Version = $version }
+        @{ Path = $setup; Version = $version }
+    )
+}
+foreach ($installation in $installations) {
+    $result = Start-Process -FilePath $installation.Path -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
         ('/DIR="' + $program + '"')) -WindowStyle Hidden -Wait -PassThru
-    if ($result.ExitCode -ne 0) { throw "$cycle setup exited with $($result.ExitCode)." }
+    if ($result.ExitCode -ne 0) { throw "Setup $($installation.Version) exited with $($result.ExitCode)." }
+    $installed = Get-Item -LiteralPath "$program/EndstoneManager.exe"
+    if ($installed.VersionInfo.ProductVersion -ne $installation.Version) { throw "Expected installed version $($installation.Version)." }
     $result = Start-Process -FilePath "$program/EndstoneManager.exe" -ArgumentList '--release-test' -WindowStyle Hidden -Wait -PassThru
-    if ($result.ExitCode -ne 0) { throw "$cycle installed executable failed its smoke test." }
+    if ($result.ExitCode -ne 0) { throw "Installed version $($installation.Version) failed its smoke test." }
+    if ((Get-FileHash -LiteralPath $fixture).Hash -ne $expected) { throw 'Installation changed external server data.' }
     if (!(Test-Path -LiteralPath "$program/licenses/Qt-LGPL-3.0-only.txt")) { throw 'Installed Qt license is missing.' }
     if (!(Test-Path -LiteralPath "$program/licenses/Qt-6.12.1-upstream-notices.zip")) { throw 'Installed Qt notices are missing.' }
 }
