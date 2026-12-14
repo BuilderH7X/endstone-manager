@@ -1,0 +1,5 @@
+# Connection preflight
+
+Open the server card's More menu and choose Connection preflight. The report lists the configured transport and ports, local listeners or UDP endpoints, visible local addresses, runtime and companion details, authentication settings and world pack references. Windows also reads active firewall profiles, the Visual C++ x64 runtime registry and Microsoft-provided Minecraft loopback identities. Linux uses the kernel's local endpoint tables.
+
+An occupied port matters when the local bind addresses overlap. A live managed server can account for the endpoints in its own report. The report opens no listener and applies no firewall or loopback changes. For same-PC Bedrock connections, use Microsoft's device-specific setup instructions. [Bedrock Dedicated Server setup](https://learn.microsoft.com/minecraft/creator/documents/bedrockserver/getting-started) · [Windows Firewall profile API](https://learn.microsoft.com/windows/win32/api/netfw/nn-netfw-inetfwpolicy2) · [AppContainer loopback API](https://learn.microsoft.com/windows/win32/api/netfw/nf-netfw-networkisolationgetappcontainerconfig)

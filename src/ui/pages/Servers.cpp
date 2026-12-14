@@ -2,6 +2,7 @@
 #include "content/ContentTransaction.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "services/LoaderMigration.hpp"
+#include "services/ConnectionPreflight.hpp"
 #include "ui/pages/CompanionSettings.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/components/Controls.hpp"
@@ -26,6 +27,34 @@
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 #include <algorithm>
+
+namespace {
+void showReport(QWidget *owner, const QString &title, std::function<QString()> work, const QUrl &help = {})
+{
+    auto *dialog = new QDialog(owner);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(title);
+    dialog->resize(680, 520);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *report = new QPlainTextEdit(QObject::tr("Collecting local diagnostics…"), dialog);
+    report->setReadOnly(true);
+    layout->addWidget(report);
+    auto *actions = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    QObject::connect(actions, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    if (help.isValid() && !help.isEmpty()) {
+        auto *link = actions->addButton(QObject::tr("Open Microsoft Bedrock setup help"), QDialogButtonBox::HelpRole);
+        QObject::connect(link, &QPushButton::clicked, dialog, [help] { QDesktopServices::openUrl(help); });
+    }
+    layout->addWidget(actions);
+    auto *worker = new QFutureWatcher<QString>(dialog);
+    QObject::connect(worker, &QFutureWatcher<QString>::finished, report, [report, worker] {
+        report->setPlainText(worker->result());
+        worker->deleteLater();
+    });
+    worker->setFuture(QtConcurrent::run(std::move(work)));
+    dialog->open();
+}
+}
 
 class ServerCard final : public QFrame {
 public:
@@ -83,25 +112,16 @@ public:
         duplicate_ = menu_->addAction(tr("Duplicate configuration"));
         auto *migration = menu_->addAction(tr("Compare server loaders…"));
         connect(migration, &QAction::triggered, this, [this] {
-            auto *dialog = new QDialog(this);
-            dialog->setAttribute(Qt::WA_DeleteOnClose);
-            dialog->setWindowTitle(tr("Loader migration report"));
-            dialog->resize(680, 520);
-            auto *layout = new QVBoxLayout(dialog);
-            auto *report = new QPlainTextEdit(tr("Reading server manifests…"), dialog);
-            report->setReadOnly(true);
-            layout->addWidget(report);
-            auto *close = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
-            connect(close, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-            layout->addWidget(close);
             const auto definition = server_.definition();
-            auto *worker = new QFutureWatcher<QString>(dialog);
-            connect(worker, &QFutureWatcher<QString>::finished, report, [report, worker] {
-                report->setPlainText(worker->result());
-                worker->deleteLater();
-            });
-            worker->setFuture(QtConcurrent::run([definition] { return loaderMigrationReport(definition); }));
-            dialog->open();
+            showReport(this, tr("Loader migration report"), [definition] { return loaderMigrationReport(definition); });
+        });
+        auto *preflight = menu_->addAction(tr("Connection preflight…"));
+        connect(preflight, &QAction::triggered, this, [this] {
+            const auto definition = server_.definition();
+            const bool running = server_.running();
+            showReport(this, tr("Connection preflight"), [definition, running] {
+                return connectionPreflight(definition, running);
+            }, QUrl("https://learn.microsoft.com/minecraft/creator/documents/bedrockserver/getting-started"));
         });
         force_ = menu_->addAction(tr("Force stop"));
         cancelRetry_ = menu_->addAction(tr("Cancel automatic restart"));

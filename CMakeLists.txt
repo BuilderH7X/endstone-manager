@@ -53,6 +53,7 @@ qt_add_executable(EndstoneManager WIN32
     src/services/LeviLaminaPlan.cpp
     src/services/LeviCatalogue.cpp
     src/services/LoaderMigration.cpp
+    src/services/ConnectionPreflight.cpp
     src/services/CompanionInstaller.cpp
     src/services/Diagnostics.cpp
     src/content/PackageArchive.cpp
@@ -116,7 +117,7 @@ if(WIN32)
     target_include_directories(EndstoneManager PRIVATE resources/branding)
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/application.rc" PROPERTIES
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/branding/endstone_manager.ico")
-    target_link_libraries(EndstoneManager PRIVATE psapi bcrypt)
+    target_link_libraries(EndstoneManager PRIVATE psapi bcrypt iphlpapi ws2_32 ole32 advapi32)
 endif()
 target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_VERSION="${PROJECT_VERSION}")
 if(MSVC)

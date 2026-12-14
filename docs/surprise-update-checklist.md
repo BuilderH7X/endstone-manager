@@ -89,7 +89,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 
 | Brief item | Status |
 | --- | --- |
-| 50. Advanced connection preflight | Pending |
+| 50. Advanced connection preflight | Read-only wizard checks configured ports, local endpoints, runtime paths, OneDrive, auth, companion and pack references. Windows adds firewall profiles, Minecraft loopback exemptions and the VC++ runtime registry. |
 | 51. Advanced player administration | Pending |
 | 52. Loader-aware command autocomplete | Pending |
 | 53. Graphical gamerule editor | Pending |

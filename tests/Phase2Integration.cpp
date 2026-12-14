@@ -4,6 +4,7 @@
 #include "services/ServerInstaller.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "services/Downloads.hpp"
+#include "services/ConnectionPreflight.hpp"
 #include "content/PackageArchive.hpp"
 #include <algorithm>
 #include "services/CompanionInstaller.hpp"
@@ -151,6 +152,9 @@ int runPhase2Integration(const QString &fixture)
         QUdpSocket blocker;
         if (!blocker.bind(QHostAddress::AnyIPv4, 43810, QUdpSocket::DontShareAddress))
             return failure("Could not reserve the test port.");
+        const auto report = connectionPreflight(first->definition(), false);
+        if (!report.contains("UDP IPv4 43810") || !report.contains("local endpoints in use"))
+            return failure("Read-only connection preflight missed a bound UDP endpoint.");
         first->start();
         if (first->state() != State::Error || first->detail().contains("UDP") == false)
             return failure("Port conflict was missed.");
