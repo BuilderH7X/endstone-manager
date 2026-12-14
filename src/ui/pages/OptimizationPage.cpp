@@ -1,4 +1,5 @@
 #include "ui/pages/OptimizationPage.hpp"
+#include "ui/pages/WorldPreparation.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "content/Configuration.hpp"
 #include <QJsonDocument>
@@ -41,6 +42,11 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     export_ = new ActionButton(tr("Export new advisor report"), "files");
     actions->addWidget(refresh_);
     actions->addWidget(export_);
+    worldPreparation_ = new ActionButton(tr("World preparation…"), "worlds");
+    actions->addWidget(worldPreparation_);
+    connect(worldPreparation_, &QPushButton::clicked, this, [this] {
+        if (auto *server = manager_.active()) showWorldPreparation(this, *server);
+    });
     actions->addStretch();
     layout->addLayout(actions);
     auto *tools = new QHBoxLayout;
@@ -367,6 +373,10 @@ void OptimizationPage::render()
     refresh_->setEnabled(server && !refreshing_ && !applying_ && !exportTimer_.isActive());
     export_->setEnabled(supported && binaryPresent_ && server->state() == ServerProcess::State::Online
         && !exportTimer_.isActive() && !refreshing_);
+    worldPreparation_->setEnabled(supported && binaryPresent_ && !refreshing_ && !applying_
+        && (!server->busy() || server->state() == ServerProcess::State::Online));
+    worldPreparation_->setText(server && server->state() == ServerProcess::State::Online
+        ? tr("World preparation controls…") : tr("World preparation plan…"));
     profile_->setEnabled(offline);
     profileApply_->setEnabled(offline);
     apply_->setEnabled(offline && advisor_.data.value("plugin").toString() == "1.0.0"

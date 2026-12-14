@@ -44,5 +44,5 @@ private:
     QLabel *status_, *live_;
     QComboBox *profile_;
     QPlainTextEdit *report_;
-    ActionButton *refresh_, *export_, *apply_, *profileApply_;
+    ActionButton *refresh_, *export_, *apply_, *profileApply_, *worldPreparation_;
 };

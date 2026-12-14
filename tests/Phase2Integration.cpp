@@ -19,6 +19,9 @@
 #include "content/Plugins.hpp"
 #include "ui/pages/ConsolePage.hpp"
 #include "ui/pages/Dashboard.hpp"
+#include "ui/pages/WorldPreparation.hpp"
+#include <QDialog>
+#include <QPushButton>
 #include <QApplication>
 
 #include <QDeadlineTimer>
@@ -587,6 +590,21 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             || !optimizerSummary(*server).contains("Saved advisor export"))
             return failure("The optional Optimizer did not load, export, or appear in Manager.");
         std::fprintf(stderr, "Verified the optional Optimizer release, installation, and advisor export.\n");
+        bool worldStatusRead = false;
+        QTimer::singleShot(0, &console, [&] {
+            auto *dialog = console.findChild<QDialog *>("worldPreparationRuntime");
+            if (!dialog) return;
+            auto *status = dialog->findChild<QLabel *>("worldPreparationStatus");
+            auto *read = dialog->findChild<QPushButton *>("worldPreparation_status");
+            if (status && read) {
+                read->click();
+                worldStatusRead = until([&] { return status->text().contains("loaded targets observed"); }, 4500);
+                if (!worldStatusRead) std::fprintf(stderr, "World preparation UI: %s\n", qPrintable(status->text()));
+            }
+            dialog->reject();
+        });
+        showWorldPreparation(&console, *server);
+        if (!worldStatusRead) return failure("World preparation did not report the real Optimizer status.");
         auto baselineReport = latestOptimizerAdvisor(server->definition()).data;
         auto advisor = baselineReport.value("advisor").toObject();
         auto evidence = advisor.value("evidence").toObject();

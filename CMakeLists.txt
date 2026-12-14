@@ -95,6 +95,7 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ConfigurationPage.cpp
     src/ui/pages/ServerPerformance.cpp
     src/ui/pages/OptimizationPage.cpp
+    src/ui/pages/WorldPreparation.cpp
     src/ui/pages/GamerulesPage.cpp
     src/ui/pages/MonitoringSettings.cpp
     src/ui/pages/Players.cpp
