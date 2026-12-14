@@ -75,7 +75,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | --- | --- |
 | 39. Dedicated Performance Optimization Center | Native page shows live process readings and schema-checked saved optimizer evidence. Missing values are identified as unavailable. |
 | 40. Endstone Optimizer integration | Local advisor export, refresh, version and topology summary, and reviewed profile changes are implemented. Add-on, pack and world preparation adapters are pending. |
-| 41. Multicore Performance Center | Pending |
+| 41. Multicore Performance Center | The Performance Center displays recorded physical and logical CPU topology, startup affinity, NUMA, processor groups and worker evidence. Unavailable readings are explicit. Engine stage instrumentation remains pending. |
 | 42. Hardware Autotuner | Shows original and proposed values from the supported v1.0.0 advisor report. Offline apply checks original settings and journals a rollback copy. |
 | 43. Performance profiles | Safe, Balanced and Extreme can be selected explicitly and stored offline in the existing Optimizer configuration. |
 | 44. Add-on Performance Advisor UI | Optional loose-pack inspection uses the SHA-256-pinned native Optimizer v1.0.0 Toolkit and displays its static findings and verification hints. Windows Manager runtime verification passed against the pinned Toolkit. Linux needs the LLVM 18 C++ runtime libraries (`libc++1-18` and `libc++abi1-18` on Ubuntu 24.04). The interface also accepts an optional local profile and shows evidence matched by pack UUID. [Windows runtime run](https://github.com/BuilderH7X/endstone-manager/actions/runs/49209673241) |

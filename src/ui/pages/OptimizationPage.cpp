@@ -315,11 +315,17 @@ void OptimizationPage::refresh()
             details << tr("Sampled TPS %1 · sampled MSPT %2").arg(reportValue(evidence.value("sampled_tps_mean"), 2),
                 reportValue(evidence.value("sampled_mspt_mean"), 3));
             details << tr("Observed bottleneck: %1").arg(advisor.value("bottleneck").toString(tr("Unavailable")).left(64));
-            details << tr("Main-thread CPU: %1 · stock BDS worker activity: %2")
-                .arg(reportValue(evidence.value("main_thread_cpu"), 2), reportValue(evidence.value("worker_activity"), 2));
-            details << tr("Physical cores %1 · logical processors %2 · startup affinity %3")
+            details << tr("\nCPU topology and worker evidence");
+            details << tr("Process CPU (% of one logical core) %1 · main-thread CPU %2")
+                .arg(reportValue(evidence.value("process_cpu_percent_one_core"), 2), reportValue(evidence.value("main_thread_cpu"), 2));
+            details << tr("OS physical cores %1 · logical processors %2 · processor groups %3 · NUMA nodes %4")
                 .arg(reportValue(topology.value("os_physical")), reportValue(topology.value("os_online_logical")),
-                     reportValue(topology.value("startup_affinity_logical")));
+                     reportValue(topology.value("processor_groups")), reportValue(topology.value("numa_nodes")));
+            details << tr("Startup affinity · physical cores %1 · logical processors %2 · efficiency classes %3")
+                .arg(reportValue(topology.value("startup_affinity_physical")), reportValue(topology.value("startup_affinity_logical")),
+                     reportValue(topology.value("efficiency_classes")));
+            details << tr("Stock BDS worker activity %1 · engine worker budget %2")
+                .arg(reportValue(evidence.value("worker_activity"), 2), reportValue(parallel.value("engine_worker_budget")));
             details << tr("Reported working-set bytes %1 · private commit bytes %2")
                 .arg(reportValue(evidence.value("working_set_bytes")), reportValue(evidence.value("private_commit_bytes")));
             details << tr("Active engine modules %1 · Optimizer-created workers %2")

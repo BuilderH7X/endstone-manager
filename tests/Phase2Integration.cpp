@@ -587,6 +587,30 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             || !optimizerSummary(*server).contains("Saved advisor export"))
             return failure("The optional Optimizer did not load, export, or appear in Manager.");
         std::fprintf(stderr, "Verified the optional Optimizer release, installation, and advisor export.\n");
+        auto baselineReport = latestOptimizerAdvisor(server->definition()).data;
+        auto advisor = baselineReport.value("advisor").toObject();
+        auto evidence = advisor.value("evidence").toObject();
+        advisor.insert("state", "observed");
+        evidence.insert("sampled_mspt_mean", 4.0);
+        advisor.insert("evidence", evidence);
+        baselineReport.insert("advisor", advisor);
+        auto currentReport = baselineReport;
+        evidence.insert("sampled_mspt_mean", 8.0);
+        advisor.insert("evidence", evidence);
+        currentReport.insert("advisor", advisor);
+        const auto baselineFile = temp.filePath("comparison-baseline.json");
+        const auto currentFile = temp.filePath("comparison-current.json");
+        if (!content::saveBytes(baselineFile, QJsonDocument(baselineReport).toJson())
+            || !content::saveBytes(currentFile, QJsonDocument(currentReport).toJson()))
+            return failure("Could not stage the advisor comparison fixtures.");
+        const auto comparison = compareOptimizerReports(baselineFile, currentFile);
+        const auto comparedMspt = comparison.data.value("metrics").toObject().value("sampled_mspt_mean").toObject();
+        if (!comparison.error.isEmpty() || !comparison.data.value("metadata_match").toBool()
+            || comparedMspt.value("delta").toDouble() != 4.0 || !comparedMspt.value("review").toBool()) {
+            std::fprintf(stderr, "%s\n", qPrintable(comparison.error));
+            return failure("The Toolkit did not identify the expected delta in the synthetic comparison.");
+        }
+        std::fprintf(stderr, "Pinned Optimizer Toolkit checked a 4 ms synthetic comparison delta.\n");
 #ifdef Q_OS_WIN
         const auto collection = temp.filePath("pack-optimizer-source");
         const QDir pack(QDir(collection).filePath("behavior"));
