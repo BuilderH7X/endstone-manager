@@ -104,12 +104,12 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 
 | Brief item | Status |
 | --- | --- |
-| 58. UI improvements | Pending |
-| 59. Animations, VFX and SFX | Pending |
-| 60. Native performance architecture | Pending |
-| 61. Windows and Linux compatibility | Pending |
-| 62. Security requirements | Pending |
-| 63. Comprehensive testing | Pending |
+| 58. UI improvements | Offscreen checks cover the new navigation, Console, Dashboard and feature pages. The showcase includes captures from the development build. Physical desktop review remains open. |
+| 59. Animations, VFX and SFX | Offscreen theme, navigation, transition and effects checks passed at 100%, 125% and 200% scale. Desktop compositor and audible playback checks remain open. [Linux suite](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245560540) |
+| 60. Native performance architecture | Manager remains a C++20 Qt Widgets application. Process sampling, storage scans and disk logging use background workers with bounded queues and caches. Longer memory verification remains open. [Validation report](surprise-validation-report.md) |
+| 61. Windows and Linux compatibility | Both platforms passed builds and real Endstone 0.11.17 start, console, restart and backup checks. The native companion and verified LeviLamina runtime target Windows x64. [Runtime compatibility](surprise-compatibility-evidence.md) |
+| 62. Security requirements | CI covers local companion authentication and malformed message handling, reviewed package hashes, unsafe path rejection, and disposal of test worlds. Full release review remains open. [Release checklist](surprise-release-drafts.md) |
+| 63. Comprehensive testing | Paired Windows and Linux CI, real Endstone, managed LeviLamina, package integrity, archive import and restore checks have passing evidence. Connected-client behavior and longer loads remain open. [Validation report](surprise-validation-report.md) |
 | 64. Performance benchmark matrix | The paired Windows console workload compares the official v1.0.1 portable package and development build twice on one runner. All four runs passed. The 65,000-entry bursts took 796–851 ms on stable and 780–788 ms on the development build. Cold/warm startup and broader workload comparison remain pending. [Validation report](surprise-validation-report.md) |
 | 65. Long-duration stability | The 15-minute Windows and Linux and 30-minute Linux offscreen UI soaks passed with ten managed fixtures. Separate 15-minute Windows and Linux soaks passed with real idle Endstone servers. Windows verified companion TPS and MSPT throughout. Longer runs and gameplay load remain open. [Soak measurements](surprise-validation-report.md) |
 | 66. Experimental features policy | The compatibility evidence records verified, experimental, unsupported and unavailable capabilities, with links to the measured runtime checks. [Verification boundaries](surprise-compatibility-evidence.md) |
