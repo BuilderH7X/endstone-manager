@@ -324,7 +324,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     config.startupSeconds = 210;
     config.shutdownSeconds = 25;
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
-        {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"},
+        {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"}, {"level-seed", "4310926"},
         {"online-mode", "true"}, {"allow-list", "true"}, {"allow-cheats", "true"},
         {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}, {"transport", "nethernet"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
@@ -629,6 +629,25 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         });
         showWorldPreparation(&console, *server);
         if (!worldStatusRead) return failure("World preparation did not report the real Optimizer status.");
+        const auto preparationPlan = runtimeDir.filePath("plugins/optimizer/pregeneration.json");
+        if (!content::saveBytes(preparationPlan, R"({"world":"App test world","seed":4310926,"dimension":"overworld",
+                "chunk_x":80,"chunk_z":80,"width":2,"depth":2,"disk_budget_mib":64,"cpu_percent_one_core":500,"mspt_limit":45})"))
+            return failure("Could not write the disposable world preparation plan.");
+        const auto preparation = [&](const QString &command, const QString &state) {
+            const auto after = server->sequence();
+            return server->submitCommand("eo pregenerate " + command) && until([&] {
+                const auto &logs = server->logs();
+                return std::any_of(logs.rbegin(), logs.rend(), [&](const LogPtr &entry) {
+                    return entry->sequence > after && entry->source == "OUT"
+                        && entry->message.contains("\"state\":\"" + state + '"');
+                });
+            }, 4500);
+        };
+        if (!preparation("start confirm", "waiting_for_headroom") || !preparation("pause", "paused")
+            || !preparation("resume", "waiting_for_headroom") || !preparation("cancel", "canceled")
+            || QFileInfo::exists(runtimeDir.filePath("plugins/optimizer/pregeneration-active")))
+            return failure("The real Optimizer did not confirm preparation control states and cleanup.");
+        std::fprintf(stderr, "Verified experimental Overworld preparation start, pause, resume, and cancel in the disposable world.\n");
         auto baselineReport = latestOptimizerAdvisor(server->definition()).data;
         auto advisor = baselineReport.value("advisor").toObject();
         auto evidence = advisor.value("evidence").toObject();
