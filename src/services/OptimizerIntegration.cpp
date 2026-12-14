@@ -153,9 +153,14 @@ OptimizerToolkitReport inspectOptimizerPack(const QString &directory)
         process.waitForFinished(5000);
         return {{}, QObject::tr("Add-on inspection timed out.")};
     }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
-        return {{}, QObject::tr("The Toolkit could not inspect the selected pack. %1")
-            .arg(QString::fromUtf8(process.readAllStandardError()).trimmed().left(300))};
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        const auto error = QString::fromUtf8(process.readAllStandardError()).trimmed();
+#ifdef Q_OS_LINUX
+        if (error.contains("libc++.so.1: cannot open") || error.contains("libc++abi.so.1: cannot open"))
+            return {{}, QObject::tr("The Optimizer Toolkit requires LLVM 18 C++ runtime libraries. On Ubuntu 24.04, install libc++1-18 and libc++abi1-18.")};
+#endif
+        return {{}, QObject::tr("The Toolkit could not inspect the selected pack. %1").arg(error.left(300))};
+    }
     const auto output = process.readAllStandardOutput();
     const auto report = output.size() <= 2 * 1024 * 1024 ? QJsonDocument::fromJson(output).object() : QJsonObject{};
     if (report.value("schema_version").toInt() != 1 || !report.value("pack_id").isString()

@@ -263,8 +263,12 @@ int runPhase3Console(const QString &fixture, bool benchmark, bool monitoring)
         return failure("disk writer did not flush after shutdown");
     const auto disk = first->diskStatus();
     const auto files = QDir(first->logDirectory()).entryList({"manager-*.log"}, QDir::Files);
-    if (files.size() < 2 || disk.dropped || first->captureDrops())
+    if (files.size() < 2 || disk.dropped || first->captureDrops()) {
+        std::fprintf(stderr, "Rotated files: %lld, disk drops: %llu, capture drops: %llu, writer error: %s\n",
+            static_cast<long long>(files.size()), static_cast<unsigned long long>(disk.dropped),
+            static_cast<unsigned long long>(first->captureDrops()), qPrintable(disk.error));
         return failure("disk rotation or unexpected dropped entries");
+    }
     const auto invalid = folder.filePath("not-a-directory");
     QFile marker(invalid);
     marker.open(QIODevice::WriteOnly);
