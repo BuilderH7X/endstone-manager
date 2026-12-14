@@ -6,10 +6,17 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStyle>
 #include <QVBoxLayout>
 
 namespace {
+QString escapeButtonText(QString text)
+{
+    static const QRegularExpression singleAmpersand(QStringLiteral("&(?!&)"));
+    return text.replace(singleAmpersand, QStringLiteral("&&"));
+}
+
 const char *toneName(NoticeTone tone)
 {
     switch (tone) {
@@ -71,9 +78,10 @@ void StatusBadge::applyStyle()
 {
     const QColor color = toneColor(tone_, theme_);
     QColor fill = color;
-    fill.setAlpha(theme_.light ? 26 : 34);
+    const bool light = theme_.background.lightnessF() > 0.5;
+    fill.setAlpha(light ? 26 : 34);
     QColor border = color;
-    border.setAlpha(theme_.light ? 115 : 130);
+    border.setAlpha(light ? 115 : 130);
     setStyleSheet(QString("QLabel#statusBadge { background: %1; color: %2; border: 1px solid %3; "
                           "border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 600; }")
         .arg(fill.name(QColor::HexArgb), color.name(), border.name(QColor::HexArgb)));
@@ -143,7 +151,8 @@ SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent)
 
 int SectionTabs::addTab(const QString &id, const QString &title, const QString &icon, const QString &tooltip)
 {
-    auto *button = new QPushButton(title, this);
+    auto *button = new QPushButton(escapeButtonText(title), this);
+    button->setAccessibleName(title);
     button->setObjectName("sectionTab");
     button->setProperty("sectionId", id);
     button->setProperty("activeTab", false);
@@ -397,7 +406,8 @@ ExpandableSection::ExpandableSection(const QString &title, bool expanded, QWidge
     layout->setContentsMargins(14, 10, 14, 10);
     layout->setSpacing(8);
 
-    toggle_ = new QPushButton(title, this);
+    toggle_ = new QPushButton(escapeButtonText(title), this);
+    toggle_->setAccessibleName(title);
     toggle_->setObjectName("expandableToggle");
     toggle_->setCursor(Qt::PointingHandCursor);
     toggle_->setFocusPolicy(Qt::StrongFocus);
@@ -506,9 +516,10 @@ void InlineNotice::setAppearance(const Theme &theme, bool)
     const QColor color = toneColor(tone_, theme);
     icon_->setPixmap(interfaceIcon("performance", color).pixmap(QSize(16, 16), devicePixelRatioF()));
     QColor fill = color;
-    fill.setAlpha(theme.light ? 22 : 28);
+    const bool light = theme.background.lightnessF() > 0.5;
+    fill.setAlpha(light ? 22 : 28);
     QColor border = color;
-    border.setAlpha(theme.light ? 95 : 110);
+    border.setAlpha(light ? 95 : 110);
     setStyleSheet(QString("QFrame#inlineNotice { background: %1; border: 1px solid %2; border-radius: 10px; }")
         .arg(fill.name(QColor::HexArgb), border.name(QColor::HexArgb)));
 }

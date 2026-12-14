@@ -69,7 +69,7 @@ QIcon interfaceIcon(const QString &name, const QColor &color)
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
         auto element = name;
-        else if (name == "addons") element = "worlds";
+        if (name == "addons") element = "worlds";
         else if (name == "content") element = "plugins";
         else if (name == "performance") element = "cpu";
         else if (name == "download") element = "files";

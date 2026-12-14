@@ -174,7 +174,17 @@ int runPhase1SmokeTest(const QString &fixture)
         }
 
         // Verify unified workspaces and contextual dialogs
+        const auto *transition = window.findChild<QWidget *>("pageTransition");
+        if (!transition) return fail("page transition widget is missing");
+        const auto settleTransition = [&] {
+            waitFor([&] { return !transition->isVisible(); });
+            QEventLoop pause;
+            QTimer::singleShot(220, &pause, &QEventLoop::quit);
+            pause.exec();
+        };
+
         window.findChild<QToolButton *>("contentNav")->click();
+        settleTransition();
         const auto background = stack->grab().toImage();
         if (background.isNull()
             || background.pixelColor(background.width() / 2, background.height() * 9 / 10) != Theme::make(false).background)
@@ -186,6 +196,7 @@ int runPhase1SmokeTest(const QString &fixture)
             return fail("could not capture Content workspace");
 
         window.findChild<QToolButton *>("performanceNav")->click();
+        settleTransition();
         auto *perfTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("performanceSectionTabs"));
         if (!perfTabs) return fail("Performance section tabs missing");
         perfTabs->setCurrentId("metrics", true);
@@ -199,6 +210,7 @@ int runPhase1SmokeTest(const QString &fixture)
             return fail("could not capture Performance workspace");
 
         window.findChild<QToolButton *>("configurationNav")->click();
+        settleTransition();
         auto *advFilesBtn = window.findChild<QPushButton *>("openAdvancedFilesButton");
         if (!advFilesBtn) return fail("Contextual advanced file browser button is missing");
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-configuration-workspace.png")))
@@ -211,6 +223,7 @@ int runPhase1SmokeTest(const QString &fixture)
         waitFor([&] { return !window.findChild<QDialog *>("advancedFilesDialog"); });
 
         window.findChild<QToolButton *>("worldsNav")->click();
+        settleTransition();
         auto *worldsTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("worldsSectionTabs"));
         if (!worldsTabs) return fail("Worlds section tabs missing");
         worldsTabs->setCurrentId("backups", true);

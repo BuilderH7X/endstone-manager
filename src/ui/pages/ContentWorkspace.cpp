@@ -187,7 +187,7 @@ QWidget *ContentWorkspace::buildExtensionsView()
         connect(open, &QPushButton::clicked, this, [this, section = widgets.sectionId] { openSection(section); });
         connect(change, &QPushButton::clicked, this, [this, key = widgets.key] {
             const auto current = QSettings().value(key, "installed").toString();
-            applyExtensionState(key, current == "enabled" ? QStringLiteral("installed") : QStringLiteral("enabled"));
+            applyExtensionState(key, current == "installed" ? QStringLiteral("enabled") : QStringLiteral("installed"));
         });
         connect(remove, &QPushButton::clicked, this, [this, key = widgets.key] {
             applyExtensionState(key, QStringLiteral("removed"));

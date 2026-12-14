@@ -205,10 +205,10 @@ void PerformanceWorkspace::refreshOverview()
     header_->setContextBadge(def.name, online ? NoticeTone::Accent : NoticeTone::Muted);
     overviewOptimizer_->setText(optimizerSummary(*server));
 
-    const auto *data = monitor_.data(def.id);
-    const auto *latest = data ? data->latest() : nullptr;
-    const auto *gameplay = data && !data->gameplayHistory.empty() && data->gameplayHistory.back().gameplay
-        ? data->gameplayHistory.back().gameplay.get() : nullptr;
+    const auto *samples = monitor_.data(def.id);
+    const auto *latest = samples ? samples->latest() : nullptr;
+    const auto *gameplay = samples && !samples->gameplayHistory.empty() && samples->gameplayHistory.back().gameplay
+        ? samples->gameplayHistory.back().gameplay.get() : nullptr;
 
     QStringList parts;
     if (latest) {

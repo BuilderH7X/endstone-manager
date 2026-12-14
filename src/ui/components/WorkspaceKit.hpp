@@ -3,6 +3,7 @@
 #include "ui/themes/Theme.hpp"
 
 #include <QFrame>
+#include <QLabel>
 #include <QWidget>
 #include <functional>
 

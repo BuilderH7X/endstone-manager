@@ -580,7 +580,7 @@ void MainWindow::openApplicationSettings()
     dialog->setObjectName("applicationSettingsDialog");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(tr("Application Settings"));
-    dialog->resize(760, 680);
+    dialog->resize(820, 740);
 
     auto *outer = new QVBoxLayout(dialog);
     outer->setContentsMargins(0, 0, 0, 8);

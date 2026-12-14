@@ -210,7 +210,7 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     server->addWidget(switcher_);
     layout->addWidget(serverCard_);
 
-    settingsButton_ = new QPushButton(tr("Settings & Tools"), this);
+    settingsButton_ = new QPushButton(tr("Settings & Tools").replace(QLatin1Char('&'), QLatin1String("&&")), this);
     settingsButton_->setObjectName("sidebarSettingsButton");
     settingsButton_->setCursor(Qt::PointingHandCursor);
     settingsButton_->setFocusPolicy(Qt::StrongFocus);
@@ -273,6 +273,8 @@ void Sidebar::setExpanded(bool expanded, bool persist)
     } else {
         setFixedWidth(target);
         contents_->setFixedWidth(target - 1);
+        contents_->setFixedHeight(height());
+        artwork_->setGeometry(contents_->rect());
     }
 
     const QString description = expanded ? tr("Collapse sidebar") : tr("Expand sidebar");
@@ -289,9 +291,9 @@ void Sidebar::setExpanded(bool expanded, bool persist)
     if (serverTextGroup_) serverTextGroup_->setVisible(expanded);
     if (switcher_) switcher_->setVisible(expanded);
     if (settingsButton_) {
-        settingsButton_->setText(expanded ? tr("Settings & Tools") : QString{});
-        settingsButton_->setToolTip(expanded ? tr("Preferences, themes, updates and diagnostics")
-                                             : tr("Settings & Tools"));
+        const QString settingsTitle = tr("Settings & Tools");
+        settingsButton_->setText(expanded ? QString(settingsTitle).replace(QLatin1Char('&'), QLatin1String("&&")) : QString{});
+        settingsButton_->setToolTip(expanded ? tr("Preferences, themes, updates and diagnostics") : settingsTitle);
     }
     for (auto *button : buttons_) {
         auto *nav = static_cast<NavigationButton *>(button);
