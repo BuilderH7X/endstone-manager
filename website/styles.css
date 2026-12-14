@@ -46,6 +46,8 @@ footer{padding:22px 0 38px;color:var(--muted);border-top:1px solid var(--line)}
 .evidence-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .feature-grid article,.evidence-grid>div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px}
 .feature-grid p,.evidence-grid span{color:var(--muted)}
+.showcase-grid figure{margin:0}
+.showcase-grid img{width:100%;border:1px solid var(--line);border-radius:12px}
 .evidence-grid dt{font-size:.9rem;font-weight:650}
 .evidence-grid dd{margin:0;display:grid;gap:8px}
 .evidence-grid strong{font-size:clamp(1.9rem,4vw,3.1rem);line-height:1.15;letter-spacing:-.045em;color:var(--green)}

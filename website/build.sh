@@ -7,4 +7,5 @@ cp resources/artwork/dashboard_landscape.jpg build/site/assets/landscape.jpg
 cp docs/showcase/brand-icon.webp build/site/assets/icon.webp
 cp docs/showcase/screenshots/dashboard.webp docs/showcase/screenshots/console.webp \
    docs/showcase/screenshots/addons.webp docs/showcase/screenshots/backup.webp \
-   docs/showcase/screenshots/performance.webp build/site/assets/
+   docs/showcase/screenshots/performance.webp docs/showcase/screenshots/surprise-optimization-center.png \
+   docs/showcase/screenshots/surprise-extensions.png build/site/assets/
