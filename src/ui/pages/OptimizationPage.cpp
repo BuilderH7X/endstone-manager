@@ -293,7 +293,7 @@ void OptimizationPage::refresh()
     const auto server = active->definition();
     refreshing_ = true;
     render();
-    struct Result { OptimizerAdvisorExport report; bool installed; QString profile; };
+    struct Result { OptimizerAdvisorExport report; bool installed; QString profile; QStringList leviInventory; };
     auto *worker = new QFutureWatcher<Result>(this);
     connect(worker, &QFutureWatcher<Result>::finished, this, [this, worker, server] {
         const auto result = worker->result();
@@ -336,6 +336,10 @@ void OptimizationPage::refresh()
                 .arg(reportValue(evidence.value("working_set_bytes")), reportValue(evidence.value("private_commit_bytes")));
             details << tr("Active engine modules %1 · Optimizer-created workers %2")
                 .arg(reportValue(optimization.value("active_engine_modules")), reportValue(parallel.value("optimizer_workers")));
+            const auto nativeHooks = optimization.value("native_hook_conflicts").toObject();
+            details << tr("Native hook targets owned by Optimizer: %1").arg(reportValue(nativeHooks.value("owned_targets")));
+            if (nativeHooks.value("third_party_detection").isNull() || !nativeHooks.contains("third_party_detection"))
+                details << tr("Third-party hook overlap has no verified result.");
             const auto findings = advisor.value("findings").toArray();
             for (qsizetype i = 0; i < qMin<qsizetype>(8, findings.size()); ++i) {
                 const auto item = findings.at(i).toObject();
@@ -349,10 +353,10 @@ void OptimizationPage::refresh()
                     reportValue(item.value("original")), reportValue(item.value("proposed")))
                     << item.value("reason").toString().left(280) << item.value("tradeoff").toString().left(280);
             }
+        } else if (now && !result.leviInventory.isEmpty()) {
+            details << result.leviInventory;
         } else {
-            details << (now && !now->definition().leviLamina.isEmpty()
-                ? tr("LeviLamina process readings are available. An authenticated native optimization report is unavailable.")
-                : tr("Export an advisor report from a running compatible server with Endstone Optimizer installed."));
+            details << tr("Export an advisor report from a running compatible server with Endstone Optimizer installed.");
         }
         report_->setPlainText(details.join('\n'));
         render();
@@ -361,7 +365,8 @@ void OptimizationPage::refresh()
         const bool installed = optimizerBinaryPresent(server);
         const auto config = installed ? content::readConfig(server.directory, "plugins/optimizer/config.json") : content::ConfigFile{};
         const auto root = QJsonDocument::fromJson(config.original).object();
-        return Result{latestOptimizerAdvisor(server), installed, root.value("general").toObject().value("profile").toString()};
+        return Result{latestOptimizerAdvisor(server), installed, root.value("general").toObject().value("profile").toString(),
+            leviOptimizerInventory(server)};
     }));
 }
 

@@ -81,8 +81,8 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 44. Add-on Performance Advisor UI | Optional loose-pack inspection uses the SHA-256-pinned native Optimizer v1.0.0 Toolkit and displays its static findings and verification hints. Windows Manager runtime verification passed against the pinned Toolkit. Linux needs the LLVM 18 C++ runtime libraries (`libc++1-18` and `libc++abi1-18` on Ubuntu 24.04). The interface also accepts an optional local profile and shows evidence matched by pack UUID. [Windows runtime run](https://github.com/BuilderH7X/endstone-manager/actions/runs/49209673241) |
 | 45. Official Pack Optimizer UI | Windows uses the verified Toolkit to create BRARCHIVE copies in a new workspace after compatibility review. The result displays original and output counts, sizes and the SHA-256 inventory. Runtime verification is pending. |
 | 46. World preparation and pregeneration UI | Experimental controls edit the active Overworld plan offline, review the exact seed, region and guard limits, and request start, pause, resume, cancel and status from the running Optimizer. Progress reports loaded targets observed. Managed runtime verification remains pending. |
-| 47. LeviOptimize integration | Pending |
-| 48. Native hook conflict detection | Pending |
+| 47. LeviOptimize integration | The Performance Center shows the installed mod’s declared version, dependencies and file validation alongside loader and process metrics. Live native module state remains unverified. |
+| 48. Native hook conflict detection | Shows Optimizer-owned hook evidence and unavailable third-party overlap. The mod inventory reports known loader, architecture and dependency concerns. Runtime hook ownership between third-party mods remains unverified. |
 | 49. Benchmark Center | The Performance Center compares saved advisor exports through the pinned Toolkit. It identifies incompatible metadata and compares available MSPT, working set, private commit and callback measurements. Isolated workload orchestration and the full loader benchmark matrix remain pending. |
 
 ## Stage F SERVER MANAGEMENT AND USER EXPERIENCE

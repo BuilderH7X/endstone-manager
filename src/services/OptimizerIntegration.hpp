@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QDateTime>
 #include <QJsonObject>
 
@@ -28,6 +29,7 @@ OptimizerAdvisorExport latestOptimizerAdvisor(const ServerDefinition &server);
 QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvisorExport &report);
 QString setOptimizerProfile(const ServerDefinition &server, const QString &profile);
 QString optimizerSummary(ServerProcess &server);
+QStringList leviOptimizerInventory(const ServerDefinition &server);
 OptimizerToolkitReport compareOptimizerReports(const QString &baseline, const QString &current);
 OptimizerToolkitReport inspectOptimizerPack(const QString &directory, const QString &profile = {});
 #ifdef Q_OS_WIN

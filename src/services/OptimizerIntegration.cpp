@@ -303,6 +303,27 @@ QString setOptimizerProfile(const ServerDefinition &server, const QString &profi
     return content::commitConfig(server, relative, config, QJsonDocument(root).toJson());
 }
 
+QStringList leviOptimizerInventory(const ServerDefinition &server)
+{
+    if (server.leviLamina.isEmpty()) return {};
+    QStringList lines{QObject::tr("LeviLamina %1 · Bedrock %2").arg(server.leviLamina, server.minecraft)};
+    bool detected = false;
+    for (const auto &mod : content::installedPlugins(server, {})) {
+        if (mod.name != "LeviOptimize" && mod.name != "LeviAntiCheat") continue;
+        detected = true;
+        lines << QObject::tr("%1 %2 · %3").arg(mod.name, mod.version,
+            mod.error.isEmpty() ? QObject::tr("Installed files found") : mod.error);
+        if (!mod.requiresPlugins.isEmpty())
+            lines << QObject::tr("Declared requirements: %1").arg(mod.requiresPlugins.join(", "));
+        lines.append(mod.warnings);
+    }
+    if (!detected) lines << QObject::tr("No LeviOptimize or LeviAntiCheat manifest was found.");
+    if (optimizerBinaryPresent(server))
+        lines << QObject::tr("The Endstone Optimizer binary belongs to the Endstone loader.");
+    lines << QObject::tr("Active native mod modules and hook overlap are unverified.");
+    return lines;
+}
+
 QString optimizerSummary(ServerProcess &server)
 {
     const auto &definition = server.definition();
