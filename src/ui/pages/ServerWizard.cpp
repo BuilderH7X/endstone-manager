@@ -2,6 +2,9 @@
 #include <QStandardItemModel>
 #include "ui/pages/CompanionSettings.hpp"
 #include "services/OptimizerIntegration.hpp"
+#include "services/LeviLaminaPlan.hpp"
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
 
@@ -151,7 +154,14 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
             definition_.port += 2;
             definition_.ipv6Port += 2;
         }
-        auto *notice = label(tr("Setup downloads portable Python and Endstone. Finish setup and start to fetch Bedrock Dedicated Server inside the app."), "muted");
+#ifdef Q_OS_WIN
+        setupLoader_ = new QComboBox;
+        setupLoader_->setObjectName("wizardSetupLoader");
+        setupLoader_->addItems({tr("Endstone"), tr("LeviLamina 26.60.14 · Bedrock 1.26.60.6")});
+        info->addRow(tr("Quick Setup loader"), setupLoader_);
+#endif
+        const auto endstoneNotice = tr("Setup downloads portable Python and Endstone. Finish setup and start to fetch Bedrock Dedicated Server inside the app.");
+        auto *notice = label(endstoneNotice, "muted");
         notice->setWordWrap(true);
         info->addRow(notice);
         quickOptimizer_ = new QCheckBox(tr("Install Endstone Optimizer with Quick Setup"));
@@ -161,6 +171,14 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
         quickCompanion_ = new QCheckBox(tr("Also install the bundled Windows companion for live telemetry"));
         quickCompanion_->setToolTip(tr("Approve installation of the official Endstone Manager plugin."));
         info->addRow(quickCompanion_);
+        connect(setupLoader_, &QComboBox::currentIndexChanged, this, [this, notice, endstoneNotice](int index) {
+            const bool levi = index == 1;
+            notice->setText(levi ? tr("Preview the official Lip dependency plan in an empty temporary folder.") : endstoneNotice);
+            quickOptimizer_->setVisible(!levi);
+            quickCompanion_->setVisible(!levi);
+            next_->setVisible(!levi);
+            quickInstall_->setText(levi ? tr("Preview LeviLamina setup") : tr("Download and set up"));
+        });
 #endif
     }
     if (mode_ == Mode::Import)
@@ -470,7 +488,7 @@ void ServerWizard::changeStep(int index)
     message_->clear();
     back_->setVisible(index > 0 && index < 4);
     back_->setEnabled(index < 3);
-    next_->setVisible(index != 3);
+    next_->setVisible(index != 3 && !(index == 0 && setupLoader_ && setupLoader_->currentIndex() == 1));
     next_->setText(index == 4 ? tr("Return to servers") : (index == 2 ? tr("Apply")
         : (index == 0 && create ? tr("Advanced setup") : tr("Next"))));
     quickInstall_->setVisible(create && index == 0);
@@ -522,6 +540,10 @@ void ServerWizard::advance()
             executable_->setText(ServerInstaller::endstoneCandidates(path).value(0));
         if (quick_) {
             changeStep(3);
+            if (setupLoader_ && setupLoader_->currentIndex() == 1) {
+                previewLeviLamina();
+                return;
+            }
             install();
             return;
         }
@@ -570,6 +592,26 @@ void ServerWizard::advance()
         return;
     }
     changeStep(step + 1);
+}
+
+void ServerWizard::previewLeviLamina()
+{
+    progress_->setRange(0, 0);
+    log_->clear();
+    message_->setText(tr("Resolving the pinned Windows setup with verified Lip…"));
+    const auto cache = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("runtimes");
+    auto *worker = new QFutureWatcher<LeviLaminaPlan>(this);
+    connect(worker, &QFutureWatcher<LeviLaminaPlan>::finished, this, [this, worker] {
+        const auto plan = worker->result();
+        worker->deleteLater();
+        progress_->setRange(0, 100);
+        progress_->setValue(plan.error.isEmpty() ? 100 : 0);
+        log_->setPlainText(plan.packages.join('\n'));
+        message_->setText(plan.error.isEmpty()
+            ? tr("Plan verified. The selected server folder is untouched.") : plan.error);
+        back_->setEnabled(true);
+    });
+    worker->setFuture(QtConcurrent::run([cache] { return previewLeviLaminaSetup(cache); }));
 }
 
 void ServerWizard::install()

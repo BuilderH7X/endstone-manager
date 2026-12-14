@@ -14,6 +14,10 @@ on:
         description: Verify the optional public Optimizer release
         type: boolean
         default: false
+      levi_setup_plan:
+        description: Verify the pinned LeviLamina setup plan with official Lip
+        type: boolean
+        default: false
       telemetry_benchmark:
         description: Measure all companion sampling cadences in the runtime fixture
         type: boolean
@@ -70,6 +74,16 @@ jobs:
           if ('${{ inputs.telemetry_benchmark }}' -eq 'true') { $env:ENDSTONE_TEST_TELEMETRY_CADENCES = '1' }
           $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList $args -Wait -PassThru -WindowStyle Hidden -RedirectStandardError runtime-test.log
           Get-Content runtime-test.log
+          if ($test.ExitCode) { exit $test.ExitCode }
+      - name: Verify official LeviLamina setup plan
+        if: github.event_name == 'workflow_dispatch' && inputs.levi_setup_plan
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:PATH = "$env:QT_ROOT_DIR/bin;$env:PATH"
+          $cache = Join-Path $env:RUNNER_TEMP 'manager-lip-test'
+          $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList @('--levilamina-plan-test', "`"$cache`"") -Wait -PassThru -WindowStyle Hidden -RedirectStandardError lip-plan.log
+          Get-Content lip-plan.log
           if ($test.ExitCode) { exit $test.ExitCode }
       - name: Package and test Windows portable build
         shell: pwsh

@@ -1,5 +1,7 @@
 #include "ui/MainWindow.hpp"
 #include "services/Diagnostics.hpp"
+#include "services/LeviLaminaPlan.hpp"
+#include <cstdio>
 #include "ui/pages/ReleaseInfo.hpp"
 
 #include <QApplication>
@@ -58,6 +60,12 @@ int main(int argc, char *argv[])
         const QDir fonts(qEnvironmentVariable("WINDIR", "C:/Windows") + "/Fonts");
         for (const auto &file : {"segoeui.ttf", "segoeuib.ttf", "consola.ttf"})
             QFontDatabase::addApplicationFont(fonts.filePath(QString::fromLatin1(file)));
+    }
+    if (arguments.value(1) == "--levilamina-plan-test") {
+        if (arguments.value(2).isEmpty()) return 1;
+        const auto plan = previewLeviLaminaSetup(arguments.value(2));
+        std::fprintf(stderr, "%s\n", qPrintable(plan.error.isEmpty() ? plan.packages.join('\n') : plan.error));
+        return plan.error.isEmpty() ? 0 : 1;
     }
     if (arguments.value(1) == "--held-save-fixture")
         return runHeldSaveFixture(arguments.value(2), arguments.value(3));

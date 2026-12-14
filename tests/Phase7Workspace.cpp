@@ -2,6 +2,7 @@
 #include "content/ServerFiles.hpp"
 #include "content/Worlds.hpp"
 #include "services/ServerInstaller.hpp"
+#include "services/LeviLaminaPlan.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/components/Artwork.hpp"
 
@@ -93,6 +94,20 @@ int runPhase7Workspace()
     if (restored.leviLamina != leviDefinition.leviLamina || !versionSummary(restored).startsWith("LeviLamina 26.60.14")
         || !ServerDefinition::fromJson(server.toJson()).leviLamina.isEmpty())
         return fail("LeviLamina version metadata did not preserve existing registry compatibility.");
+    const QByteArray reviewedPlan(
+        "Dry run: would install bds 1.26.60 (3382 files)\n"
+        "Dry run: would install bedrock-runtime-data 26.60.6-server.21 (1 file)\n"
+        "Dry run: would install CrashLogger 1.4.0 (1 file)\n"
+        "Dry run: would install levilamina-loc 1.7.0 (15 files)\n"
+        "Dry run: would install PeEditor 3.9.3 (1 file)\n"
+        "Dry run: would install PreLoader 1.16.8 (1 file)\n"
+        "Dry run: would install LeviLamina 26.60.14 (3 files)\n"
+        "Dry run: would create the directory mods/\n"
+        "Dry run: nothing was changed.\n");
+    if (reviewLeviLaminaPlan(reviewedPlan).packages.size() != 7
+        || reviewLeviLaminaPlan(QByteArray(reviewedPlan).replace("3.9.3", "3.9.4")).error.isEmpty()
+        || reviewLeviLaminaPlan(reviewedPlan + "Dry run: would uninstall ExistingMod 1.0.0 (1 file)\n").error.isEmpty())
+        return fail("Lip preview accepted an unreviewed change.");
     const auto importDirectory = temp.filePath("external-import");
     const auto importFile = temp.filePath("external.txt");
     if (!QDir().mkdir(importDirectory) || !content::saveBytes(importDirectory + "/readme.txt", "folder import")

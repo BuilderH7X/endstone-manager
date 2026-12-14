@@ -31,6 +31,7 @@ private:
     void install();
     void save(ServerDefinition definition);
     void releaseNote();
+    void previewLeviLamina();
     ServerProperties properties() const;
 
     ServerManager &manager_;
@@ -49,7 +50,7 @@ private:
     QLabel *stepLabel_, *message_, *detected_, *releaseNote_, *complete_;
     QLineEdit *name_, *description_, *icon_, *directory_, *python_, *executable_;
     QPlainTextEdit *arguments_, *environment_, *log_;
-    QComboBox *method_, *release_;
+    QComboBox *method_, *release_, *setupLoader_ = nullptr;
     QProgressBar *progress_;
     QCheckBox *quickCompanion_ = nullptr, *quickOptimizer_ = nullptr;
     ActionButton *back_, *next_, *cancel_, *start_, *folder_, *quickInstall_;

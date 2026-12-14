@@ -50,6 +50,7 @@ qt_add_executable(EndstoneManager WIN32
     src/server/BedrockQuery.cpp
     src/server/BedrockQuery.hpp
     src/services/ServerInstaller.cpp
+    src/services/LeviLaminaPlan.cpp
     src/services/CompanionInstaller.cpp
     src/services/Diagnostics.cpp
     src/content/PackageArchive.cpp
