@@ -11,6 +11,8 @@ The Manager window owned ten isolated synthetic processes. The offscreen fixture
 
 Both runs completed with a graceful fixture shutdown. At minute 14, telemetry history occupied 7,530,880 bytes on Linux and 7,528,640 bytes on Windows. The Linux working set increased during the run. These measurements cover fifteen minutes of synthetic desktop and process activity. [Linux log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49233399469) · [Windows log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49233403837)
 
+A separate 30-minute Linux run completed 6,416 cycles and shut down cleanly. Window setup took 41 ms, the longest cycle was 307 ms, and mean Manager CPU was 9.3% of runner capacity. Working set rose from 60.9 to 100.6 MiB. At minute 29 the fixture reported 15,592,640 bytes of telemetry history and a 100.6 MiB working set. The default telemetry history window is one hour, so this test ended before the retention window filled. [30-minute Linux log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240801685)
+
 ## Paired Windows console benchmark
 
 The same hosted runner executed the published v1.0.1 portable build and the v1.1.0 development build in stable, development, development, stable order. Each used the same fixture binary and monitoring workload. Both builds processed the paced 10,000-entry stream and the 65,000-entry burst. All four runs reported zero disk drops before the deliberate failure check.

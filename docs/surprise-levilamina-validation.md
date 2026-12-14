@@ -20,7 +20,9 @@ The resolved server dependencies for CrashLogger, levilamina-loc, PeEditor, PreL
 
 The project owner authorized a disposable Windows test after accepting the Minecraft EULA and Microsoft Privacy Statement. The fixture used Lip 0.48.0, LeviLamina 26.60.14 and Bedrock Dedicated Server 1.26.60.6, build 52886189 and protocol 2225. Installation used a new workspace outside OneDrive. The server bound to loopback with online authentication, an empty allowlist and LAN discovery disabled.
 
-The original Bedrock executable backup, native loader, runtime data and setup helpers matched their reviewed SHA-256 values. Two launches reported a ready world, answered the `list` command, stopped with exit code zero and left a Bedrock database for the next launch. The native startup wording was added to Manager's loader-aware readiness handling. Hosted validation of Manager's setup and lifecycle is tracked separately. [Manager runtime check](https://github.com/BuilderH7X/endstone-manager/actions/runs/49244345933)
+The original Bedrock executable backup, native loader, runtime data and setup helpers matched their reviewed SHA-256 values. Two local launches reported a ready world, answered the `list` command, stopped with exit code zero and left a Bedrock database for the next launch.
+
+The hosted Manager check initially timed out because the native loader reports readiness in a different format. After the parser recognized the observed LeviLamina message, the hosted Windows fixture installed the runtime through Manager and passed two managed launches, console replies, graceful stops and world database checks. [Initial runtime check](https://github.com/BuilderH7X/endstone-manager/actions/runs/49243694498) · [Passing Manager runtime check](https://github.com/BuilderH7X/endstone-manager/actions/runs/49244345933)
 
 ### Individual native mods
 
