@@ -39,6 +39,7 @@ private:
     void openPackage(const QString &file, const QString &replace = {}, const QString &source = {},
                      const QByteArray &expected = {}, std::shared_ptr<QTemporaryDir> temporary = {});
     void chooseRemote(bool update = false);
+    void showLipPlan(bool removal);
     void removeSelected(bool remove);
     void worldEditor();
     void examineConflicts();
@@ -62,5 +63,5 @@ private:
     QTableView *table_;
     QPlainTextEdit *detail_;
     QList<ActionButton *> buttons_, endstoneActions_;
-    ActionButton *modFolder_ = nullptr;
+    ActionButton *modFolder_ = nullptr, *lipUpdate_ = nullptr, *lipRemove_ = nullptr;
 };

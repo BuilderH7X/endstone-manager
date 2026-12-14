@@ -3,6 +3,7 @@
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
 #include "services/Downloads.hpp"
+#include "services/LeviLaminaPlan.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "server/ServerManager.hpp"
 #include "services/CompanionInstaller.hpp"
@@ -33,6 +34,7 @@
 #include <QSortFilterProxyModel>
 #include <QSignalBlocker>
 #include <QStandardItemModel>
+#include <QStandardPaths>
 #include <QSettings>
 #include <QTableView>
 #include <QTcpServer>
@@ -256,7 +258,9 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
             if (relative.startsWith("mods/") && content::pathWithoutLinks(base.path(), relative)
                 && QFileInfo(path).isDir()) QDesktopServices::openUrl(QUrl::fromLocalFile(path));
         });
-        modFolder_->hide();
+        lipUpdate_ = button(actions, tr("Preview Lip updates…"), "refresh", [this] { showLipPlan(false); });
+        lipRemove_ = button(actions, tr("Preview mod removal…"), "trash", [this] { showLipPlan(true); });
+        for (auto *button : {modFolder_, lipUpdate_, lipRemove_}) button->hide();
     }
     auto *remove = button(actions, tr("Remove"), "trash", [this] { removeSelected(true); });
     if (!packs) endstoneActions_.append(remove);
@@ -303,8 +307,9 @@ void ContentPage::setBusy(bool busy, const QString &status)
         const bool mods = displayingMods();
         heading_->setText(mods ? tr("Mods") : tr("Plugins"));
         for (auto *action : endstoneActions_) action->setVisible(!mods);
-        modFolder_->setVisible(mods);
+        for (auto *action : {modFolder_, lipUpdate_, lipRemove_}) action->setVisible(mods);
         modFolder_->setEnabled(mods && !busy && selected() >= 0);
+        lipRemove_->setEnabled(mods && !busy && selected() >= 0 && !plugins_.value(selected()).packageId.isEmpty());
         setAcceptDrops(!mods);
     }
 }
@@ -403,7 +408,10 @@ int ContentPage::selected() const
 void ContentPage::details()
 {
     const auto row = selected();
-    if (modFolder_) modFolder_->setEnabled(displayingMods() && !busy_ && row >= 0);
+    if (modFolder_) {
+        modFolder_->setEnabled(displayingMods() && !busy_ && row >= 0);
+        lipRemove_->setEnabled(modFolder_->isEnabled() && !plugins_.value(row).packageId.isEmpty());
+    }
     if (packs_ && row >= 0 && row < addons_.size()) detail_->setPlainText(packDetails(addons_[row]));
     else if (!packs_ && row >= 0 && row < plugins_.size()) detail_->setPlainText(pluginDetails(plugins_[row]));
     else detail_->clear();
@@ -555,6 +563,25 @@ void ContentPage::mutate(std::function<QString()> work)
         if (!error.isEmpty()) { detail_->setPlainText(error); return; }
         refresh();
     });
+}
+
+void ContentPage::showLipPlan(bool removal)
+{
+    const auto *active = manager_.active();
+    if (!active || busy_ || !displayingMods()) return;
+    const auto package = removal ? plugins_.value(selected()).packageId : QString{};
+    if (removal && package.isEmpty()) return;
+    const auto directory = active->definition().directory;
+    const auto cache = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("runtimes");
+    setBusy(true, tr("Resolving the Lip change plan…"));
+    run(this, [cache, directory, package] { return previewLeviLaminaChanges(cache, directory, package); },
+        [this, removal](const NetResult &result) {
+            const auto title = removal ? tr("Lip removal plan") : tr("Lip update plan");
+            const auto report = result.error.isEmpty() ? QString::fromUtf8(result.bytes) : result.error;
+            setBusy(false, result.error);
+            readOnlyReport(this, title, report, {});
+            refresh();
+        });
 }
 
 void ContentPage::removeSelected(bool remove)
