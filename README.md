@@ -17,9 +17,9 @@
 
 ![Endstone Manager brand with the actual Bedrock telemetry dashboard](docs/showcase/hero.webp)
 
-## Surprise Update development
+## 1.1.0 — The Surprise Update
 
-The v1.1.0 development branch includes a Performance Optimization Center, Update Center, content import and downloads, connection preflight, and more detailed backup and dependency review. See which features have passed Windows or Linux runtime checks. [Surprise Update checklist](docs/surprise-update-checklist.md) · [Performance tools](docs/surprise-performance-tools.md)
+Endstone Manager v1.1.0 adds a Performance Optimization Center (with optional SHA-256-verified Endstone Optimizer v1.0.0 integration), an Update Center, modular Extensions and Import Centers, LeviMC Catalogue browsing, read-only connection preflight, game-rule controls with readback, dependency review, twelve navigation languages, and reviewed Windows x64 LeviLamina setup alongside Endstone 0.11.17. See the [Surprise Update checklist](docs/surprise-update-checklist.md), [validation report](docs/surprise-validation-report.md), and [compatibility boundaries](docs/surprise-compatibility-evidence.md).
 
 ## Download and start
 

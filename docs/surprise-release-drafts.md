@@ -1,22 +1,25 @@
-# Surprise Update launch drafts
+# Surprise Update launch announcements
 
-These drafts are for owner review. Replace the release link and confirm the package and compatibility claims after the final acceptance checks.
+Owner-reviewed launch copy for v1.1.0. Confirm final release URL and asset checksums upon tag publication.
 
-## GitHub release draft
+## GitHub release announcement
 
-**Endstone Manager v1.1.0 · Surprise Update**
+**Endstone Manager v1.1.0 · The Surprise Update**
 
-Use the Optimization Center to review Endstone Optimizer reports, inspect add-on source, compare saved profiles and create verified pack copies on Windows. The Update Center brings installed runtime and package information together. Import Center reviews authorized local content and offers an HTTPS download queue.
+Use the Performance Optimization Center to review Endstone Optimizer v1.0.0 reports, inspect add-on source, compare saved profiles, and create reviewed BRARCHIVE pack copies on Windows. The Update Center brings installed runtime and package information together, while Extensions add the Import Center and LeviMC Catalogue backed by an asynchronous HTTPS download queue with SHA-256 verification.
 
-The update adds connection preflight, live game-rule readback, dependency review and twelve navigation languages. It also expands diagnostics and preserves the chosen offline backup scope. New installations start with a 250 ms telemetry interval.
+The update also adds read-only connection preflight, live game-rule readback, dependency review, sanitized diagnostics, and twelve navigation languages (including Arabic RTL). New installations default to a 250 ms telemetry interval (`1,000 ms` minimum when minimized; existing intervals preserved), and offline backup type selection preserves explicit configuration backups alongside verified live Endstone database backup and restore.
 
-Windows and Linux packages will be listed with their SHA-256 checksums. Back up your existing server and test upgrades in a separate directory. Endstone 0.11.17 and Bedrock 1.26.70.3 are the tested runtime pair. Full native LeviLamina validation and original LeviLamina binary bridge support are outside the verified package matrix. [Verification and feature status](surprise-update-checklist.md)
+- **Verified primary runtime:** Endstone 0.11.17 and Bedrock 1.26.70.3 (Windows x64 and Linux x86-64, including 30-minute idle soaks and two-pass Windows connected-player acceptance).
+- **Windows LeviLamina & experimental boundaries:** Reviewed Lip 0.48.0 setup and two managed launches verified for pinned LeviLamina 26.60.14 (Bedrock 1.26.60.6). Original LeviLamina mod DLL loading on Endstone remains **disabled** and rejected before installation; the opt-in C++ source adapter and Overworld preparation remain **experimental**; live database backup on LeviLamina is **unavailable**.
 
-## Discord draft
+Verify downloaded assets against `SHA256SUMS` and back up existing servers before upgrading. [Verification checklist](surprise-update-checklist.md) · [Compatibility boundaries](surprise-compatibility-evidence.md)
 
-Endstone Manager v1.1.0, the Surprise Update, brings an Optimization Center, native content downloads, dependency review and verified game-rule controls to the desktop app. The release page will have Windows and Linux downloads, checksums and compatibility details. [Project releases](https://github.com/BuilderH7X/endstone-manager/releases)
+## Discord announcement
 
-## Social draft
+Endstone Manager v1.1.0 — The Surprise Update is here, bringing a Performance Optimization Center, Extensions & Import Center, verified HTTPS downloads, reviewed Windows LeviLamina setup, connection preflight, dependency review, and live game-rule controls to the native C++20 / Qt 6 Widgets desktop app. Check the release page for Windows and Linux downloads, `SHA256SUMS`, and verified runtime boundaries: [Project releases](https://github.com/BuilderH7X/endstone-manager/releases)
 
-Endstone Manager’s Surprise Update adds an Optimization Center, an authorized content importer and verified game-rule controls. Check the release notes for tested Windows and Linux features. [Project releases](https://github.com/BuilderH7X/endstone-manager/releases)
+## Social announcement
+
+Endstone Manager v1.1.0 (The Surprise Update) adds a Performance Optimization Center, authorized content importer, reviewed Windows LeviLamina setup, and verified game-rule controls in native C++20 / Qt 6. See the release notes for tested Windows and Linux scopes: [Project releases](https://github.com/BuilderH7X/endstone-manager/releases)
 

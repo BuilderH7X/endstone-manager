@@ -1,15 +1,15 @@
 # Changelog
 
-## 1.1.0 development
+## 1.1.0 — The Surprise Update
 
-- Added the Optimization Center with saved advisor comparison, add-on inspection and Windows pack archive processing.
-- Added the Extensions and Import centers, the LeviMC Catalogue, the verified content download queue and an Update Center.
-- Added connection preflight, game-rule editing with server readback, package dependency review and twelve navigation languages.
-- Set 250 ms as the default for new telemetry settings. Existing intervals carry forward.
-- Fixed offline backup type selection and verified restoration of a live Endstone database backup.
-- Added an experimental Overworld preparation interface. Original LeviLamina mod binary compatibility remains unverified.
+- Added the Performance Optimization Center with schema-checked Optimizer v1.0.0 advisor report viewing/comparison, CPU topology and backup-backed hardware autotuning, add-on source inspection, Windows BRARCHIVE pack optimization, and experimental Overworld preparation controls.
+- Added the Extensions and Import centers, the LeviMC Catalogue with bounded 7-day offline caching (and up to 16 thumbnails), the verified asynchronous HTTPS download queue with HTTP range pause/resume, and the Update Center.
+- Added Windows x64 Lip 0.48.0 Quick Setup and managed launches for pinned LeviLamina 26.60.14 (Bedrock 1.26.60.6), while keeping original LeviLamina DLL compatibility on Endstone disabled and keeping the opt-in C++ source adapter experimental.
+- Added read-only connection preflight, five confirmed-runtime game-rule controls with session readback, package dependency trees, sanitized F12 diagnostic exports, and twelve navigation languages (including Arabic RTL).
+- Set 250 ms as the default telemetry sampling interval for new settings (`1,000 ms` minimum while minimized; existing intervals preserved), improved transition rendering to eliminate light-grey flashes, and verified two-pass authenticated Bedrock player join/quit tracking on Windows.
+- Fixed offline backup type selection and verified restoration of a live Endstone database backup (live save holds remain disabled on LeviLamina).
 
-[Development and verification checklist](docs/surprise-update-checklist.md)
+[Verification checklist](docs/surprise-update-checklist.md) · [Validation report](docs/surprise-validation-report.md)
 
 ## 1.0.1
 

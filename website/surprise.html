@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1117">
-  <meta name="description" content="Endstone Manager Surprise Update development preview and verified Minecraft Bedrock server management features.">
+  <meta name="description" content="Endstone Manager v1.1.0 Surprise Update: Optimization Center, Extensions, native LeviLamina setup, 250 ms telemetry, and verified Bedrock server management.">
   <title>Surprise Update · Endstone Manager</title>
   <link rel="icon" href="assets/favicon.ico">
   <link rel="stylesheet" href="styles.css">
@@ -23,12 +23,12 @@
   <main id="main">
     <section class="hero surprise-hero">
       <div class="intro">
-        <p class="eyebrow">v1.1.0 development preview</p>
+        <p class="eyebrow">v1.1.0 · The Surprise Update</p>
         <h1>The Surprise <em>Update</em></h1>
-        <p>Review server performance, find add-ons, and manage backups from the Endstone Manager desktop app.</p>
+        <p>Review server performance, inspect add-ons, manage content, and automate backups from the native C++20 / Qt 6 Endstone Manager desktop app.</p>
         <div class="actions">
-          <a class="primary" href="#tools">Explore the update</a>
-          <a class="secondary" href="https://github.com/BuilderH7X/endstone-manager/releases/latest">Download stable</a>
+          <a class="primary" href="https://github.com/BuilderH7X/endstone-manager/releases/latest">Download v1.1.0</a>
+          <a class="secondary" href="#tools">Explore the update</a>
         </div>
       </div>
       <figure class="hero-window">
@@ -39,10 +39,10 @@
     <section class="section" id="tools">
       <h2>Server tools in the update</h2>
       <div class="feature-grid">
-        <article><h3>Optimization Center</h3><p>Review real Optimizer exports, compare compatible reports, and inspect local add-on source. On Windows, the Toolkit can create reviewed BRARCHIVE copies.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/codex/surprise-stage-f/docs/surprise-performance-tools.md">Read the performance guide ↗</a></article>
-        <article><h3>Content and extensions</h3><p>Enable the bundled Import Center and LeviMC Catalogue when you need them. Review authorized packages and manage HTTPS downloads with optional SHA-256 verification.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/codex/surprise-stage-f/docs/surprise-content-ecosystem.md">Review the content workflows ↗</a></article>
-        <article><h3>Telemetry and recovery</h3><p>New installations start with 250 ms telemetry sampling. Review real measurements and choose your interval. Restore live Endstone database backups while the server is offline.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/codex/surprise-stage-f/docs/surprise-stage-a-validation.md">Review telemetry measurements ↗</a></article>
-        <article><h3>Server management</h3><p>Review connection diagnostics, confirm changes to supported game rules, and choose from twelve navigation languages. Full translation coverage is in progress.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/codex/surprise-stage-f/docs/surprise-update-checklist.md">See feature status ↗</a></article>
+        <article><h3>Optimization Center</h3><p>Review real Optimizer v1.0.0 exports, compare compatible reports, and inspect local add-on source. On Windows, the Toolkit can create reviewed BRARCHIVE copies.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/surprise-performance-tools.md">Read the performance guide ↗</a></article>
+        <article><h3>Content and extensions</h3><p>Enable the bundled Import Center and LeviMC Catalogue when you need them. Review authorized packages and manage HTTPS downloads with optional SHA-256 verification.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/surprise-content-ecosystem.md">Review the content workflows ↗</a></article>
+        <article><h3>Telemetry and recovery</h3><p>New installations start with 250 ms telemetry sampling. Review real measurements and choose your interval. Restore live Endstone database backups while the server is offline.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/surprise-stage-a-validation.md">Review telemetry measurements ↗</a></article>
+        <article><h3>Server management</h3><p>Review connection diagnostics, confirm changes to supported game rules, inspect dependency trees, and choose from twelve navigation languages.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/surprise-update-checklist.md">See feature status ↗</a></article>
       </div>
     </section>
     <section class="section" aria-label="Development screenshots">
@@ -55,13 +55,14 @@
       <h2>Measured in controlled tests</h2>
       <dl class="evidence-grid">
         <div><dt>250 ms sampling</dt><dd><strong>0.130%</strong><span>Mean Manager CPU as a share of Windows host capacity, versus 0.065% at 1,000 ms in a short companion test.</span><a href="https://github.com/BuilderH7X/endstone-manager/actions/runs/49173600053">Windows telemetry run ↗</a></dd></div>
+        <div><dt>30-minute Endstone soak</dt><dd><strong>20.00 TPS</strong><span>Held across all 30 minute readings on Windows (0.055–0.440 MSPT, 0.0% CPU), plus two authenticated Bedrock client joins/quits.</span><a href="https://github.com/BuilderH7X/endstone-manager/actions/runs/49245685058">Windows 30-min soak ↗</a></dd></div>
         <div><dt>Live database backup</dt><dd><strong>2,983 ms</strong><span>Windows save hold and release. The fixture reopened the database after an offline restore.</span><a href="https://github.com/BuilderH7X/endstone-manager/actions/runs/49230350854">Windows backup run ↗</a></dd></div>
         <div><dt>LeviMC catalogue</dt><dd><strong>148 entries</strong><span>Windows server packages returned by the public feed in the Linux verification run.</span><a href="https://github.com/BuilderH7X/endstone-manager/actions/runs/49231201369">Linux catalogue run ↗</a></dd></div>
       </dl>
     </section>
     <section class="section split" id="compatibility">
       <div><h2>Endstone</h2><p>Manager runtime tests use Endstone 0.11.17 and Bedrock 1.26.70.3. Windows and Linux can manage the supported server processes. The verified native Manager companion is for Windows.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/compatibility.md">Stable compatibility matrix ↗</a></div>
-      <div><h2>LeviLamina</h2><p>Windows x64 tests verified reviewed Lip setup, two managed launches, console replies and a saved world reopened on restart. An experimental C++ source adapter ran on Windows Endstone. Original LeviLamina mod binaries remain disabled on Endstone.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/codex/surprise-stage-f/docs/surprise-compatibility-evidence.md">See the verified compatibility ↗</a></div>
+      <div><h2>LeviLamina</h2><p>Windows x64 tests verified reviewed Lip setup, two managed launches, console replies and a saved world reopened on restart. An experimental C++ source adapter ran on Windows Endstone. Original LeviLamina mod binaries remain disabled on Endstone.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/surprise-compatibility-evidence.md">See the verified compatibility ↗</a></div>
     </section>
     <section class="section split">
       <div><h2>Install Manager</h2><p>Download the stable Windows x64 installer or portable ZIP, or the Linux x86-64 archive. See the installation guide for prerequisites and setup.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/installation.md">Installation guide ↗</a></div>

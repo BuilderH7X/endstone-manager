@@ -26,11 +26,34 @@ The same hosted runner executed the published v1.0.1 portable build and the v1.1
 
 The 2,667 ms difference between stable export runs shows why this test does not establish a general export speedup. The comparison covers one offscreen runner and an identical synthetic console workload. [Paired benchmark log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49241172063)
 
-## Real 15-minute Endstone soaks
+A follow-up paired Windows comparison (`5ed89b3`) ran both the console workload and a 3-server offscreen UI stress fixture in `stable-A`, `current-A`, `current-B`, `stable-B` order. On attempt 1, all four UI fixtures passed (47–48 ms setup, 8.0–8.2% host CPU, 50.6–50.8 MiB final working set, 129–157 ms longest cycle on v1.0.1 vs 48 ms setup, 11.5–12.2% CPU, 53.3–53.4 MiB, 139–221 ms on development), while `stable-A` console failed the disk rotation/drop assertion after a 659 ms burst (vs 653 ms on `stable-B`, 662 and 646 ms with zero drops on development). On attempt 2, all four console and UI stress runs passed:
 
-Manager sent a console `list` command every 15 seconds to the same idle Endstone session and checked that process telemetry continued without sample drops. Linux completed all 60 intervals. The reported server working set went from 631.0 to 632.0 MiB and Manager from 63.4 to 63.6 MiB. [Linux log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240791362)
+| Build and run | Burst (65,000) | JSON export (50,000) | UI startup | UI longest cycle | UI working set | UI CPU |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| v1.0.1 A | 825 ms | 1,064 ms | 61 ms | 149 ms | 42.3 to 51.5 MiB | 11.5% |
+| Development A | 843 ms | 1,074 ms | 63 ms | 171 ms | 43.3 to 54.0 MiB | 15.6% |
+| Development B | 832 ms | 1,007 ms | 64 ms | 163 ms | 43.6 to 53.4 MiB | 15.5% |
+| v1.0.1 B | 830 ms | 1,007 ms | 58 ms | 153 ms | 42.3 to 50.4 MiB | 11.8% |
 
-The Windows companion reported 20.00 TPS at all 15 one-minute readings and MSPT ranged from 0.129 to 0.224. Server private commit went from 418.1 to 418.8 MiB, while the resident working set fell from 437.3 to 52.6 MiB. Manager working set went from 54.2 to 16.4 MiB. These runs used an idle world with zero connected players. [Windows log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240796577)
+Console burst throughput (77,106–78,788 rows/s, zero disk drops) and JSON export times are essentially equal between v1.0.1 and v1.1.0. On the short 3-server UI stress fixture, development used higher CPU (15.5–15.6% vs 11.5–11.8%) and slightly higher working set (53.4–54.0 vs 50.4–51.5 MiB), consistent with changing the default sampling interval for new configurations from 1,000 ms (`Qt::CoarseTimer`) to 250 ms (`Qt::PreciseTimer`) and compositing translucent outgoing frames to eliminate light-grey page-transition flashes. Do not extrapolate this short synthetic stress test into an across-the-board speedup claim. [Paired benchmark rerun](https://github.com/BuilderH7X/endstone-manager/actions/runs/49249182314)
+
+## Real 15-minute and 30-minute Endstone soaks
+
+Manager sent a console `list` command every 15 seconds to the same idle Endstone session and checked that process telemetry continued without sample drops. Linux completed all 60 intervals in 15 minutes. The reported server working set went from 631.0 to 632.0 MiB and Manager from 63.4 to 63.6 MiB. [Linux 15-minute log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240791362)
+
+The 15-minute Windows companion run reported 20.00 TPS at all 15 one-minute readings and MSPT ranged from 0.129 to 0.224. Server private commit went from 418.1 to 418.8 MiB, while the resident working set fell from 437.3 to 52.6 MiB. Manager working set went from 54.2 to 16.4 MiB. These runs used an idle world with zero connected players. [Windows 15-minute log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240796577)
+
+Extended 30-minute real idle Endstone soaks at commit `f4fedd2` also passed on both platforms:
+- **Linux 30-minute soak:** Server working set stayed steady from 622.3 to 623.5 MiB and Manager from 45.1 to 47.3 MiB, at 0.0–1.0% CPU (gameplay readings unavailable on Linux). [Linux 30-minute log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245690134)
+- **Windows 30-minute soak:** Companion reported 20.00 TPS at every minute reading with 0.055–0.440 MSPT, server private commit 415.3 to 417.2 MiB (working set 434.9 to 52.7 MiB), Manager 30.7 to 16.4 MiB, and 0.0% CPU share, followed by post-restore recovery at 20.00 TPS and 0.461 MSPT. [Windows 30-minute log](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245685058)
+
+Extended two-hour Linux ten-fixture UI soaks (`49246480127` baseline and `49248736650` instrumented for sample-cap/time-window retention and anonymous resident memory) remain in progress and must be reviewed before publishing v1.1.0.
+
+## Connected-player, source adapter, and foreign-DLL checks
+
+- **Connected-player acceptance (`2a97a7a`):** Using the SHA-256-verified Windows portable and companion candidate packages ([build 49248971554](https://github.com/BuilderH7X/endstone-manager/actions/runs/49248971554)) on Windows Endstone 0.11.17 / Bedrock 1.26.70.3, an authenticated local Bedrock client completed two consecutive join and disconnect cycles against a disposable allowlisted server. Manager verified live `0 → 1 → 0` player counts, stable player identity, authenticated companion direct-message responses on both joins, temporary allowlist cleanup, and clean server shutdown (exit code 0).
+- **Foreign native DLL rejection (`3e13c99`):** Using the Windows portable artifact from [build 49250018165](https://github.com/BuilderH7X/endstone-manager/actions/runs/49250018165) (`b4e2240`), `EndstoneManager.exe --content-test` rejected genuine Windows x64 `LeviAntiCheat.dll` (`8a3ca82338bfe6864f75ca43847a085a6600a94f217ce455a11a2a2c2c9836bc`) and `LeviLamina.dll` (`d43e65b2d8a5b116cbc73a538ac10f4969fd3a208a32a02dbcba5aa9cab50c1e`) before writing any plugin files or loading the binaries into Endstone (both exited 0).
+- **Opt-in C++ source adapter (`99573e3`):** A Windows CI rerun verified `ManagerSourceFixture v0.1.0` load, enable, disable, and reload cycles alongside `ManagerBridge v0.6.0` and `Phase6Python v1.0.0` on real Endstone 0.11.17. [Source adapter rerun](https://github.com/BuilderH7X/endstone-manager/actions/runs/49248602807)
 
 ## First v1.1.0 candidate
 
