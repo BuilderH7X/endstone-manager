@@ -36,7 +36,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | --- | --- |
 | 15. Add LeviLamina as a fully supported server loader | The import wizard can identify and register the Windows x64 layout. Live launch and management verification pending. |
 | 16. Loader-aware Quick Setup | Windows Quick Setup previews a pinned Lip plan and stages installation after explicit terms acceptance. Real install and live runtime verification pending. |
-| 17. Optional Endstone Optimizer installation | Stable package selection and legacy report reading passed on Windows and Linux with and without Optimizer. The verified selection is on Manager main. The package page can install or update the pinned stable release. Existing plugin removal retains its data. Live upgrade and removal tests are queued. |
+| 17. Optional Endstone Optimizer installation | Stable package selection and legacy report reading passed on Windows and Linux with and without Optimizer. The verified selection is on Manager main. The package page installs or updates pinned v1.0.0. Real Windows and Linux tests upgraded 0.9.0 and removed 1.0.0 while retaining the configuration and report directory. |
 | 18. Optional LeviOptimize installation | Windows server 0.18.0 archive and 26.60.* dependency verified. Runtime and module conflict checks pending. |
 | 19. Optional LeviAntiCheat installation | Windows server 0.18.0 archive and 26.60.* dependency verified. Runtime, configuration and updates pending. |
 | 20. Optional LeviStone support | Upstream v0.11.15-post.1 documents Python plugins on LeviLamina. Live verification pending. |
