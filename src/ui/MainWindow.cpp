@@ -122,6 +122,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     stack_->setObjectName("pageStack");
     pageLayout->addWidget(stack_);
     transition_ = new PageTransition(pageHost);
+    transition_->setObjectName("pageTransition");
     workspace->addWidget(pageHost, 1);
     shellLayout->addLayout(workspace, 1);
     shellLayout->addWidget(makeStatusBar());

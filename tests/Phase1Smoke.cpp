@@ -136,17 +136,19 @@ int runPhase1SmokeTest(const QString &fixture)
         }
 
         if (capture) {
+            const auto *transition = window.findChild<QWidget *>("pageTransition");
+            if (!transition) return fail("page transition widget is missing");
             window.findChild<QToolButton *>("performanceNav")->click();
             auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
             if (!optimization) return fail("Optimization Center entry is missing");
             optimization->click();
             if (!waitFor([&] { return stack->currentWidget()->property("pageIndex").toInt() == static_cast<int>(Page::Optimization)
-                && stack->currentWidget()->findChild<QPlainTextEdit *>("optimizationAdvisorReport"); })
+                && stack->currentWidget()->findChild<QPlainTextEdit *>("optimizationAdvisorReport") && !transition->isVisible(); })
                 || !window.grab().save(screenshots.filePath("surprise-optimization-center.png")))
                 return fail("could not capture the Optimization Center");
             window.findChild<QToolButton *>("extensionsNav")->click();
-            QApplication::processEvents();
-            if (!window.grab().save(screenshots.filePath("surprise-extensions.png")))
+            if (!waitFor([&] { return !transition->isVisible(); })
+                || !window.grab().save(screenshots.filePath("surprise-extensions.png")))
                 return fail("could not capture Extensions");
         }
         window.findChild<QToolButton *>("settingsNav")->click();
