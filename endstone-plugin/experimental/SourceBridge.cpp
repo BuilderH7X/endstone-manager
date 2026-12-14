@@ -6,7 +6,7 @@
 #include <fstream>
 
 namespace {
-class SourceBridgeFixture final : public endstone::Plugin {
+class SourceBridgeFixture : public endstone::Plugin {
 public:
     void onLoad() override
     {
