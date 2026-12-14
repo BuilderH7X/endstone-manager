@@ -175,6 +175,8 @@ QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
         }
     }
     QList<PluginInfo> result;
+    QSet<QString> present;
+    QHash<QString, QStringList> required;
     for (const auto &directory : mods.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::Name)) {
         if (result.size() >= 500) break;
         const auto relative = "mods/" + directory;
@@ -193,7 +195,23 @@ QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
         mod.status = QStringLiteral("Manifest present");
         mod.compatibility = QStringLiteral("Requires Runtime Verification");
         const auto type = manifest.value("type").toString();
-        if (type == "native" || type == "preload-native") {
+        const auto dependencies = [&](const char *key, QStringList &list, bool checkPresence) {
+            for (const auto &value : manifest.value(QString::fromLatin1(key)).toArray()) {
+                if (list.size() >= 64) break;
+                const auto dep = value.toObject();
+                const auto name = dep.value("name").toString().left(120);
+                const auto version = dep.value("version").toString().left(120);
+                if (name.isEmpty()) continue;
+                list.append(version.isEmpty() ? name : name + " " + version);
+                if (checkPresence) required[mod.path].append(name);
+            }
+        };
+        dependencies("dependencies", mod.requiresPlugins, true);
+        dependencies("optionalDependencies", mod.optionalPlugins, false);
+        if (type == "preload-native") mod.type = QStringLiteral("LeviLamina preload component");
+        if (mod.name != directory) {
+            mod.error = QStringLiteral("The declared mod name does not match the directory.");
+        } else if (type == "native" || type == "preload-native") {
             const auto entry = manifest.value("entry").toString();
             const auto binary = relative + '/' + entry;
             if (entry.isEmpty() || !entry.endsWith(".dll", Qt::CaseInsensitive)
@@ -206,7 +224,14 @@ QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
         } else {
             mod.warnings.append(QStringLiteral("Native inventory could not verify this mod type."));
         }
+        if (mod.error.isEmpty()) present.insert(mod.name);
         result.append(std::move(mod));
+    }
+    for (auto &mod : result) {
+        for (const auto &name : required.value(mod.path)) {
+            if (!present.contains(name))
+                mod.warnings.append(QStringLiteral("Required mod not found on disk: %1").arg(name));
+        }
     }
     return result;
 }

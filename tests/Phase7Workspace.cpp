@@ -108,14 +108,15 @@ int runPhase7Workspace()
     if (!QDir().mkpath(modDirectory) || !QDir().mkpath(levi.filePath(".lip"))
         || !content::saveBytes(QDir(modDirectory).filePath("test.dll"), dll)
         || !content::saveBytes(QDir(modDirectory).filePath("manifest.json"),
-            R"({"name":"FixtureMod","entry":"test.dll","version":"1.2.3","type":"native"})")
+            R"({"name":"FixtureMod","entry":"test.dll","version":"1.2.3","type":"native","dependencies":[{"name":"MissingMod","version":"^2.0.0"}]})")
         || !content::saveBytes(levi.filePath(".lip/state.json"),
             R"({"format":4,"side":"server","platform":"win-x64","packages":[{"manifest":{"id":"github.com/example/FixtureMod"},"files":["mods/FixtureMod/manifest.json"]}]})"))
         return fail("Could not write the LeviLamina inventory fixture.");
     const auto mods = content::installedPlugins(leviDefinition, {});
     const auto match = std::ranges::find_if(mods, [](const auto &mod) { return mod.name == "FixtureMod"; });
     if (match == mods.end() || match->version != "1.2.3" || !match->error.isEmpty()
-        || match->source != "github.com/example/FixtureMod" || match->compatibility != "Requires Runtime Verification")
+        || match->source != "github.com/example/FixtureMod" || match->compatibility != "Requires Runtime Verification"
+        || match->requiresPlugins != QStringList{"MissingMod ^2.0.0"} || match->warnings.isEmpty())
         return fail("LeviLamina inventory lost on-disk metadata or overstated verification.");
     const QByteArray reviewedPlan(
         "Dry run: would install bds 1.26.60 (3382 files)\n"

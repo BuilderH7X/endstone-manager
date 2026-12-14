@@ -50,9 +50,9 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | Brief item | Status |
 | --- | --- |
 | 25. Major experimental feature | Pending |
-| 26. Research actual compatibility barriers | Pending |
+| 26. Research actual compatibility barriers | Pinned loader API, allocator, lifecycle, thread ownership and runtime differences reviewed. See [bridge feasibility](surprise-bridge-feasibility.md). |
 | 27. Compatibility bridge development stages | Pending |
-| 28. LeviOptimize and LeviAntiCheat bridge testing | Pending |
+| 28. LeviOptimize and LeviAntiCheat bridge testing | Exact packages inventoried. Current Endstone and LeviLamina builds target different Bedrock releases. Binary runtime tests pending. |
 | 29. Bridge safety and completion gate | Pending |
 
 ## Stage D EXTENSIONS AND CONTENT ECOSYSTEM
