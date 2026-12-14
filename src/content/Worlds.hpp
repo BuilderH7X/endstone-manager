@@ -12,6 +12,7 @@ struct BedrockWorld {
 };
 
 enum class WorldAction { Import, Export, Duplicate, Rename, Activate, Snapshot, Restore, Remove, ConfigureNew };
+bool isBedrockWorldDirectory(const QString &directory);
 QList<BedrockWorld> discoverWorlds(const ServerDefinition &server, const std::atomic_bool *cancel = nullptr);
 QStringList worldSnapshots(const ServerDefinition &server, const QString &name);
 QStringList worldPackWarnings(const ServerDefinition &server, const QString &name, bool localOnly = false);

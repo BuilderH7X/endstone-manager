@@ -14,6 +14,7 @@
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
 #include "ui/pages/ContentPage.hpp"
+#include "ui/pages/ImportPage.hpp"
 #include "ui/pages/ConfigurationPage.hpp"
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/Files.hpp"
@@ -394,6 +395,11 @@ QWidget *MainWindow::makePage(Page page)
         page->setAppearance(theme_, animationsEnabled());
         return page;
     }
+    if (page == Page::ImportCenter) {
+        auto *imports = new ImportPage(manager_);
+        imports->setAppearance(theme_, animationsEnabled());
+        return imports;
+    }
     if (page == Page::Plugins || page == Page::Addons) {
         auto *content = new ContentPage(manager_, page == Page::Addons);
         content->setAppearance(theme_, animationsEnabled());
@@ -470,6 +476,8 @@ void MainWindow::applyAppearance()
     for (const auto page : {Page::Plugins, Page::Addons})
         if (auto *content = dynamic_cast<ContentPage *>(pages_[static_cast<int>(page)]))
             content->setAppearance(theme_, animationsEnabled());
+    if (auto *imports = static_cast<ImportPage *>(pages_[static_cast<int>(Page::ImportCenter)]))
+        imports->setAppearance(theme_, animationsEnabled());
     if (auto *performance = dynamic_cast<ServerPerformance *>(pages_[static_cast<int>(Page::Performance)]))
         performance->setAppearance(theme_, animationsEnabled());
     updateStatus();
@@ -628,7 +636,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
     }
     const auto *files = static_cast<FilesPage *>(pages_[static_cast<int>(Page::Files)]);
     const auto *worlds = static_cast<WorldsPage *>(pages_[static_cast<int>(Page::Worlds)]);
-    if ((files && files->busy()) || (worlds && worlds->busy())) {
+    const auto *imports = static_cast<ImportPage *>(pages_[static_cast<int>(Page::ImportCenter)]);
+    if ((files && files->busy()) || (worlds && worlds->busy()) || (imports && imports->applying())) {
         event->ignore();
         showToast(tr("Finish or cancel the file or world operation before closing."));
         return;

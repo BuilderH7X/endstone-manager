@@ -269,7 +269,10 @@ QString extractZip(const QString &archive, const QString &directory, const Archi
 QStringList zipContents(const QString &source, QString &error, const ArchiveLimits &limits)
 {
     Archive archive;
-    if (!archive.open(source)) { error = QStringLiteral("Invalid ZIP archive."); return {}; }
+    if (!archive.open(source, qMax(1024 * MiB, limits.totalBytes))) {
+        error = QStringLiteral("Invalid ZIP archive or archive exceeds the size limit.");
+        return {};
+    }
     QList<Entry> entries;
     Budget budget;
     error = inspect(archive, entries, limits, budget);

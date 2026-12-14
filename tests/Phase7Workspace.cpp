@@ -1,4 +1,6 @@
 #include "content/ContentTransaction.hpp"
+#include "content/ImportReview.hpp"
+#include "content/PackageArchive.hpp"
 #include "content/ServerFiles.hpp"
 #include "content/Worlds.hpp"
 #include "content/Plugins.hpp"
@@ -195,6 +197,22 @@ int runPhase7Workspace()
         || content::discoverWorlds(server).size() != 2)
         return fail("World export/import, activation, rename, snapshot restore, or removal failed.");
     std::fprintf(stderr, "Synthetic world discovery, transfer and snapshot operations: %lld ms\n", static_cast<long long>(clock.elapsed()));
+    const auto templatePath = temp.filePath("reviewed-template.mctemplate");
+    if (!QFile::copy(destination, templatePath)) return fail("Could not copy the world template fixture.");
+    const auto originalHash = content::sha256File(templatePath);
+    const auto inspected = content::inspectImport(templatePath, server);
+    if (inspected.kind != content::ImportReview::Kind::World || !inspected.error.isEmpty()
+        || !content::applyImport(inspected, server, "Reviewed template").isEmpty()
+        || !content::isBedrockWorldDirectory(root.filePath("worlds/Reviewed template"))
+        || content::applyImport(inspected, server, "Reviewed template").isEmpty()
+        || content::sha256File(templatePath) != originalHash
+        || readServerProperties(server.directory).value("level-name") != "Renamed")
+        return fail("Template review did not preserve the source and existing active world.");
+    const auto protectedBundle = temp.filePath("protected-index-fixture.zip");
+    const auto marker = temp.filePath("contents.json");
+    if (!content::saveBytes(marker, "{}") || !content::writeZip(protectedBundle, temp.path(), {"contents.json"}).isEmpty()
+        || content::inspectImport(protectedBundle, server).error.isEmpty())
+        return fail("The universal review accepted an archive with a protected-content index.");
     clock.restart();
     if (bundledArtwork(":/artwork/dashboard_landscape.jpg", {780, 260}, 2.0).isNull()
         || !bundledArtwork(":/artwork/missing.jpg", {200, 200}).isNull())
@@ -226,7 +244,7 @@ int runPhase7Workspace()
     window.show();
     QApplication::processEvents();
     const Page pages[]{Page::Dashboard, Page::Console, Page::Servers, Page::Players, Page::Plugins, Page::Addons,
-        Page::Performance, Page::Configuration, Page::Worlds, Page::Files, Page::Settings};
+        Page::Performance, Page::Configuration, Page::Worlds, Page::Files, Page::Settings, Page::ImportCenter};
     for (const auto page : pages) {
         auto *nav = window.findChild<QToolButton *>(pageIcon(page) + "Nav");
         if (!nav || !nav->isVisible()) return fail("Navigation button unavailable.");

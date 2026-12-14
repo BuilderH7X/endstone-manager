@@ -84,6 +84,8 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ConsoleSettings.cpp
     src/ui/pages/CompanionSettings.cpp
     src/ui/pages/ConsoleView.cpp
+    src/content/ImportReview.cpp
+    src/ui/pages/ImportPage.cpp
     src/ui/pages/ContentPage.cpp
     src/ui/pages/ConfigurationPage.cpp
     src/ui/pages/ServerPerformance.cpp

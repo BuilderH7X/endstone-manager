@@ -51,6 +51,11 @@ QString worldCopy(const QString &from, const QString &to, const std::atomic_bool
 }
 }
 
+bool isBedrockWorldDirectory(const QString &directory)
+{
+    return isWorld(directory);
+}
+
 QStringList worldSnapshots(const ServerDefinition &server, const QString &name)
 {
     QStringList result;
