@@ -10,6 +10,7 @@
 #include <QLockFile>
 #include <QLoggingCategory>
 #include <QScopedValueRollback>
+#include <QRegularExpression>
 #include <QCoreApplication>
 #include <QSysInfo>
 #include <QTemporaryDir>
@@ -31,12 +32,15 @@ std::mutex instanceMutex;
 Diagnostics *instance = nullptr;
 QtMessageHandler previousHandler = nullptr;
 
-QByteArray line(const Diagnostics::Event &event)
+QByteArray line(const Diagnostics::Event &event, bool includeMessage = true)
 {
+    static const QRegularExpression publicCode(QStringLiteral("^[A-Z]{2,12}-[0-9]{3}$"));
     QJsonObject record{
         {"time", event.time.toString(Qt::ISODateWithMs)}, {"level", Diagnostics::name(event.level)},
-        {"component", Diagnostics::name(event.area)}, {"code", event.code}, {"message", event.message}
+        {"component", Diagnostics::name(event.area)},
+        {"code", includeMessage || publicCode.match(event.code).hasMatch() ? event.code : QStringLiteral("GENERAL")}
     };
+    if (includeMessage) record.insert("message", event.message);
     if (event.durationMs >= 0) record.insert("durationMs", event.durationMs);
     return QJsonDocument(record).toJson(QJsonDocument::Compact) + '\n';
 }
@@ -250,7 +254,7 @@ QString Diagnostics::name(Level level)
 QString Diagnostics::name(Area area)
 {
     static constexpr std::array names{"Application", "Interface", "Server", "Setup", "Companion", "Monitoring",
-                                      "Maintenance", "Audio", "Qt"};
+                                      "Maintenance", "Audio", "Downloads", "Extensions", "Qt"};
     return QString::fromLatin1(names.at(static_cast<size_t>(area)));
 }
 
@@ -270,7 +274,7 @@ QString Diagnostics::exportBundle(const QString &destination, bool system, bool 
     }
     if (events) {
         QByteArray bytes;
-        for (const auto &event : snapshot().events) bytes += line(event);
+        for (const auto &event : snapshot().events) bytes += line(event, false);
         if (!content::saveBytes(staging.filePath("diagnostics.jsonl"), bytes))
             return QObject::tr("Could not write the diagnostic events.");
         paths.append("diagnostics.jsonl");

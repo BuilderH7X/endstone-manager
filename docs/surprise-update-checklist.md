@@ -95,7 +95,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 53. Graphical gamerule editor | Configuration includes five searchable native controls, bounded numeric input, explicit confirmation, and session-scoped readback. Local disposable Windows BDS confirmed Boolean and numeric writes and restoration. Manager-hosted runtime verification is pending. |
 | 54. Dependency graph | Add-ons, Endstone Plugins and LeviLamina Mods show declared direct and reverse edges, version constraints, installed providers and known conflicts. Endstone removal or disable confirmation includes known dependent plugins. |
 | 55. Multilingual support | Pending |
-| 56. Advanced diagnostics | Pending |
+| 56. Advanced diagnostics | F12 adds the active loader, runtime, companion and backup status, plus filtered setup, download and extension events. Local support ZIPs contain bounded event codes and timings with no free-text messages or configuration. |
 | 57. Backup and recovery improvements | Pending |
 
 ## Stage G VISUAL POLISH, TESTING AND RELEASE

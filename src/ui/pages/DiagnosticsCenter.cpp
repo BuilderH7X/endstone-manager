@@ -74,8 +74,12 @@ void showDiagnosticsCenter(QWidget *parent, std::function<QString()> overview)
     sections->addTab(tr("Performance"));
     sections->addTab(tr("Audio"));
     sections->addTab(tr("Recovery and maintenance"));
+    sections->addTab(tr("Setup"));
+    sections->addTab(tr("Downloads"));
+    sections->addTab(tr("Extensions"));
     const QList<int> areaByTab{0, 1 + int(Diagnostics::Area::Server), 1 + int(Diagnostics::Area::Companion),
-        1 + int(Diagnostics::Area::Monitoring), 1 + int(Diagnostics::Area::Audio), 1 + int(Diagnostics::Area::Maintenance)};
+        1 + int(Diagnostics::Area::Monitoring), 1 + int(Diagnostics::Area::Audio), 1 + int(Diagnostics::Area::Maintenance),
+        1 + int(Diagnostics::Area::Setup), 1 + int(Diagnostics::Area::Downloads), 1 + int(Diagnostics::Area::Extensions)};
     QObject::connect(sections, &QTabBar::currentChanged, component, [component, areaByTab](int index) {
         component->setCurrentIndex(areaByTab.value(index));
     });
@@ -188,7 +192,7 @@ void showDiagnosticsCenter(QWidget *parent, std::function<QString()> overview)
         QVBoxLayout form(&preview);
         QLabel description(tr("Choose which files to include in the local ZIP."));
         QCheckBox system(tr("Application version, Qt version and operating system"));
-        QCheckBox events(tr("Recent sanitized manager diagnostic events"));
+        QCheckBox events(tr("Recent diagnostic codes, time, severity and duration"));
         system.setChecked(true);
         events.setChecked(true);
         QPushButton save(tr("Choose destination"));

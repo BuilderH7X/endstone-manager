@@ -8,7 +8,7 @@
 class Diagnostics {
 public:
     enum class Level { Trace, Debug, Info, Notice, Warning, Error, Critical, Fatal };
-    enum class Area { Application, Interface, Server, Setup, Companion, Monitoring, Maintenance, Audio, Qt };
+    enum class Area { Application, Interface, Server, Setup, Companion, Monitoring, Maintenance, Audio, Downloads, Extensions, Qt };
     struct Event {
         QDateTime time;
         Level level;

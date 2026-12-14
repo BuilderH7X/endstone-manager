@@ -1,4 +1,5 @@
 #include "services/Downloads.hpp"
+#include "services/Diagnostics.hpp"
 #include <QEventLoop>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -35,6 +36,10 @@ NetResult downloadHttps(const QUrl &url, qint64 limit)
     if (!reply->isFinished()) loop.exec();
     if (reply->error() != QNetworkReply::NoError && result.error.isEmpty()) result.error = reply->errorString();
     if (reply->url().scheme() != "https") result.error = "The final download URL must use HTTPS.";
-    if (!result.error.isEmpty()) result.bytes.clear();
+    if (!result.error.isEmpty()) {
+        result.bytes.clear();
+        Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Downloads, "DL-001",
+                            "A package download failed. Review the details in the requesting page.");
+    }
     return result;
 }

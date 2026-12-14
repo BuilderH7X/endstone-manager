@@ -459,6 +459,8 @@ QWidget *MainWindow::makePage(Page page)
                 auto *&page = pages_[static_cast<int>(extension.page)];
                 if (value != "enabled" && page && static_cast<ExtensionPage *>(page)->busy()) {
                     status->setText(tr("Wait for the current extension operation to finish."));
+                    Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Extensions, "EXT-001",
+                                        "An extension state change was deferred during active work.");
                     return;
                 }
                 if (value != "enabled" && page) {
@@ -467,6 +469,8 @@ QWidget *MainWindow::makePage(Page page)
                     page = nullptr;
                 }
                 settings_.setValue(extension.key, value);
+                Diagnostics::record(Diagnostics::Level::Info, Diagnostics::Area::Extensions, "EXT-002",
+                                    "A bundled extension state changed.");
                 sidebar_->setPageAvailable(extension.page, value == "enabled");
                 render();
             };
@@ -664,12 +668,18 @@ void MainWindow::openDiagnostics()
     showDiagnosticsCenter(this, [this] {
         const auto data = monitoring_.diagnostics();
         const auto *server = manager_.active();
-        const auto state = server ? server->status() : tr("No server selected");
-        return tr("Manager CPU %1  ·  RAM %2  ·  Workers %3  ·  Sampling %4 ms  ·  Audio %5\n%6  ·  %7")
-            .arg(formatPercent(data.cpu), formatBytes(data.manager.workingSet))
+        const auto manager = tr("Manager %1 · CPU %2 · RAM %3 · Workers %4 · Sampling %5 ms · Audio %6")
+            .arg(QCoreApplication::applicationVersion(), formatPercent(data.cpu), formatBytes(data.manager.workingSet))
             .arg(QThreadPool::globalInstance()->activeThreadCount()).arg(data.workerMs, 0, 'f', 1)
-            .arg(sounds_->available() ? tr("available") : tr("unavailable"), state,
-                 server ? maintenance_.summary(server->definition().id) : QString{});
+            .arg(sounds_->available() ? tr("available") : tr("unavailable"));
+        if (!server) return manager + '\n' + tr("No server selected");
+        const auto &definition = server->definition();
+        const auto loader = !definition.leviLamina.isEmpty() ? tr("LeviLamina %1").arg(definition.leviLamina)
+            : !definition.endstone.isEmpty() ? tr("Endstone %1").arg(definition.endstone) : tr("Loader unavailable");
+        const auto bedrock = definition.minecraft.isEmpty() ? tr("Bedrock version unavailable")
+                                                            : tr("Bedrock %1").arg(definition.minecraft);
+        return manager + '\n' + tr("%1 · %2 · %3 · Companion %4\n%5")
+            .arg(loader, bedrock, server->status(), server->companion().status(), maintenance_.summary(definition.id));
     });
 }
 

@@ -455,7 +455,13 @@ void ServerInstaller::finish(const QString &error)
     stage_.reset();
     downloadingPython_ = false;
     archive_.setFileName({});
-    if (success)
+    if (success) {
+        Diagnostics::record(Diagnostics::Level::Info, Diagnostics::Area::Setup, "SETUP-002",
+                            "An Endstone runtime installation was verified.");
         emit progress(100, tr("Endstone verified"));
+    } else if (cancelled_) {
+        Diagnostics::record(Diagnostics::Level::Notice, Diagnostics::Area::Setup, "SETUP-003",
+                            "An Endstone runtime installation was cancelled.");
+    }
     emit complete(message, executable, args, installedVersion_, release_.minecraft);
 }

@@ -137,6 +137,10 @@ int runPhase9Polish()
         || !QFileInfo::exists(QDir(extracted).filePath("application.json"))
         || content::boundedRead(QDir(extracted).filePath("diagnostics.jsonl"), 1024 * 1024).contains("PRIVATE_FIXTURE_TOKEN"))
         return fail("Support bundle privacy or ZIP validation failed.");
+    const auto exported = content::boundedRead(QDir(extracted).filePath("diagnostics.jsonl"), 1024 * 1024);
+    const auto exportedEvent = QJsonDocument::fromJson(exported.split('\n').value(0)).object();
+    if (!exportedEvent.value("code").isString() || exportedEvent.contains("message"))
+        return fail("Support bundles must contain only structured diagnostic data.");
     const auto manifest = QJsonDocument::fromJson(content::boundedRead(":/audio/manifest.json", 10000)).object();
     const auto clips = manifest.value("durationMs").toObject();
     const auto rate = manifest.value("sampleRate").toInt();
