@@ -2,6 +2,7 @@
 #include "services/Downloads.hpp"
 #include "content/BedrockPacks.hpp"
 #include "content/ContentTransaction.hpp"
+#include "content/PackageArchive.hpp"
 
 #include <QBuffer>
 #include <QCoreApplication>
