@@ -470,6 +470,14 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             return failure("Optimizer upgrade did not replace the binary and preserve existing data.");
         std::fprintf(stderr, "Verified Optimizer 0.9.0 to 1.0.0 upgrade with original data.\n");
     }
+    const auto sourceBridge = qEnvironmentVariable("ENDSTONE_SOURCE_ADAPTER_FIXTURE");
+    if (!sourceBridge.isEmpty()) {
+        const auto configPath = QDir(config.directory).filePath("plugins/manager_source_fixture/fixture-label.txt");
+        const auto package = content::inspectPlugin(sourceBridge, server->definition());
+        if (!content::installPlugin(server->definition(), package, {}, "original source adapter fixture").isEmpty()
+            || !QDir().mkpath(QFileInfo(configPath).absolutePath()) || !content::saveBytes(configPath, "test configuration"))
+            return failure("Could not install the original source adapter fixture.");
+    }
     readiness.start();
     server->start();
     if (!until([&] { return server->state() == State::Online || !server->running(); }, 218000)
@@ -494,6 +502,12 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         return failure("Quick Setup runtime identity differed from the verified BDS build.");
     if (bridgeDll.isEmpty() && !verifyDiscovery())
         return failure("Companion-free Bedrock discovery did not return live NetherNet metadata.");
+    if (!sourceBridge.isEmpty()
+        && (!until([&] { return containsLog(*server, "Source adapter fixture enabled"); })
+            || !containsLog(*server, "Source adapter fixture loaded")
+            || !server->submitCommand("esfixturestatus")
+            || !until([&] { return containsLog(*server, "Source adapter fixture: test configuration"); })))
+        return failure("Source adapter lifecycle, configuration or command dispatch failed.");
     if (optimizer) {
         until([] { return false; }, 2100);
         if (!containsLog(*server, "[CORE-001] Endstone Optimizer enabled")
@@ -637,6 +651,11 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     server->stop();
     if (!until([&] { return server->state() == State::Offline; }, 28000))
         return failure("Real Endstone graceful stop failed.");
+    if (!sourceBridge.isEmpty()) {
+        if (!containsLog(*server, "Source adapter fixture disabled"))
+            return failure("Source adapter did not receive its graceful shutdown callback.");
+        std::fprintf(stderr, "Verified original source adapter lifecycle, configuration and console command.\n");
+    }
     if (!bridgeDll.isEmpty()) {
         const auto directory = temp.filePath("Original test addon");
         const auto behavior = QDir(directory).filePath("Behavior");

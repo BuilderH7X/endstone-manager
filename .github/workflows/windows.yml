@@ -18,6 +18,10 @@ on:
         description: Verify the pinned LeviLamina setup plan with official Lip
         type: boolean
         default: false
+      source_bridge_test:
+        description: Verify the experimental source adapter inside real Endstone
+        type: boolean
+        default: false
       telemetry_benchmark:
         description: Measure all companion sampling cadences in the runtime fixture
         type: boolean
@@ -61,8 +65,13 @@ jobs:
         with:
           name: endstone-manager-bridge-windows-x64
           path: preview/companion
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: github.event_name == 'workflow_dispatch' && inputs.source_bridge_test
+        with:
+          name: endstone-source-adapter-test
+          path: ${{ runner.temp }}/source-adapter-test
       - name: Verify real Quick Setup, restart, telemetry, and backups
-        if: github.event_name == 'workflow_dispatch' && inputs.runtime_test
+        if: github.event_name == 'workflow_dispatch' && (inputs.runtime_test || inputs.source_bridge_test)
         shell: pwsh
         run: |
           $env:QT_QPA_PLATFORM = 'offscreen'
@@ -72,6 +81,9 @@ jobs:
           $args = @('--endstone-test', "`"$python`"", '--bedrock', '--bridge', "`"$bridge`"")
           if ('${{ inputs.optimizer }}' -eq 'true') { $args += '--optimizer' }
           if ('${{ inputs.telemetry_benchmark }}' -eq 'true') { $env:ENDSTONE_TEST_TELEMETRY_CADENCES = '1' }
+          if ('${{ inputs.source_bridge_test }}' -eq 'true') {
+            $env:ENDSTONE_SOURCE_ADAPTER_FIXTURE = Join-Path $env:RUNNER_TEMP 'source-adapter-test/endstone_manager_source_fixture.dll'
+          }
           $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList $args -Wait -PassThru -WindowStyle Hidden -RedirectStandardError runtime-test.log
           Get-Content runtime-test.log
           if ($test.ExitCode) { exit $test.ExitCode }
@@ -147,12 +159,20 @@ jobs:
       - name: Build the x64 bridge with clang-cl
         shell: cmd
         working-directory: endstone-plugin
+        env:
+          SOURCE_ADAPTER_FIXTURE: ${{ inputs.source_bridge_test && 'ON' || 'OFF' }}
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           "%ProgramFiles%\LLVM\bin\clang-cl.exe" --version || exit /b 1
-          cmake --preset windows-clang "-DCMAKE_CXX_COMPILER=%ProgramFiles%/LLVM/bin/clang-cl.exe" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 || exit /b 1
+          cmake --preset windows-clang "-DCMAKE_CXX_COMPILER=%ProgramFiles%/LLVM/bin/clang-cl.exe" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE=%SOURCE_ADAPTER_FIXTURE% || exit /b 1
           cmake --build --preset windows-clang-release || exit /b 1
           ctest --test-dir ../build/companion --output-on-failure || exit /b 1
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: github.event_name == 'workflow_dispatch' && inputs.source_bridge_test
+        with:
+          name: endstone-source-adapter-test
+          path: build/companion/endstone_manager_source_fixture.dll
+          if-no-files-found: error
       - name: Generate companion SHA-256
         shell: pwsh
         run: |

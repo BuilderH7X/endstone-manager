@@ -34,6 +34,12 @@ target_include_directories(manager_bridge PRIVATE ../shared "${CMAKE_CURRENT_BIN
 target_compile_options(manager_bridge PRIVATE /W4 /utf-8)
 target_link_libraries(manager_bridge PRIVATE bridge_transport)
 
+option(ENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE "Build the isolated source adapter fixture" OFF)
+if(ENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE)
+    endstone_add_plugin(manager_source_fixture experimental/SourceBridge.cpp)
+    target_compile_options(manager_source_fixture PRIVATE /W4 /utf-8)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     endstone_add_plugin(phase6_fixture tests/ContentPlugin.cpp)
