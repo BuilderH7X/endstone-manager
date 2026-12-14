@@ -59,7 +59,9 @@ public:
         add->setObjectName("enqueueContentDownload");
         cancel_ = new QPushButton(tr("Cancel selected download"));
         retry_ = new QPushButton(tr("Retry selected download"));
+        pause_ = new QPushButton(tr("Pause"));
         actions->addWidget(add);
+        actions->addWidget(pause_);
         actions->addWidget(cancel_);
         actions->addWidget(retry_);
         layout->addLayout(actions);
@@ -83,6 +85,7 @@ public:
         connect(add, &QPushButton::clicked, this, [this] { enqueue(); });
         connect(cancel_, &QPushButton::clicked, this, [this] { cancel(); });
         connect(retry_, &QPushButton::clicked, this, [this] { retry(); });
+        connect(pause_, &QPushButton::clicked, this, [this] { togglePause(); });
         connect(tasks_, &QListWidget::currentRowChanged, this, [this] { buttons(); });
         clock_.setInterval(250);
         connect(&clock_, &QTimer::timeout, this, [this] { progress(); });
@@ -95,7 +98,7 @@ public:
     }
 
 private:
-    enum class State { Queued, Running, Complete, Failed, Cancelled };
+    enum class State { Queued, Running, Paused, Complete, Failed, Cancelled };
     struct Task {
         QUrl address;
         QString target;
@@ -114,7 +117,7 @@ private:
         }
         if (entries_.size() >= queueLimit) {
             const auto finished = std::find_if(entries_.cbegin(), entries_.cend(), [](const Task &task) {
-                return task.state != State::Queued && task.state != State::Running;
+                return task.state == State::Complete || task.state == State::Failed || task.state == State::Cancelled;
             });
             if (finished == entries_.cend()) {
                 status_->setText(tr("The download queue is full."));
@@ -136,7 +139,7 @@ private:
         }
         const auto target = QDir(parent).filePath(file.fileName());
         for (const auto &entry : std::as_const(entries_)) {
-            if ((entry.state == State::Queued || entry.state == State::Running)
+            if ((entry.state == State::Queued || entry.state == State::Running || entry.state == State::Paused)
                 && entry.target.compare(target, Qt::CaseInsensitive) == 0) {
                 status_->setText(tr("That destination is already queued."));
                 return;
@@ -154,8 +157,25 @@ private:
     {
         const auto row = tasks_->currentRow();
         const auto state = row >= 0 && row < entries_.size() ? entries_.at(row).state : State::Complete;
-        cancel_->setEnabled(state == State::Queued || state == State::Running);
+        cancel_->setEnabled(state == State::Queued || state == State::Running || state == State::Paused);
         retry_->setEnabled(state == State::Failed || state == State::Cancelled);
+        pause_->setText(state == State::Paused ? tr("Resume") : tr("Pause"));
+        pause_->setEnabled(row >= 0 && row == current_ && ((!reply_ && state == State::Paused)
+            || (reply_ && state == State::Running && canPause_ && transferred_ > 0 && transferred_ < total_)));
+    }
+
+    void togglePause()
+    {
+        if (!pause_->isEnabled() || current_ < 0) return;
+        auto &task = entries_[current_];
+        if (task.state == State::Paused) {
+            task.state = State::Running;
+            setTask(current_, tr("Downloading"));
+            request(task.address);
+            return;
+        }
+        task.state = State::Paused;
+        reply_->abort();
     }
 
     void retry()
@@ -164,7 +184,7 @@ private:
         if (row < 0 || !retry_->isEnabled()) return;
         auto &task = entries_[row];
         for (const auto &other : std::as_const(entries_)) {
-            if ((other.state == State::Queued || other.state == State::Running)
+            if ((other.state == State::Queued || other.state == State::Running || other.state == State::Paused)
                 && other.target.compare(task.target, Qt::CaseInsensitive) == 0) {
                 status_->setText(tr("A download already uses this destination."));
                 return;
@@ -179,9 +199,10 @@ private:
     {
         const auto row = tasks_->currentRow();
         if (row < 0 || !cancel_->isEnabled()) return;
-        if (row == current_ && reply_) {
+        if (row == current_) {
             entries_[row].state = State::Cancelled;
-            reply_->abort();
+            if (reply_) reply_->abort();
+            else finish({});
         } else {
             entries_[row].state = State::Cancelled;
             setTask(row, tr("Cancelled"));
@@ -207,8 +228,10 @@ private:
         statusItem->setToolTip({});
         file_.reset();
         error_.clear();
-        total_ = -1;
         transferred_ = 0;
+        total_ = -1;
+        validator_.clear();
+        resource_.clear();
         hash_.reset();
         const QFileInfo destination(task.target);
         if (destination.exists() || destination.isSymLink()) {
@@ -222,7 +245,19 @@ private:
         }
         entries_[current_].state = State::Running;
         setTask(current_, tr("Downloading"));
-        QNetworkRequest request(task.address);
+        request(task.address);
+    }
+
+    void request(const QUrl &address)
+    {
+        requestedOffset_ = transferred_;
+        canPause_ = false;
+        rangeChecked_ = requestedOffset_ == 0;
+        QNetworkRequest request(address);
+        if (requestedOffset_ > 0) {
+            request.setRawHeader("Range", "bytes=" + QByteArray::number(requestedOffset_) + '-');
+            request.setRawHeader("If-Range", validator_);
+        }
         request.setHeader(QNetworkRequest::UserAgentHeader, "EndstoneManager");
         request.setRawHeader("Accept-Encoding", "identity");
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
@@ -234,7 +269,15 @@ private:
             if (packageUrl(url)) emit reply_->redirectAllowed();
             else { error_ = tr("The download redirected outside public HTTPS."); reply_->abort(); }
         });
-        connect(reply_, &QNetworkReply::downloadProgress, this, [this](qint64, qint64 total) { total_ = total; });
+        connect(reply_, &QNetworkReply::downloadProgress, this, [this](qint64, qint64 total) {
+            if (entries_.at(current_).state != State::Running) return;
+            if (requestedOffset_ == 0 && reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200)
+                total_ = total;
+            if (total_ > packageLimit) {
+                error_ = tr("The provider reported a file larger than 256 MiB.");
+                reply_->abort();
+            }
+        });
         connect(reply_, &QNetworkReply::readyRead, this, [this] {
             receive();
             if (!error_.isEmpty()) reply_->abort();
@@ -247,6 +290,33 @@ private:
 
     void receive()
     {
+        if (!reply_ || !reply_->bytesAvailable()) return;
+        const auto status = reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status >= 300 && status < 400) {
+            reply_->readAll();
+            return;
+        }
+        const auto resource = reply_->url().adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment);
+        const auto etag = reply_->rawHeader("ETag").trimmed();
+        if (!rangeChecked_) {
+            static const QRegularExpression range(QStringLiteral(R"(^bytes ([0-9]+)-([0-9]+)/([0-9]+)$)"));
+            const auto match = range.match(QString::fromLatin1(reply_->rawHeader("Content-Range")));
+            if (status != 206 || resource != resource_ || etag != validator_ || !match.hasMatch()
+                || match.captured(1).toLongLong() != requestedOffset_
+                || match.captured(2).toLongLong() != total_ - 1 || match.captured(3).toLongLong() != total_) {
+                error_ = tr("The provider could not resume the original file. Retry to download it from the beginning.");
+                return;
+            }
+            rangeChecked_ = true;
+        }
+        if (requestedOffset_ == 0 && status == 200 && etag.size() >= 2 && etag.size() <= 160
+            && etag.startsWith('"') && etag.endsWith('"') && reply_->rawHeader("Accept-Ranges").trimmed().toLower() == "bytes") {
+            validator_ = etag;
+            resource_ = resource;
+            canPause_ = true;
+        } else if (requestedOffset_ > 0 && rangeChecked_) {
+            canPause_ = true;
+        }
         while (reply_ && reply_->bytesAvailable()) {
             const auto bytes = reply_->read(65536);
             if (bytes.isEmpty()) return;
@@ -263,6 +333,13 @@ private:
     {
         clock_.stop();
         auto *finished = reply_;
+        if (entries_.at(current_).state == State::Paused) {
+            reply_ = nullptr;
+            finished->deleteLater();
+            setTask(current_, tr("Paused"));
+            status_->setText(tr("Download paused. Resume it or cancel to continue the queue."));
+            return;
+        }
         if (error_.isEmpty() && finished->error() == QNetworkReply::NoError) receive();
         reply_ = nullptr;
         finished->deleteLater();
@@ -272,7 +349,8 @@ private:
             return;
         }
         if (error_.isEmpty() && (finished->error() != QNetworkReply::NoError
-               || finished->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200 || transferred_ == 0))
+               || finished->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != (requestedOffset_ == 0 ? 200 : 206)
+               || transferred_ == 0 || (total_ > 0 && transferred_ != total_)))
             error_ = tr("The provider didn’t return a complete package.");
         if (error_.isEmpty() && !task.expected.isEmpty() && hash_.result().toHex() != task.expected)
             error_ = tr("The download did not match the expected SHA-256.");
@@ -297,7 +375,7 @@ private:
             return;
         }
         const auto seconds = elapsed_.elapsed() / 1000.0;
-        const auto rate = seconds > 0 ? qint64(transferred_ / seconds) : 0;
+        const auto rate = seconds > 0 ? qint64((transferred_ - requestedOffset_) / seconds) : 0;
         QString text = tr("%1 transferred").arg(formatBytes(quint64(transferred_)));
         if (total_ > 0) text += tr(" of %1").arg(formatBytes(quint64(total_)));
         if (rate > 0) {
@@ -308,6 +386,7 @@ private:
         progress_->setRange(0, total_ > 0 ? 100 : 0);
         if (total_ > 0) progress_->setValue(qMin<qint64>(100, 100 * transferred_ / total_));
         status_->setText(text);
+        buttons();
     }
 
     void finish(const QString &error)
@@ -354,14 +433,17 @@ private:
     QNetworkReply *reply_ = nullptr;
     std::unique_ptr<QTemporaryFile> file_;
     QCryptographicHash hash_{QCryptographicHash::Sha256};
-    qint64 transferred_ = 0, total_ = -1;
+    QByteArray validator_;
+    QUrl resource_;
+    qint64 transferred_ = 0, total_ = -1, requestedOffset_ = 0;
+    bool canPause_ = false, rangeChecked_ = false;
     int current_ = -1;
     QString error_;
     QLineEdit *address_, *checksum_;
     QLabel *status_;
     QProgressBar *progress_;
     QListWidget *tasks_, *historyView_;
-    QPushButton *cancel_, *retry_;
+    QPushButton *cancel_, *retry_, *pause_;
 };
 }
 
