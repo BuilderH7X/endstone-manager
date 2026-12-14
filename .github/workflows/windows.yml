@@ -19,6 +19,10 @@ on:
         description: Compare the public v1.0.1 and current Manager console benchmarks on the same runner
         type: boolean
         default: false
+      download_resume:
+        description: Verify actual HTTPS range pause and resume (requires runtime_test and optimizer)
+        type: boolean
+        default: false
       showcase_capture:
         description: Capture actual Manager pages from the offscreen smoke fixture
         type: boolean
@@ -170,6 +174,7 @@ jobs:
           $bridge = (Resolve-Path preview/companion/endstone_manager_bridge.dll).Path
           $args = @('--endstone-test', "`"$python`"", '--bedrock', '--bridge', "`"$bridge`"")
           if ('${{ inputs.optimizer }}' -eq 'true') { $args += '--optimizer' }
+          if ('${{ inputs.download_resume }}' -eq 'true') { $env:ENDSTONE_TEST_DOWNLOAD_RESUME = '1' }
           if ('${{ inputs.telemetry_benchmark }}' -eq 'true') { $env:ENDSTONE_TEST_TELEMETRY_CADENCES = '1' }
           if ('${{ inputs.source_bridge_test }}' -eq 'true') {
             $env:ENDSTONE_SOURCE_ADAPTER_FIXTURE = Join-Path $env:RUNNER_TEMP 'source-adapter-test/endstone_manager_source_fixture.dll'

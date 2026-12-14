@@ -61,6 +61,7 @@ public:
         cancel_ = new QPushButton(tr("Cancel selected download"));
         retry_ = new QPushButton(tr("Retry selected download"));
         pause_ = new QPushButton(tr("Pause"));
+        pause_->setObjectName("pauseContentDownload");
         actions->addWidget(add);
         actions->addWidget(pause_);
         actions->addWidget(cancel_);
@@ -334,11 +335,20 @@ private:
             }
             rangeChecked_ = true;
         }
-        if (requestedOffset_ == 0 && status == 200 && etag.size() >= 2 && etag.size() <= 160
-            && etag.startsWith('"') && etag.endsWith('"') && reply_->rawHeader("Accept-Ranges").trimmed().toLower() == "bytes") {
-            validator_ = etag;
-            resource_ = resource;
-            canPause_ = true;
+        const bool firstData = transferred_ == requestedOffset_;
+        if (requestedOffset_ == 0 && firstData && status == 200) {
+            const auto size = reply_->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+            if (!reply_->hasRawHeader("Content-Encoding") && size > 0) total_ = size;
+            if (total_ > entries_.at(current_).sizeLimit) {
+                error_ = tr("The provider reported a file larger than the package limit.");
+                return;
+            }
+            if (etag.size() >= 2 && etag.size() <= 160 && etag.startsWith('"') && etag.endsWith('"')
+                && reply_->rawHeader("Accept-Ranges").trimmed().toLower() == "bytes") {
+                validator_ = etag;
+                resource_ = resource;
+                canPause_ = true;
+            }
         } else if (requestedOffset_ > 0 && rangeChecked_) {
             canPause_ = true;
         }
@@ -352,6 +362,7 @@ private:
             transferred_ += bytes.size();
             hash_.addData(bytes);
         }
+        if (firstData && canPause_) buttons();
     }
 
     void complete()

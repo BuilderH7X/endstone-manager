@@ -556,6 +556,38 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         if (!queued.isEmpty() || !until([&] { return completedStage; }, 22000) || !stagedResult.isEmpty()
             || content::sha256File(stagedFile) != pinned)
             return failure("The download queue did not return a verified staged package to the review workflow.");
+
+        if (qEnvironmentVariableIsSet("ENDSTONE_TEST_DOWNLOAD_RESUME")) {
+            const QUrl package("https://github.com/BuilderH7X/endstone-manager/releases/download/v1.0.1/EndstoneManager-1.0.1-Windows-x64-Portable.zip");
+            const QByteArray digest = "18adfa6ceef4a3e3794de3db9aca2d3d6973813b6141e8a1d7fbacd8e1525e62";
+            auto *pause = downloads->findChild<QPushButton *>("pauseContentDownload");
+            if (!pause) return failure("The download queue pause button is missing.");
+            bool pauseClicked = false;
+            bool resumeClicked = false;
+            completedStage = false;
+            stagedResult.clear();
+            const auto resumedFile = temp.filePath("resumed-release-package.zip");
+            QTimer controls;
+            QObject::connect(&controls, &QTimer::timeout, downloads, [&] {
+                if (!pause->isEnabled()) return;
+                if (!pauseClicked && pause->text() == "Pause") {
+                    pauseClicked = true;
+                    pause->click();
+                } else if (pauseClicked && !resumeClicked && pause->text() == "Resume") {
+                    resumeClicked = true;
+                    pause->click();
+                }
+            });
+            const auto rangeQueued = queuePluginDownload(&console, package, digest, resumedFile, &console,
+                [&](const QString &error) { stagedResult = error; completedStage = true; });
+            controls.start(1);
+            if (!rangeQueued.isEmpty() || !until([&] { return completedStage; }, 40000)
+                || !stagedResult.isEmpty() || !pauseClicked || !resumeClicked || content::sha256File(resumedFile) != digest) {
+                std::fprintf(stderr, "Range fixture: pause=%d resume=%d %s\n", pauseClicked, resumeClicked, qPrintable(stagedResult));
+                return failure("The official release download did not resume and verify the complete SHA-256.");
+            }
+            std::fprintf(stderr, "Paused and resumed an official release download, then verified the complete SHA-256.\n");
+        }
         downloads->close();
         const auto pack = temp.filePath("advisor-toolkit-pack");
         if (!QDir().mkpath(pack) || !content::saveBytes(QDir(pack).filePath("manifest.json"),

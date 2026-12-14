@@ -20,6 +20,10 @@ on:
         type: choice
         options: ['0', '15', '30', '60', '120', '240']
         default: '0'
+      download_resume:
+        description: Verify actual HTTPS range pause and resume (requires runtime_test and optimizer)
+        type: boolean
+        default: false
       showcase_capture:
         description: Capture actual Manager pages from the offscreen smoke fixture
         type: boolean
@@ -99,6 +103,7 @@ jobs:
         run: |
           args=()
           if [[ "$OPTIMIZER" == true ]]; then args+=(--optimizer); fi
+          if [[ "${{ inputs.download_resume }}" == true ]]; then export ENDSTONE_TEST_DOWNLOAD_RESUME=1; fi
           build/linux/EndstoneManager --endstone-test "$(command -v python3)" --bedrock "${args[@]}"
       - name: Verify official LeviMC catalogue
         if: github.event_name == 'workflow_dispatch' && inputs.catalogue
