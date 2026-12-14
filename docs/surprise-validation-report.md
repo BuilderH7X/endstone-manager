@@ -17,7 +17,7 @@ The initial candidate built a Windows x64 installer, Windows portable ZIP, Linux
 
 ## Additional release checks
 
-- [Windows installer upgrade from the pinned v1.0.1 package](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240650189)
+- The Windows installer upgraded the pinned public v1.0.1 installation to v1.1.0 and preserved the external server fixture through setup and uninstall. [Upgrade test](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240650189)
 - [Disposable native Windows LeviLamina setup and launch](https://github.com/BuilderH7X/endstone-manager/actions/runs/49241047584)
 - [Paired console workload on the same Windows runner](https://github.com/BuilderH7X/endstone-manager/actions/runs/49241172063)
 - [Real Endstone soak on Linux](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240791362)
