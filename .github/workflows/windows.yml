@@ -16,7 +16,7 @@ on:
         options: ['0', '15', '30', '60', '120', '240']
         default: '0'
       compare_stable_console:
-        description: Compare the public v1.0.1 and current Manager console benchmarks on the same runner
+        description: Compare public v1.0.1 and current Manager console and window startup benchmarks
         type: boolean
         default: false
       download_resume:
@@ -119,12 +119,24 @@ jobs:
               Get-Content -LiteralPath $log
               if ($process.ExitCode) { $failed = $true }
           }
-          if ($failed) { throw 'At least one paired console benchmark failed.' }
+          foreach ($case in $cases) {
+              $log = "$($case.Name)-ui.log"
+              $arguments = @('--polish-interaction', ('"' + $fixture + '"'), '2')
+              $process = Start-Process $case.Executable -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $log
+              Write-Output "$($case.Name) UI fixture exited $($process.ExitCode)"
+              Get-Content -LiteralPath $log
+              if ($process.ExitCode -or -not (Select-String -LiteralPath $log -Pattern 'UI stress with .+ startup,' -Quiet)) {
+                  $failed = $true
+              }
+          }
+          if ($failed) { throw 'At least one paired workload failed.' }
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always() && github.event_name == 'workflow_dispatch' && inputs.compare_stable_console
         with:
-          name: paired-console-benchmark-logs
-          path: '*-console.log'
+          name: paired-manager-benchmark-logs
+          path: |
+            *-console.log
+            *-ui.log
           if-no-files-found: error
       - name: Capture Manager showcase
         if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
