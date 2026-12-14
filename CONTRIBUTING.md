@@ -7,4 +7,4 @@
 
 Use C++20 and Qt 6 Widgets. Follow the surrounding code and the repository's EditorConfig settings. Keep server logic independent of widgets. For Endstone integration changes, link to the upstream documentation or source for the APIs you use.
 
-Publish each completed phase as its own GitHub commit after its build and tests pass.
+Keep feature commits reviewable. Include the exact runtime, platform and workload for performance claims. Keep proprietary runtime files, private worlds and authentication material outside version control. Use isolated test instances for runtime integration. [Surprise Update validation checklist](docs/surprise-update-checklist.md)

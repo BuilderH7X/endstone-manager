@@ -1,4 +1,4 @@
-name: Build draft release
+name: Build release packages
 
 on:
   push:
@@ -6,9 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing stable version tag pointing to the selected source commit
+        description: Version tag, such as v1.1.0
         required: true
         type: string
+      candidate:
+        description: Upload tested candidate packages to Actions without creating a tag or release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,12 +35,15 @@ jobs:
         id: source
         env:
           TAG: ${{ inputs.tag }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then TAG=${GITHUB_REF_NAME#codex/release-}; fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          if git show-ref --verify --quiet "refs/tags/$TAG" || [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          if [[ "$CANDIDATE" != true ]]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+            if git show-ref --verify --quiet "refs/tags/$TAG" || [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+            fi
           fi
           grep -F "project(EndstoneManager VERSION ${TAG#v} LANGUAGES" CMakeLists.txt
           test -s LICENSE
@@ -72,7 +79,10 @@ jobs:
           cp downloads/EndstoneManager-Windows-x64/EndstoneManager-Windows-x64.zip "release-assets/EndstoneManager-$version-Windows-x64-Portable.zip"
           cp downloads/EndstoneManager-Linux-x86_64/EndstoneManager-Linux-x86_64.tar.gz "release-assets/EndstoneManager-$version-Linux-x86_64.tar.gz"
           unzip -t "release-assets/EndstoneManager-$version-Windows-x64-Portable.zip"
+          unzip -Z1 "release-assets/EndstoneManager-$version-Windows-x64-Portable.zip" > windows-inventory.txt
           tar -tzf "release-assets/EndstoneManager-$version-Linux-x86_64.tar.gz" > linux-inventory.txt
+          if grep -Ei '(^|/)(bedrock_server(_mod)?(\.exe)?|worlds|allowlist\.json|permissions\.json)(/|$)' \
+              windows-inventory.txt linux-inventory.txt; then exit 1; fi
           grep -x './LICENSE' linux-inventory.txt
           grep -x './THIRD-PARTY-NOTICES.txt' linux-inventory.txt
           cp downloads/endstone-manager-bridge-windows-x64/* bridge-stage/
@@ -81,7 +91,14 @@ jobs:
           (cd bridge-stage && sha256sum -c SHA256SUMS && zip -qr ../release-assets/EndstoneManager-Bridge-Endstone-0.11.17-Windows-x64.zip .)
           cp THIRD-PARTY-NOTICES.txt release-assets/
           (cd release-assets && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: inputs.candidate
+        with:
+          name: EndstoneManager-release-candidate
+          path: release-assets/*
+          if-no-files-found: error
       - name: Create draft release for owner review
+        if: "!inputs.candidate"
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify.outputs.tag }}
@@ -96,4 +113,4 @@ jobs:
             fi
           fi
           gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "Endstone Manager ${TAG#v} — Endstone compatibility" --notes-file docs/release-notes.md
+            --title "Endstone Manager ${TAG#v}" --notes-file docs/release-notes.md

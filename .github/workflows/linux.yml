@@ -75,7 +75,7 @@ jobs:
           path: ${{ runner.temp }}/endstone-showcase/surprise-*.png
           if-no-files-found: error
       - name: Soak Manager with managed server fixtures
-        if: github.event_name == 'workflow_dispatch' && inputs.ui_soak_minutes != '0'
+        if: github.event_name == 'workflow_dispatch' && inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0'
         env:
           QT_QPA_PLATFORM: offscreen
           SOAK_MINUTES: ${{ inputs.ui_soak_minutes }}

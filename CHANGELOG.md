@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 development
+
+- Added the Optimization Center with saved advisor comparison, add-on inspection and Windows pack archive processing.
+- Added the Extensions and Import centers, the LeviMC Catalogue, the verified content download queue and an Update Center.
+- Added connection preflight, game-rule editing with server readback, package dependency review and twelve navigation languages.
+- Set 250 ms as the default for new telemetry settings. Existing intervals carry forward.
+- Fixed offline backup type selection and verified restoration of a live Endstone database backup.
+- Added an experimental Overworld preparation interface. Original LeviLamina mod binary compatibility remains unverified.
+
+[Development and verification checklist](docs/surprise-update-checklist.md)
+
 ## 1.0.1
 
 - Updated Quick Setup and the bundled Windows companion for Endstone 0.11.17 and Bedrock 26.70.

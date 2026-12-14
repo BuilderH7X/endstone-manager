@@ -115,8 +115,8 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 66. Experimental features policy | Pending |
 | 67. Documentation | Pending |
 | 68. GitHub Pages redesign | The development branch contains an unpublished responsive Surprise Update page. It presents measured results, runtime evidence, stable downloads and the existing labeled showcase image. Current-version screenshots and public deployment remain pending. |
-| 69. README and launch materials | Pending |
-| 70. Release packaging | Pending |
+| 69. README and launch materials | Development README, changelog, compatibility, contribution and security pages are updated. GitHub, Discord and social announcements are drafted for review. Public repository metadata and announcements remain pending. [Launch drafts](surprise-release-drafts.md) |
+| 70. Release packaging | The candidate workflow runs existing Windows installer, Windows ZIP and Linux portable packaging, checks inventories, and collects SHA-256 and the Windows Endstone companion under Actions artifacts. Candidate build verification remains pending. |
 | 71. Clean-install verification | Pending |
 | 72. Final acceptance gate | Pending |
 | 73. Official v1.1.0 publication | Pending |

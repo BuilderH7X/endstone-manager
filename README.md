@@ -17,6 +17,10 @@
 
 ![Endstone Manager brand with the actual Bedrock telemetry dashboard](docs/showcase/hero.webp)
 
+## Surprise Update development
+
+The v1.1.0 development branch includes a Performance Optimization Center, Update Center, content import and downloads, connection preflight, and more detailed backup and dependency review. See which features have passed Windows or Linux runtime checks. [Surprise Update checklist](docs/surprise-update-checklist.md) · [Performance tools](docs/surprise-performance-tools.md)
+
 ## Download and start
 
 1. Choose a Windows x64 installer, Windows portable ZIP, or Linux x86-64 archive from [Releases](https://github.com/BuilderH7X/endstone-manager/releases).
@@ -43,7 +47,7 @@ The dashboard above shows real Endstone and Bedrock telemetry. The console and b
 
 ## Compatibility, performance, and privacy
 
-Quick Setup and the Windows companion target Endstone 0.11.17 and Bedrock 26.70. Optimizer 0.9.0 is optional. See the [runtime upgrade guide](docs/runtime-upgrade-0.11.17.md). Linux supports desktop and console management with a local runtime. See the [compatibility table](docs/compatibility.md) for feature coverage.
+Quick Setup and the Windows companion target Endstone 0.11.17 and Bedrock 26.70. This development branch integrates the optional Optimizer v1.0.0. See the [runtime upgrade guide](docs/runtime-upgrade-0.11.17.md). Linux supports desktop and console management with a local runtime. See the [compatibility table](docs/compatibility.md) for feature coverage.
 
 The Phase 9 monitored Windows fixture processed a 65,000-entry burst in 736 ms. See the [verification notes](docs/phase10.md#verification) for measurement conditions and release-specific results.
 

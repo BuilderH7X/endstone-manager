@@ -1,5 +1,7 @@
 # Platform compatibility
 
+The table describes the public stable release. The v1.1.0 development branch adds reviewed Windows LeviLamina setup and an original experimental C++ source adapter. Official Lip plan verification and a real Windows Endstone fixture have passed. Full native LeviLamina launch and original third-party binary bridge compatibility remain unverified. Endstone world preparation is experimental. [Development verification](surprise-update-checklist.md)
+
 | Feature | Windows x64 | Linux x86-64 |
 | --- | --- | --- |
 | Native desktop manager | Windows 10/11 x64 package | Ubuntu 24.04 x86-64 tested package |
