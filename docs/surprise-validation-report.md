@@ -36,6 +36,8 @@ The Windows companion reported 20.00 TPS at all 15 one-minute readings and MSPT 
 
 The initial candidate built a Windows x64 installer, Windows portable ZIP, Linux x86-64 archive and Windows Endstone companion. After downloading the artifacts, every file matched the candidate checksum manifest. A separately extracted Windows portable copy also passed its release, translation and companion protocol checks with the development Qt path cleared. The Windows portable executable reported version 1.1.0 and was unsigned. This artifact corresponds to commit `541a51e`. [Initial candidate build](https://github.com/BuilderH7X/endstone-manager/actions/runs/49233883230)
 
+The updated candidate at `f4fedd2` passed Windows installer and Linux portable package verification. All five downloaded files independently matched the candidate SHA-256 manifest. The same source commit passed standalone Windows and Linux CI. [Candidate artifacts](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245630095) · [Windows CI](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245560551) · [Linux CI](https://github.com/BuilderH7X/endstone-manager/actions/runs/49245560540)
+
 ## Additional release checks
 
 - The Windows installer upgraded the pinned public v1.0.1 installation to v1.1.0 and preserved the external server fixture through setup and uninstall. [Upgrade test](https://github.com/BuilderH7X/endstone-manager/actions/runs/49240650189)
