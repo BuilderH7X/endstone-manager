@@ -31,6 +31,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 qt_add_executable(EndstoneManager WIN32
     src/main.cpp
+    src/ui/Language.cpp
     src/console/ConsolePreferences.cpp
     src/console/LogEntry.cpp
     src/console/LogExport.cpp
@@ -142,6 +143,8 @@ qt_add_resources(EndstoneManager "interface"
         resources/artwork/empty_files.png resources/artwork/empty_companion.png resources/artwork/empty_performance.png
         resources/artwork/empty_scheduler.png
 )
+set_source_files_properties(resources/interface-translations.json PROPERTIES QT_RESOURCE_ALIAS "interface.json")
+qt_add_resources(EndstoneManager "translations" PREFIX "/translations" FILES resources/interface-translations.json)
 file(GLOB_RECURSE endstone_sound_files CONFIGURE_DEPENDS "resources/audio/*.wav")
 qt_add_resources(EndstoneManager "sound_effects" PREFIX "/" BASE resources
     FILES ${endstone_sound_files} resources/audio/manifest.json)
@@ -179,7 +182,8 @@ if(BUILD_TESTING)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=${scale}" TIMEOUT 35)
     endforeach()
     add_test(NAME release-check COMMAND EndstoneManager --release-test)
-    set_tests_properties(release-check PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_test(NAME interface-translations COMMAND EndstoneManager --translation-test)
+    set_tests_properties(release-check interface-translations PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)

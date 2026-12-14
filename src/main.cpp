@@ -1,4 +1,5 @@
 #include "ui/MainWindow.hpp"
+#include "ui/Language.hpp"
 #include "services/Diagnostics.hpp"
 #include "services/LeviLaminaPlan.hpp"
 #include "services/LeviCatalogue.hpp"
@@ -121,6 +122,22 @@ int main(int argc, char *argv[])
         return runPhase8Benchmark(arguments.value(2) == "1024" ? 1024 : 100);
     if (arguments.value(1) == "--polish-test")
         return runPhase9Polish();
+    if (arguments.value(1) == "--translation-test") {
+        for (const auto &language : interfaceLanguages()) {
+            InterfaceTranslator catalog(language.code);
+            if (language.code == "en") {
+                if (!catalog.isEmpty()) return 1;
+                continue;
+            }
+            if (!application.installTranslator(&catalog)) return 1;
+            const auto title = pageTitle(Page::Gamerules);
+            if (title.isEmpty() || title == "Game Rules"
+                || QCoreApplication::translate("Navigation", "Missing translation") != "Missing translation")
+                return 1;
+            application.removeTranslator(&catalog);
+        }
+        return 0;
+    }
     if (arguments.value(1) == "--release-test")
         return QPixmap(":/branding/icon_master.png").size() == QSize(1024, 1024)
             && QSslSocket::supportsSsl()
@@ -138,6 +155,12 @@ int main(int argc, char *argv[])
 #endif
 
     const QSettings settings;
+    const auto language = settings.value("appearance/language", "en").toString();
+    InterfaceTranslator catalog(language);
+    if (!catalog.isEmpty()) {
+        application.installTranslator(&catalog);
+        if (language == "ar") application.setLayoutDirection(Qt::RightToLeft);
+    }
     Diagnostics diagnostics(QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("diagnostics"), {
         qBound(1, settings.value("diagnostics/fileMiB", 10).toInt(), 100) * 1024LL * 1024,
         qBound(1, settings.value("diagnostics/totalMiB", 100).toInt(), 1024) * 1024LL * 1024,

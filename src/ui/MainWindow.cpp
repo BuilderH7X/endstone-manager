@@ -667,7 +667,7 @@ void MainWindow::openDiagnostics()
 {
     showDiagnosticsCenter(this, [this] {
         const auto data = monitoring_.diagnostics();
-        const auto *server = manager_.active();
+        auto *server = manager_.active();
         const auto manager = tr("Manager %1 · CPU %2 · RAM %3 · Workers %4 · Sampling %5 ms · Audio %6")
             .arg(QCoreApplication::applicationVersion(), formatPercent(data.cpu), formatBytes(data.manager.workingSet))
             .arg(QThreadPool::globalInstance()->activeThreadCount()).arg(data.workerMs, 0, 'f', 1)

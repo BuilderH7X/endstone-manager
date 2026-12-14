@@ -1,4 +1,5 @@
 #include "ui/pages/Settings.hpp"
+#include "ui/Language.hpp"
 #include "services/Diagnostics.hpp"
 #include "ui/components/Controls.hpp"
 
@@ -66,6 +67,21 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     accent->setCurrentIndex(qMax(0, accent->findData(QSettings().value("appearance/accent"))));
     accentRow->addWidget(accent);
     column->addLayout(accentRow);
+    auto *languageRow = new QHBoxLayout;
+    languageRow->addWidget(label(tr("Language")));
+    languageRow->addStretch();
+    auto *language = new QComboBox;
+    language->setAccessibleName(tr("Language"));
+    for (const auto &choice : interfaceLanguages()) language->addItem(choice.name, choice.code);
+    language->setCurrentIndex(qMax(0, language->findData(QSettings().value("appearance/language", "en"))));
+    languageRow->addWidget(language);
+    column->addLayout(languageRow);
+    auto *languageHint = label(tr("Language changes the next time you open Manager."), "caption");
+    languageHint->setWordWrap(true);
+    column->addWidget(languageHint);
+    connect(language, &QComboBox::currentIndexChanged, this, [language](int index) {
+        QSettings().setValue("appearance/language", language->itemData(index));
+    });
     connect(accent, &QComboBox::currentIndexChanged, this, [accent, visualChanged] {
         QSettings().setValue("appearance/accent", accent->currentData());
         visualChanged();
