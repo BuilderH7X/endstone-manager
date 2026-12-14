@@ -36,8 +36,10 @@
 #include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QSettings>
+#include <QSet>
 #include <QTableView>
 #include <QTcpServer>
+#include <QTreeWidget>
 #include <QUdpSocket>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -239,6 +241,7 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     detail_->setAccessibleName(tr("Package metadata and compatibility report"));
     layout->addWidget(detail_);
     auto *actions = new QHBoxLayout;
+    button(actions, tr("Dependencies…"), "plugins", [this] { showDependencies(); });
     if (packs) {
         button(actions, tr("World pack order"), "worlds", [this] { worldEditor(); });
         button(actions, tr("Scan for conflicts"), "search", [this] { examineConflicts(); });
@@ -598,7 +601,23 @@ void ContentPage::removeSelected(bool remove)
         const auto plugin = plugins_.value(row);
         if (plugin.protectedPlugin) { status_->setText(tr("Use the separate companion workflow.")); return; }
         const auto title = remove ? tr("Remove plugin") : plugin.disabled ? tr("Enable plugin") : tr("Disable plugin");
-        if (confirm(this, title, tr("%1 on %2?").arg(plugin.name, server.name), tr("Plugin configuration and data stay in place.")))
+        QStringList dependents;
+        if (remove || !plugin.disabled) {
+            const auto identity = content::pluginIdentity(plugin.name);
+            for (const auto &other : plugins_) {
+                if (other.path == plugin.path || other.disabled) continue;
+                for (const auto &dependency : content::pluginDependencies(other)) {
+                    if (!dependency.optional && content::pluginIdentity(dependency.name) == identity) {
+                        dependents.append(other.name);
+                        break;
+                    }
+                }
+            }
+        }
+        auto impact = tr("Plugin configuration and data stay in place.");
+        if (!dependents.isEmpty())
+            impact += '\n' + tr("These installed plugins declare this dependency and may fail to load: %1.").arg(dependents.join(", "));
+        if (confirm(this, title, tr("%1 on %2?").arg(plugin.name, server.name), impact))
             mutate([server, plugin, remove] { return content::changePlugin(server, plugin, remove); });
     }
 }
@@ -677,6 +696,130 @@ void ContentPage::worldEditor()
     if (confirm(this, tr("Apply world pack changes"), tr("Apply changes to %1?").arg(name),
         tr("A consistent offline world backup is required. Removing behaviors can affect existing blocks, items, and entities.")))
         mutate([server, name, pending] { return content::writeWorldPacks(server, name, pending); });
+}
+
+void ContentPage::showDependencies()
+{
+    const auto row = selected();
+    if (row < 0 || busy_) {
+        status_->setText(tr("Select an installed package."));
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Dependencies"));
+    dialog.resize(810, 460);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *tree = new QTreeWidget;
+    tree->setAccessibleName(tr("Installed package dependencies"));
+    tree->setHeaderLabels({tr("Package or dependency"), tr("Version or constraint"), tr("Status")});
+    tree->header()->setSectionResizeMode(QHeaderView::Stretch);
+    tree->setUniformRowHeights(true);
+    layout->addWidget(tree, 1);
+    const auto group = [tree](const QString &name, const QString &version = {}, const QString &state = {}) {
+        return new QTreeWidgetItem(tree, {name, version, state});
+    };
+    const auto packageName = packs_ ? addons_.at(row).name : plugins_.at(row).name;
+    auto *title = label({}, "heading");
+    title->setTextFormat(Qt::PlainText);
+    title->setText(packageName);
+    layout->insertWidget(0, title);
+    auto *requirements = group(tr("Required dependencies"));
+    auto *optional = group(tr("Optional dependencies"));
+    auto *dependents = group(tr("Removal impact"));
+    auto *issues = group(tr("Compatibility and conflicts"));
+
+    if (packs_) {
+        const auto &pack = addons_.at(row);
+        QMultiHash<QString, int> providers;
+        QHash<QString, int> consumers;
+        for (qsizetype index = 0; index < addons_.size(); ++index) {
+            const auto &candidate = addons_.at(index);
+            if (!candidate.uuid.isEmpty()) providers.insert(candidate.uuid, static_cast<int>(index));
+            QSet<QString> seen;
+            for (const auto &dependency : candidate.dependencies) {
+                const auto key = dependency.uuid + '/' + dependency.version;
+                if (dependency.uuid.isEmpty() || seen.contains(key)) continue;
+                seen.insert(key);
+                ++consumers[key];
+                if (index != row && key == pack.key())
+                    new QTreeWidgetItem(dependents, {candidate.name, candidate.version, tr("Requires this version")});
+            }
+        }
+        for (const auto &dependency : pack.dependencies) {
+            const auto identity = dependency.uuid.isEmpty() ? dependency.module : dependency.uuid;
+            auto *edge = new QTreeWidgetItem(requirements, {identity, dependency.version});
+            if (dependency.uuid.isEmpty()) {
+                edge->setText(2, tr("Script API availability requires runtime verification"));
+                continue;
+            }
+            int matches = 0;
+            for (int provider : providers.values(dependency.uuid)) {
+                const auto &candidate = addons_.at(provider);
+                const bool exact = candidate.version == dependency.version && content::packUsable(candidate);
+                matches += exact;
+                new QTreeWidgetItem(edge, {candidate.name, candidate.version,
+                    exact ? tr("Matching installed version") : tr("Different version or unavailable")});
+            }
+            const auto uses = consumers.value(dependency.uuid + '/' + dependency.version);
+            edge->setText(2, matches == 0 ? tr("Required version missing")
+                : matches > 1 ? tr("Multiple copies of required version") : tr("Required by %1 installed packages").arg(uses));
+        }
+        for (const auto &issue : pack.issues)
+            new QTreeWidgetItem(issues, {issue.field, {}, issue.message});
+    } else {
+        const auto &plugin = plugins_.at(row);
+        const bool mods = displayingMods();
+        const auto identity = [mods](const QString &name) { return mods ? name : content::pluginIdentity(name); };
+        QMultiHash<QString, int> providers;
+        QHash<QString, int> consumers;
+        for (qsizetype index = 0; index < plugins_.size(); ++index) {
+            const auto &candidate = plugins_.at(index);
+            providers.insert(identity(candidate.name), static_cast<int>(index));
+            QSet<QString> seen;
+            for (const auto &dependency : content::pluginDependencies(candidate)) {
+                const auto key = identity(dependency.name);
+                if (dependency.optional || key.isEmpty() || seen.contains(key)) continue;
+                seen.insert(key);
+                ++consumers[key];
+                if (index != row && key == identity(plugin.name))
+                    new QTreeWidgetItem(dependents, {candidate.name, candidate.version,
+                        candidate.disabled ? tr("Disabled package declares this dependency") : tr("Installed package requires this dependency")});
+            }
+        }
+        for (const auto &dependency : content::pluginDependencies(plugin)) {
+            const auto key = identity(dependency.name);
+            auto *edge = new QTreeWidgetItem(dependency.optional ? optional : requirements,
+                {dependency.name, dependency.constraint});
+            int available = 0;
+            for (int provider : providers.values(key)) {
+                const auto &candidate = plugins_.at(provider);
+                if (!candidate.disabled && candidate.error.isEmpty()) ++available;
+                new QTreeWidgetItem(edge, {candidate.name, candidate.version,
+                    candidate.disabled ? tr("Disabled") : candidate.error.isEmpty() ? tr("Present") : tr("Invalid package")});
+            }
+            if (available == 0)
+                edge->setText(2, dependency.optional ? tr("Optional package unavailable") : tr("Required package unavailable"));
+            else if (available > 1)
+                edge->setText(2, tr("Multiple installed providers"));
+            else if (!dependency.constraint.isEmpty())
+                edge->setText(2, tr("Present · version constraint requires loader validation"));
+            else
+                edge->setText(2, tr("Required by %1 installed packages").arg(consumers.value(key)));
+        }
+        for (const auto &dependency : plugin.packages)
+            new QTreeWidgetItem(requirements, {dependency, {}, tr("Python package · resolved by Endstone")});
+        if (!plugin.error.isEmpty()) new QTreeWidgetItem(issues, {plugin.name, plugin.version, plugin.error});
+        for (const auto &warning : plugin.warnings)
+            new QTreeWidgetItem(issues, {plugin.name, plugin.version, warning});
+    }
+    for (auto *node : {requirements, optional, dependents, issues}) {
+        if (!node->childCount()) new QTreeWidgetItem(node, {tr("None recorded")});
+        node->setExpanded(true);
+    }
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
 }
 
 void ContentPage::examineConflicts()

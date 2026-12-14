@@ -191,6 +191,7 @@ QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
                 const auto version = dep.value("version").toString().left(120);
                 if (name.isEmpty()) continue;
                 list.append(version.isEmpty() ? name : name + " " + version);
+                mod.declaredDependencies.append(PluginDependency{name, version, !checkPresence});
                 if (checkPresence) required[mod.path].append(name);
             }
         };
@@ -464,6 +465,22 @@ QString installPlugin(const ServerDefinition &server, const PluginInfo &preview,
     if (!transaction.replaceFromStage(staged, target) || !transaction.replaceFile(pluginRecords, QJsonDocument(saved).toJson()))
         return QStringLiteral("Could not stage plugin and installation metadata.");
     return transaction.commit();
+}
+
+QString pluginIdentity(const QString &name)
+{
+    return normalized(name);
+}
+
+QList<PluginDependency> pluginDependencies(const PluginInfo &plugin)
+{
+    if (!plugin.declaredDependencies.isEmpty()) return plugin.declaredDependencies;
+    QList<PluginDependency> result;
+    for (const auto &name : plugin.requiresPlugins)
+        if (!name.isEmpty()) result.append(PluginDependency{name, {}, false});
+    for (const auto &name : plugin.optionalPlugins)
+        if (!name.isEmpty()) result.append(PluginDependency{name, {}, true});
+    return result;
 }
 
 QString changePlugin(const ServerDefinition &server, const PluginInfo &plugin, bool remove)

@@ -43,6 +43,7 @@ private:
     void removeSelected(bool remove);
     void worldEditor();
     void examineConflicts();
+    void showDependencies();
     void validateRuntime();
     void rollback();
     void mutate(std::function<QString()> work);
