@@ -237,7 +237,7 @@ int runLeviLaminaRuntimeFixture(const QString &tempRoot)
     if (!temporary.isValid()) return failure("Could not create the disposable LeviLamina workspace.");
     const auto directory = temporary.filePath("server");
     const ServerProperties properties{{"server-name", "Manager LeviLamina fixture"}, {"level-name", "Fixture world"},
-        {"server-port", "43940"}, {"server-portv6", "43941"}, {"server-ip", "127.0.0.1"},
+        {"server-port", "43940"}, {"server-portv6", "43941"}, {"max-players", "10"}, {"server-ip", "127.0.0.1"},
         {"online-mode", "true"}, {"allow-list", "true"}, {"enable-lan-visibility", "false"}};
     const auto error = installLeviLaminaSetup(temporary.filePath("cache"), directory, properties, true);
     if (!error.isEmpty()) {
