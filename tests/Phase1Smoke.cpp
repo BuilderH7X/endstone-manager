@@ -179,14 +179,14 @@ int runPhase1SmokeTest(const QString &fixture)
         if (background.isNull()
             || background.pixelColor(background.width() / 2, background.height() * 9 / 10) != Theme::make(false).background)
             return fail("Content repaint did not preserve the themed page background");
-        auto *contentTabs = window.findChild<SectionTabs *>("contentSectionTabs");
+        auto *contentTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("contentSectionTabs"));
         if (!contentTabs) return fail("Content section tabs missing");
         contentTabs->setCurrentId("addons", true);
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-content-workspace.png")))
             return fail("could not capture Content workspace");
 
         window.findChild<QToolButton *>("performanceNav")->click();
-        auto *perfTabs = window.findChild<SectionTabs *>("performanceSectionTabs");
+        auto *perfTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("performanceSectionTabs"));
         if (!perfTabs) return fail("Performance section tabs missing");
         perfTabs->setCurrentId("metrics", true);
         auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
@@ -211,7 +211,7 @@ int runPhase1SmokeTest(const QString &fixture)
         waitFor([&] { return !window.findChild<QDialog *>("advancedFilesDialog"); });
 
         window.findChild<QToolButton *>("worldsNav")->click();
-        auto *worldsTabs = window.findChild<SectionTabs *>("worldsSectionTabs");
+        auto *worldsTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("worldsSectionTabs"));
         if (!worldsTabs) return fail("Worlds section tabs missing");
         worldsTabs->setCurrentId("backups", true);
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-worlds-workspace.png")))

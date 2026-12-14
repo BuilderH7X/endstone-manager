@@ -22,6 +22,7 @@ public:
 
     void openSection(const QString &section);
     QString currentSection() const;
+    void recordMaintenance(const QString &id, const QString &text);
     void setAppearance(const Theme &theme, bool animated);
     bool applying() const;
 

@@ -279,7 +279,7 @@ int runPhase8Maintenance()
     auto *worldsNav = window.findChild<QToolButton *>("worldsNav");
     if (!worldsNav) return fail("Worlds & Backups navigation was not installed.");
     worldsNav->click();
-    auto *worldsTabs = window.findChild<SectionTabs *>("worldsSectionTabs");
+    auto *worldsTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("worldsSectionTabs"));
     if (!worldsTabs) return fail("Worlds & Backups section tabs missing.");
     for (const auto name : {"backups", "scheduler"}) {
         worldsTabs->setCurrentId(QString::fromLatin1(name), true);

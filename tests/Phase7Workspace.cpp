@@ -286,7 +286,7 @@ int runPhase7Workspace()
         if (!capture(window, pageIcon(page))) return fail("Could not capture the UI page.");
     }
     window.findChild<QToolButton *>("performanceNav")->click();
-    auto *perfTabs = window.findChild<SectionTabs *>("performanceSectionTabs");
+    auto *perfTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("performanceSectionTabs"));
     if (!perfTabs) return fail("Performance section tabs missing.");
     perfTabs->setCurrentId("metrics", true);
     auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
@@ -294,7 +294,7 @@ int runPhase7Workspace()
     optimization->click();
     if (!window.findChild<QPlainTextEdit *>("optimizationAdvisorReport")) return fail("Optimization Center did not open.");
     window.findChild<QToolButton *>("contentNav")->click();
-    auto *contentTabs = window.findChild<SectionTabs *>("contentSectionTabs");
+    auto *contentTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("contentSectionTabs"));
     if (!contentTabs) return fail("Content section tabs missing.");
     contentTabs->setCurrentId("extensions", true);
     auto *importButton = window.findChild<QPushButton *>("importContentButton");

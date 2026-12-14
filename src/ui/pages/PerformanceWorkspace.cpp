@@ -182,6 +182,12 @@ QString PerformanceWorkspace::currentSection() const
     return tabs_->currentId();
 }
 
+void PerformanceWorkspace::recordMaintenance(const QString &id, const QString &text)
+{
+    if (liveMetrics_)
+        liveMetrics_->recordMaintenance(id, text);
+}
+
 void PerformanceWorkspace::refreshOverview()
 {
     auto *server = manager_.active();

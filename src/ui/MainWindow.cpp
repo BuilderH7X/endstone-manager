@@ -264,10 +264,8 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
             if (dashboard_) dashboard_->activity(text);
             showToast(text);
         }
-        if (perfWorkspace_) {
-            if (auto *live = perfWorkspace_->findChild<ServerPerformance *>())
-                live->recordMaintenance(id, text);
-        }
+        if (perfWorkspace_)
+            perfWorkspace_->recordMaintenance(id, text);
     });
     connect(&monitoring_, &MonitoringService::advisory, this, [this](const QString &text) {
         sounds_->play("notifications/performance");
@@ -1046,7 +1044,7 @@ void MainWindow::changeEvent(QEvent *event)
         if (isMinimized()) {
             transition_->finish();
             particles_->stop();
-            toastAnimation_->stop();
+            toastAnimation_.stop();
         }
         const int margin = isMaximized() ? 0 : resizeGrip;
         shell_->layout()->setContentsMargins(margin, margin, margin, margin);
