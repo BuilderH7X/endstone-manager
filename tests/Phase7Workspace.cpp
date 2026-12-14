@@ -1,6 +1,7 @@
 #include "content/ContentTransaction.hpp"
 #include "content/ServerFiles.hpp"
 #include "content/Worlds.hpp"
+#include "content/Plugins.hpp"
 #include "services/ServerInstaller.hpp"
 #include "services/LeviLaminaPlan.hpp"
 #include "ui/MainWindow.hpp"
@@ -15,6 +16,7 @@
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QtEndian>
+#include <algorithm>
 #include <cstdio>
 
 namespace {
@@ -94,6 +96,27 @@ int runPhase7Workspace()
     if (restored.leviLamina != leviDefinition.leviLamina || !versionSummary(restored).startsWith("LeviLamina 26.60.14")
         || !ServerDefinition::fromJson(server.toJson()).leviLamina.isEmpty())
         return fail("LeviLamina version metadata did not preserve existing registry compatibility.");
+    const auto modDirectory = levi.filePath("mods/FixtureMod");
+    QByteArray dll(90, '\0');
+    dll.replace(0, 2, "MZ");
+    qToLittleEndian<quint32>(64, dll.data() + 60);
+    dll.replace(64, 4, QByteArray("PE\0\0", 4));
+    qToLittleEndian<quint16>(0x8664, dll.data() + 68);
+    qToLittleEndian<quint16>(0x2000, dll.data() + 86);
+    qToLittleEndian<quint16>(0x20b, dll.data() + 88);
+    leviDefinition.directory = levi.path();
+    if (!QDir().mkpath(modDirectory) || !QDir().mkpath(levi.filePath(".lip"))
+        || !content::saveBytes(QDir(modDirectory).filePath("test.dll"), dll)
+        || !content::saveBytes(QDir(modDirectory).filePath("manifest.json"),
+            R"({"name":"FixtureMod","entry":"test.dll","version":"1.2.3","type":"native"})")
+        || !content::saveBytes(levi.filePath(".lip/state.json"),
+            R"({"format":4,"side":"server","platform":"win-x64","packages":[{"manifest":{"id":"github.com/example/FixtureMod"},"files":["mods/FixtureMod/manifest.json"]}]})"))
+        return fail("Could not write the LeviLamina inventory fixture.");
+    const auto mods = content::installedPlugins(leviDefinition, {});
+    const auto match = std::ranges::find_if(mods, [](const auto &mod) { return mod.name == "FixtureMod"; });
+    if (match == mods.end() || match->version != "1.2.3" || !match->error.isEmpty()
+        || match->source != "github.com/example/FixtureMod" || match->compatibility != "Requires Runtime Verification")
+        return fail("LeviLamina inventory lost on-disk metadata or overstated verification.");
     const QByteArray reviewedPlan(
         "Dry run: would install bds 1.26.60 (3382 files)\n"
         "Dry run: would install bedrock-runtime-data 26.60.6-server.21 (1 file)\n"

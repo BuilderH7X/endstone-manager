@@ -11,6 +11,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDesktopServices>
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -90,8 +91,10 @@ QString packDetails(const content::Pack &pack)
 QString pluginDetails(const content::PluginInfo &item)
 {
     QStringList lines{QStringLiteral("%1 %2 · %3").arg(item.name, item.version, item.status),
-        item.description, QObject::tr("%1 · %2 · API %3").arg(item.type, item.compatibility, item.api),
-        item.author, item.path, item.source, formatBytes(quint64(item.size))};
+        item.description, QObject::tr("%1 · %2").arg(item.type, item.compatibility),
+        item.author, item.path, item.source};
+    if (!item.api.isEmpty()) lines.append(QObject::tr("API %1").arg(item.api));
+    if (item.size > 0) lines.append(formatBytes(quint64(item.size)));
     if (!item.hash.isEmpty()) lines.append("SHA-256 " + QString::fromLatin1(item.hash));
     if (!item.requiresPlugins.isEmpty()) lines.append(QObject::tr("Required plugins: %1").arg(item.requiresPlugins.join(", ")));
     if (!item.optionalPlugins.isEmpty()) lines.append(QObject::tr("Optional plugins: %1").arg(item.optionalPlugins.join(", ")));
@@ -153,7 +156,8 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     setAcceptDrops(true);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(26, 20, 26, 20);
-    layout->addWidget(label(packs ? tr("Add-ons") : tr("Plugins"), "heading"));
+    heading_ = label(packs ? tr("Add-ons") : tr("Plugins"), "heading");
+    layout->addWidget(heading_);
     status_ = label({}, "caption");
     status_->setWordWrap(true);
     layout->addWidget(status_);
@@ -163,12 +167,14 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
         buttons_.append(control);
         row->addWidget(control);
         connect(control, &QPushButton::clicked, this, action);
+        return control;
     };
     button(toolbar, tr("Refresh"), "restart", [this] { refresh(); });
-    button(toolbar, packs ? tr("Import archive") : tr("Install package"), "files", [this] { chooseFile(false); });
+    auto *install = button(toolbar, packs ? tr("Import archive") : tr("Install package"), "files", [this] { chooseFile(false); });
     if (packs) button(toolbar, tr("Import folder"), "worlds", [this] { chooseFile(true); });
-    else button(toolbar, tr("Repository or HTTPS"), "files", [this] { chooseRemote(); });
-    button(toolbar, tr("Rollback latest change"), "restart", [this] { rollback(); });
+    else endstoneActions_.append(button(toolbar, tr("Repository or HTTPS"), "files", [this] { chooseRemote(); }));
+    auto *rollbackAction = button(toolbar, tr("Rollback latest change"), "restart", [this] { rollback(); });
+    if (!packs) endstoneActions_.append({install, rollbackAction});
     toolbar->addStretch();
     layout->addLayout(toolbar);
     auto *selectors = new QHBoxLayout;
@@ -221,12 +227,23 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
         button(actions, tr("Validate a world copy"), "start", [this] { validateRuntime(); });
         button(actions, tr("Performance"), "dashboard", [this] { if (openPerformance) openPerformance(); });
     } else {
-        button(actions, tr("Update from file"), "refresh", [this] { chooseFile(false, true); });
-        button(actions, tr("Update from release"), "refresh", [this] { chooseRemote(true); });
-        button(actions, tr("Enable or disable"), "plugins", [this] { removeSelected(false); });
-        button(actions, tr("Edit config"), "configuration", [this] { if (editPluginConfig) editPluginConfig(); });
+        endstoneActions_.append(button(actions, tr("Update from file"), "refresh", [this] { chooseFile(false, true); }));
+        endstoneActions_.append(button(actions, tr("Update from release"), "refresh", [this] { chooseRemote(true); }));
+        endstoneActions_.append(button(actions, tr("Enable or disable"), "plugins", [this] { removeSelected(false); }));
+        endstoneActions_.append(button(actions, tr("Edit config"), "configuration", [this] { if (editPluginConfig) editPluginConfig(); }));
+        modFolder_ = button(actions, tr("Open mod folder"), "files", [this] {
+            const auto *active = manager_.active();
+            if (!displayingMods() || !active || selected() < 0) return;
+            const QDir base(active->definition().directory);
+            const auto path = plugins_.value(selected()).path;
+            const auto relative = base.relativeFilePath(path);
+            if (relative.startsWith("mods/") && content::pathWithoutLinks(base.path(), relative)
+                && QFileInfo(path).isDir()) QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        });
+        modFolder_->hide();
     }
-    button(actions, tr("Remove"), "trash", [this] { removeSelected(true); });
+    auto *remove = button(actions, tr("Remove"), "trash", [this] { removeSelected(true); });
+    if (!packs) endstoneActions_.append(remove);
     actions->addStretch();
     layout->addLayout(actions);
     connect(search, &QLineEdit::textChanged, proxy_, &QSortFilterProxyModel::setFilterFixedString);
@@ -255,11 +272,25 @@ void ContentPage::selectWorld(const QString &world)
     }
 }
 
+bool ContentPage::displayingMods() const
+{
+    const auto *active = manager_.active();
+    return !packs_ && active && !active->definition().leviLamina.isEmpty();
+}
+
 void ContentPage::setBusy(bool busy, const QString &status)
 {
     busy_ = busy;
     status_->setText(status);
     for (auto *button : buttons_) button->setEnabled(!busy);
+    if (!packs_) {
+        const bool mods = displayingMods();
+        heading_->setText(mods ? tr("Mods") : tr("Plugins"));
+        for (auto *action : endstoneActions_) action->setVisible(!mods);
+        modFolder_->setVisible(mods);
+        modFolder_->setEnabled(mods && !busy && selected() >= 0);
+        setAcceptDrops(!mods);
+    }
 }
 
 void ContentPage::refresh()
@@ -297,8 +328,10 @@ void ContentPage::refresh()
         const auto fallback = readServerProperties(def.directory).value("level-name");
         world_->setCurrentIndex(qMax(0, qMax(world_->findText(selectedWorld), selectedWorld.isEmpty() ? world_->findText(fallback) : -1)));
         updateTable();
-        setBusy(false, tr("%1 · %2 packages · %3").arg(def.name).arg(packs_ ? addons_.size() : plugins_.size())
-            .arg(current->running() ? tr("Stop the server to apply changes") : tr("Offline changes apply on the next launch")));
+        setBusy(false, displayingMods()
+            ? tr("%1 · %2 mod manifests · Managed with Lip").arg(def.name).arg(plugins_.size())
+            : tr("%1 · %2 packages · %3").arg(def.name).arg(packs_ ? addons_.size() : plugins_.size())
+                .arg(current->running() ? tr("Stop the server to apply changes") : tr("Offline changes apply on the next launch")));
     });
 }
 
@@ -354,6 +387,7 @@ int ContentPage::selected() const
 void ContentPage::details()
 {
     const auto row = selected();
+    if (modFolder_) modFolder_->setEnabled(displayingMods() && !busy_ && row >= 0);
     if (packs_ && row >= 0 && row < addons_.size()) detail_->setPlainText(packDetails(addons_[row]));
     else if (!packs_ && row >= 0 && row < plugins_.size()) detail_->setPlainText(pluginDetails(plugins_[row]));
     else detail_->clear();
@@ -768,14 +802,15 @@ void ContentPage::validateRuntime()
 
 void ContentPage::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (event->mimeData()->hasUrls() && event->mimeData()->urls().size() == 1 && event->mimeData()->urls().front().isLocalFile())
+    if (!displayingMods() && event->mimeData()->hasUrls() && event->mimeData()->urls().size() == 1
+        && event->mimeData()->urls().front().isLocalFile())
         event->acceptProposedAction();
 }
 
 void ContentPage::dropEvent(QDropEvent *event)
 {
     const auto items = event->mimeData()->urls();
-    if (items.size() == 1 && items.front().isLocalFile()) {
+    if (!displayingMods() && items.size() == 1 && items.front().isLocalFile()) {
         event->acceptProposedAction();
         openPackage(items.front().toLocalFile());
     }

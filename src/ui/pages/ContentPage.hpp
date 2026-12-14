@@ -46,6 +46,7 @@ private:
     void rollback();
     void mutate(std::function<QString()> work);
     void setBusy(bool busy, const QString &status);
+    bool displayingMods() const;
     int selected() const;
 
     ServerManager &manager_;
@@ -53,12 +54,13 @@ private:
     QList<content::Pack> addons_;
     QList<content::PluginInfo> plugins_;
     QStringList worlds_;
-    QLabel *status_;
+    QLabel *heading_, *status_;
     QLabel *empty_;
     QComboBox *world_, *filter_, *kind_, *compatibility_;
     QStandardItemModel *model_;
     QSortFilterProxyModel *proxy_;
     QTableView *table_;
     QPlainTextEdit *detail_;
-    QList<ActionButton *> buttons_;
+    QList<ActionButton *> buttons_, endstoneActions_;
+    ActionButton *modFolder_ = nullptr;
 };

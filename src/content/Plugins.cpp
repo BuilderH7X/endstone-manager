@@ -135,6 +135,82 @@ void inspectWheel(PluginInfo &info, const ServerDefinition &server)
     }
 }
 
+bool isWindowsX64Mod(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const auto dos = file.read(64);
+    if (dos.size() != 64 || !dos.startsWith("MZ")) return false;
+    const auto offset = qFromLittleEndian<quint32>(dos.constData() + 60);
+    if (offset < 64 || offset > 1024 * 1024 || !file.seek(offset)) return false;
+    const auto pe = file.read(26);
+    return pe.size() == 26 && pe.startsWith(QByteArray("PE\0\0", 4))
+        && qFromLittleEndian<quint16>(pe.constData() + 4) == 0x8664
+        && (qFromLittleEndian<quint16>(pe.constData() + 22) & 0x2000)
+        && qFromLittleEndian<quint16>(pe.constData() + 24) == 0x20b;
+}
+
+QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
+{
+    if (!pathWithoutLinks(server.directory, "mods")) return {};
+    const QDir root(server.directory);
+    const QDir mods(root.filePath("mods"));
+    QHash<QString, QString> ownership;
+    if (pathWithoutLinks(server.directory, ".lip/state.json")) {
+        const auto state = QJsonDocument::fromJson(boundedRead(root.filePath(".lip/state.json"), 4 * 1024 * 1024)).object();
+        if (state.value("format").toInt() == 4 && state.value("side").toString() == "server"
+            && state.value("platform").toString() == "win-x64") {
+            const auto packages = state.value("packages").toArray();
+            for (const auto &raw : packages) {
+                const auto package = raw.toObject();
+                const auto id = package.value("manifest").toObject().value("id").toString().left(256);
+                if (id.isEmpty()) continue;
+                const auto files = package.value("files").toArray();
+                for (const auto &value : files) {
+                    const auto path = value.toString();
+                    if (path.startsWith("mods/", Qt::CaseInsensitive) && safeRelativePath(path))
+                        ownership.insert(path.toCaseFolded(), id);
+                }
+            }
+        }
+    }
+    QList<PluginInfo> result;
+    for (const auto &directory : mods.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::Name)) {
+        if (result.size() >= 500) break;
+        const auto relative = "mods/" + directory;
+        const auto manifestPath = relative + "/manifest.json";
+        if (!pathWithoutLinks(server.directory, manifestPath)) continue;
+        const auto manifest = QJsonDocument::fromJson(boundedRead(root.filePath(manifestPath), 16 * 1024)).object();
+        if (manifest.isEmpty()) continue;
+        PluginInfo mod;
+        mod.name = manifest.value("name").toString(directory).left(120);
+        mod.version = manifest.value("version").toString().left(64);
+        mod.description = manifest.value("description").toString().left(512);
+        mod.author = manifest.value("author").toString().left(120);
+        mod.source = ownership.value(manifestPath.toCaseFolded(), QStringLiteral("Local mod directory"));
+        mod.type = QStringLiteral("LeviLamina mod");
+        mod.path = root.filePath(relative);
+        mod.status = QStringLiteral("Manifest present");
+        mod.compatibility = QStringLiteral("Requires Runtime Verification");
+        const auto type = manifest.value("type").toString();
+        if (type == "native" || type == "preload-native") {
+            const auto entry = manifest.value("entry").toString();
+            const auto binary = relative + '/' + entry;
+            if (entry.isEmpty() || !entry.endsWith(".dll", Qt::CaseInsensitive)
+                || !pathWithoutLinks(server.directory, binary) || !isWindowsX64Mod(root.filePath(binary))) {
+                mod.error = QStringLiteral("The declared entry is missing or is not a Windows x64 DLL.");
+            } else {
+                mod.status = QStringLiteral("Files present");
+                mod.size = QFileInfo(root.filePath(binary)).size();
+            }
+        } else {
+            mod.warnings.append(QStringLiteral("Native inventory could not verify this mod type."));
+        }
+        result.append(std::move(mod));
+    }
+    return result;
+}
+
 void inspectDll(PluginInfo &info)
 {
     const auto bytes = boundedRead(info.path, fileLimit);
@@ -271,7 +347,7 @@ PluginInfo inspectPlugin(const QString &path, const ServerDefinition &server, bo
 
 QList<PluginInfo> installedPlugins(const ServerDefinition &server, const QJsonArray &loaded)
 {
-    if (!server.leviLamina.isEmpty()) return {};
+    if (!server.leviLamina.isEmpty()) return installedLeviLaminaMods(server);
     const auto saved = records(server.directory);
     QList<PluginInfo> result;
     QHash<QString, int> enabled;

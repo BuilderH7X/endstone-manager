@@ -40,7 +40,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 18. Optional LeviOptimize installation | Windows server 0.18.0 archive and 26.60.* dependency verified. Runtime and module conflict checks pending. |
 | 19. Optional LeviAntiCheat installation | Windows server 0.18.0 archive and 26.60.* dependency verified. Runtime, configuration and updates pending. |
 | 20. Optional LeviStone support | Upstream v0.11.15-post.1 documents Python plugins on LeviLamina. Live verification pending. |
-| 21. Unified plugin and mod management | Pending |
+| 21. Unified plugin and mod management | Loader-aware Windows mod inventory checks manifest paths, native architecture and Lip package ownership. Runtime state and mutation workflows pending. |
 | 22. Lip integration and dependency resolution | Windows dry run resolved six pinned or reported dependencies. Review and real setup pending. |
 | 23. Native LeviLamina telemetry companion | Pending |
 | 24. Loader migration | Pending |
