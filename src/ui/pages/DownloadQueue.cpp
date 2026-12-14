@@ -47,13 +47,16 @@ public:
         auto *form = new QFormLayout;
         address_ = new QLineEdit;
         address_->setMaxLength(4096);
+        address_->setObjectName("queuedDownloadUrl");
         checksum_ = new QLineEdit;
+        checksum_->setObjectName("queuedDownloadChecksum");
         checksum_->setMaxLength(64);
         form->addRow(tr("Public HTTPS package URL"), address_);
         form->addRow(tr("Expected SHA-256 (optional)"), checksum_);
         layout->addLayout(form);
         auto *actions = new QHBoxLayout;
         auto *add = new QPushButton(tr("Choose destination and queue…"));
+        add->setObjectName("enqueueContentDownload");
         cancel_ = new QPushButton(tr("Cancel selected download"));
         retry_ = new QPushButton(tr("Retry selected download"));
         actions->addWidget(add);

@@ -20,7 +20,9 @@
 #include "ui/pages/ConsolePage.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/pages/WorldPreparation.hpp"
+#include "ui/pages/DownloadQueue.hpp"
 #include <QDialog>
+#include <QFileDialog>
 #include <QPushButton>
 #include <QApplication>
 
@@ -459,6 +461,28 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     const auto optimizerData = QDir(config.directory).filePath("plugins/optimizer/manager-preserve-fixture.txt");
     constexpr auto dataMarker = "Manager Optimizer lifecycle fixture";
     if (optimizer) {
+        showDownloadQueue(&console);
+        auto *downloads = console.findChild<QDialog *>("contentDownloadQueue");
+        auto *address = downloads ? downloads->findChild<QLineEdit *>("queuedDownloadUrl") : nullptr;
+        auto *checksum = downloads ? downloads->findChild<QLineEdit *>("queuedDownloadChecksum") : nullptr;
+        auto *enqueue = downloads ? downloads->findChild<QPushButton *>("enqueueContentDownload") : nullptr;
+        if (!address || !checksum || !enqueue) return failure("The native download queue controls did not open.");
+        const auto manifest = temp.filePath("optimizer-public-checksums.txt");
+        const QByteArray pinned = "4913ca9c7142a4787a8843c14090c730c04a361733d4eee28216640437d724ac";
+        address->setText("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v1.0.0/SHA256SUMS");
+        checksum->setText(QString::fromLatin1(pinned));
+        QTimer::singleShot(0, downloads, [downloads, manifest] {
+            if (auto *picker = downloads->findChild<QFileDialog *>()) {
+                picker->selectFile(manifest);
+                static_cast<QDialog *>(picker)->accept();
+            }
+        });
+        enqueue->click();
+        const bool fetched = until([&] { return QFileInfo::exists(manifest); }, 22000);
+        downloads->close();
+        if (!fetched || content::sha256File(manifest) != pinned)
+            return failure("The native download queue did not commit the verified official checksum file.");
+        std::fprintf(stderr, "The native download queue followed the official release redirect and verified SHA-256.\n");
         const auto pack = temp.filePath("advisor-toolkit-pack");
         if (!QDir().mkpath(pack) || !content::saveBytes(QDir(pack).filePath("manifest.json"),
             R"({"header":{"uuid":"dbe9ff71-45a0-4b44-b234-d824f4d658a3","version":[1,0,0]},"modules":[{"type":"script","entry":"main.js"}]})")
