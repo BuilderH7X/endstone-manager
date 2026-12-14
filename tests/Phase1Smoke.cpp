@@ -1,5 +1,6 @@
 #include "ui/MainWindow.hpp"
 #include "ui/components/WorkspaceKit.hpp"
+#include "ui/pages/ContentPage.hpp"
 #include "ui/pages/MarketplacePage.hpp"
 
 #include <QAction>
@@ -192,9 +193,39 @@ int runPhase1SmokeTest(const QString &fixture)
             return fail("Content repaint did not preserve the themed page background");
         auto *contentTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("contentSectionTabs"));
         if (!contentTabs) return fail("Content section tabs missing");
+        const auto shortSettle = [] {
+            QEventLoop pause;
+            QTimer::singleShot(90, &pause, &QEventLoop::quit);
+            pause.exec();
+            QApplication::processEvents();
+        };
         contentTabs->setCurrentId("addons", true);
+        if (auto *addonsPage = dynamic_cast<ContentPage *>(window.findChild<QWidget *>("addonsContentPage"))) {
+            addonsPage->renderSyntheticInventoryForTesting(4);
+            shortSettle();
+            if (capture && !window.grab().save(screenshots.filePath("v1.2.0-addons-cards-dark.png")))
+                return fail("could not capture Add-ons cards dark screenshot");
+        }
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-content-workspace.png")))
             return fail("could not capture Content workspace");
+        contentTabs->setCurrentId("plugins", true);
+        if (auto *pluginsPage = dynamic_cast<ContentPage *>(window.findChild<QWidget *>("pluginsContentPage"))) {
+            pluginsPage->renderSyntheticInventoryForTesting(4);
+            shortSettle();
+            if (capture && !window.grab().save(screenshots.filePath("v1.2.0-plugins-cards-dark.png")))
+                return fail("could not capture Plugins cards dark screenshot");
+            for (auto *btn : pluginsPage->findChildren<QPushButton *>()) {
+                if (btn->text() == "View Details") {
+                    btn->click();
+                    break;
+                }
+            }
+            shortSettle();
+            if (capture && pluginsPage->inDetailView() && !window.grab().save(screenshots.filePath("v1.2.0-content-detail-dark.png")))
+                return fail("could not capture Content detail screenshot");
+            if (auto *back = pluginsPage->findChild<QPushButton *>("pluginsDetailBack"))
+                back->click();
+        }
 
         contentTabs->setCurrentId("marketplace", true);
         if (auto *mp = window.findChild<QWidget *>("marketplacePage")) {
@@ -343,6 +374,10 @@ int runPhase1SmokeTest(const QString &fixture)
 
         if (capture) {
             window.findChild<QToolButton *>("contentNav")->click();
+            contentTabs->setCurrentId("addons", true);
+            QApplication::processEvents();
+            if (!window.grab().save(screenshots.filePath("v1.2.0-addons-cards-light.png")))
+                return fail("could not capture Add-ons cards light screenshot");
             contentTabs->setCurrentId("marketplace", true);
             QApplication::processEvents();
             if (!window.grab().save(screenshots.filePath("v1.2.0-marketplace-light.png")))
@@ -437,6 +472,16 @@ int runPhase1SmokeTest(const QString &fixture)
     if (capture && !reopened.grab().save(screenshots.filePath("v1.2.0-rtl-arabic.png")))
         return fail("RTL screenshot failed");
     if (auto *rtlTabs = dynamic_cast<SectionTabs *>(reopened.findChild<QWidget *>("contentSectionTabs"))) {
+        rtlTabs->setCurrentId("addons", true);
+        if (auto *rtlAddons = dynamic_cast<ContentPage *>(reopened.findChild<QWidget *>("addonsContentPage"))) {
+            rtlAddons->renderSyntheticInventoryForTesting(4);
+            QEventLoop pause;
+            QTimer::singleShot(90, &pause, &QEventLoop::quit);
+            pause.exec();
+            QApplication::processEvents();
+            if (capture && !reopened.grab().save(screenshots.filePath("v1.2.0-addons-cards-rtl.png")))
+                return fail("Add-ons cards RTL screenshot failed");
+        }
         rtlTabs->setCurrentId("marketplace", true);
         if (auto *rtlMp = dynamic_cast<MarketplacePage *>(reopened.findChild<QWidget *>("marketplacePage"))) {
             rtlMp->setOfflineModeForTesting(true);

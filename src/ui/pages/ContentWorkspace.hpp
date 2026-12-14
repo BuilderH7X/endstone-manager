@@ -37,6 +37,8 @@ public:
     void refreshExtensionStates();
 
     std::function<void()> openPerformance;
+    std::function<void()> openOptimization;
+    std::function<void()> retryCompanion;
     std::function<void()> editPluginConfig;
     std::function<void(const QString &)> notify;
 

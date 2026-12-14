@@ -61,6 +61,8 @@ qt_add_executable(EndstoneManager WIN32
     src/content/PackageArchive.cpp
     src/content/ContentTransaction.cpp
     src/content/BedrockPacks.cpp
+    src/content/ContentProvenance.cpp
+    src/content/DependencyGraph.cpp
     src/content/Plugins.cpp
     src/services/Downloads.cpp
     src/services/OptimizerIntegration.cpp
@@ -167,7 +169,8 @@ if(BUILD_TESTING)
     add_executable(EndstoneServerFixture tests/ServerFixture.cpp)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
         tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp
-        tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp tests/Phase10Marketplace.cpp)
+        tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp tests/Phase10Marketplace.cpp
+        tests/Phase11ContentManagement.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -190,7 +193,8 @@ if(BUILD_TESTING)
     add_test(NAME live-database-backup COMMAND EndstoneManager --live-database-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase9-polish COMMAND EndstoneManager --polish-test)
     add_test(NAME phase10-marketplace COMMAND EndstoneManager --marketplace-test)
-    set_tests_properties(phase10-marketplace PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase11-content-management COMMAND EndstoneManager --content-management-test)
+    set_tests_properties(phase10-marketplace phase11-content-management PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

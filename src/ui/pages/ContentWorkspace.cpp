@@ -253,7 +253,7 @@ void ContentWorkspace::refreshExtensionStates()
             item.badge->setAppearance(theme_);
         }
         if (item.status)
-            item.status->setText(removed ? tr("Not installed") : enabled ? tr("Active") : tr("Installed · disabled"));
+            item.status->setText(removed ? tr("Not installed · zero allocation") : enabled ? tr("Loaded in ContentWorkspace") : tr("Installed · unloaded when disabled"));
     }
 
     const bool importEnabled = settings.value("extensions/importCenter", "installed").toString() == "enabled";
@@ -270,11 +270,18 @@ void ContentWorkspace::ensureSection(const QString &id)
         plugins_ = new ContentPage(manager_, false);
         plugins_->setAppearance(theme_, animated_);
         plugins_->openPerformance = [this] { if (openPerformance) openPerformance(); };
+        plugins_->openOptimization = [this] { if (openOptimization) openOptimization(); };
+        plugins_->retryCompanion = [this] { if (retryCompanion) retryCompanion(); };
+        plugins_->openMarketplace = [this] { openSection("marketplace"); };
         plugins_->editPluginConfig = [this] { if (editPluginConfig) editPluginConfig(); };
+        plugins_->notify = [this](const QString &text) { if (notify) notify(text); };
         stack_->addWidget(plugins_);
     } else if (id == "addons" && !addons_) {
         addons_ = new ContentPage(manager_, true);
         addons_->setAppearance(theme_, animated_);
+        addons_->openPerformance = [this] { if (openPerformance) openPerformance(); };
+        addons_->openMarketplace = [this] { openSection("marketplace"); };
+        addons_->notify = [this](const QString &text) { if (notify) notify(text); };
         stack_->addWidget(addons_);
     } else if (id == "marketplace" && !marketplace_) {
         marketplace_ = new MarketplacePage(manager_);

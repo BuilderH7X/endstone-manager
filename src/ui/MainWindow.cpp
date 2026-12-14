@@ -475,6 +475,8 @@ QWidget *MainWindow::makePage(Page page)
         contentWorkspace_ = new ContentWorkspace(manager_);
         contentWorkspace_->setAppearance(theme_, animationsEnabled());
         contentWorkspace_->openPerformance = [this] { navigate(Page::Performance, QStringLiteral("metrics")); };
+        contentWorkspace_->openOptimization = [this] { navigate(Page::Performance, QStringLiteral("optimization")); };
+        contentWorkspace_->retryCompanion = [this] { navigate(Page::Dashboard); };
         contentWorkspace_->editPluginConfig = [this] {
             navigate(Page::Configuration, QStringLiteral("advanced"));
             if (configWorkspace_) configWorkspace_->openPluginFile();

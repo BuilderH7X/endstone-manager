@@ -181,10 +181,10 @@ QFrame#marketplaceCard {
 QFrame#marketplaceCard:hover {
     border-color: @ACCENT@;
 }
-QLineEdit#marketplaceSearchEdit {
+QLineEdit#marketplaceSearchEdit, QLineEdit#pluginsSearchInput, QLineEdit#addonsSearchInput {
     background: @INSET@;
     border: 1px solid @BORDER@;
     border-radius: 7px;
     padding: 6px 10px;
 }
-QLineEdit#marketplaceSearchEdit:focus { border-color: @ACCENT@; }
+QLineEdit#marketplaceSearchEdit:focus, QLineEdit#pluginsSearchInput:focus, QLineEdit#addonsSearchInput:focus { border-color: @ACCENT@; }

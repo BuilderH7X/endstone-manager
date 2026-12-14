@@ -338,6 +338,12 @@ QList<ProvenanceReceipt> loadProvenanceReceipts(const QString &serverDirectory)
         r.manifestUuid = obj.value("manifestUuid").toString();
         r.packageId = obj.value("packageId").toString();
         r.lipPackageId = obj.value("lipPackageId").toString();
+        r.installMethod = obj.value("installMethod").toString();
+        r.targetServerId = obj.value("targetServerId").toString();
+        for (const auto &rel : obj.value("relatedPackIds").toArray()) {
+            const QString id = rel.toString();
+            if (!id.isEmpty()) r.relatedPackIds.append(id);
+        }
         r.installedPath = obj.value("installedPath").toString();
         r.downloadUrl = obj.value("downloadUrl").toString();
         r.publisherSha256 = QByteArray::fromHex(obj.value("publisherSha256").toString().toLatin1());
@@ -382,6 +388,9 @@ QString recordProvenanceReceipt(const QString &serverDirectory, const Provenance
             {"manifestUuid", r.manifestUuid},
             {"packageId", r.packageId},
             {"lipPackageId", r.lipPackageId},
+            {"installMethod", r.installMethod},
+            {"targetServerId", r.targetServerId},
+            {"relatedPackIds", QJsonArray::fromStringList(r.relatedPackIds)},
             {"installedPath", r.installedPath},
             {"downloadUrl", r.downloadUrl},
             {"publisherSha256", QString::fromLatin1(r.publisherSha256.toHex())},
@@ -391,9 +400,58 @@ QString recordProvenanceReceipt(const QString &serverDirectory, const Provenance
         });
     }
     const QString path = QDir(dirPath).filePath("marketplace-provenance.json");
-    const QByteArray payload = QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"receipts", arr}}).toJson(QJsonDocument::Compact);
+    const QByteArray payload = QJsonDocument(QJsonObject{{"schemaVersion", 2}, {"receipts", arr}}).toJson(QJsonDocument::Compact);
     if (!content::saveBytes(path, payload))
         return trM("Failed to save provenance receipt.");
+    return {};
+}
+
+QString removeProvenanceReceipts(const QString &serverDirectory, const QStringList &keysOrPaths)
+{
+    if (serverDirectory.isEmpty() || keysOrPaths.isEmpty()) return {};
+    const auto existing = loadProvenanceReceipts(serverDirectory);
+    if (existing.isEmpty()) return {};
+    QStringList folded;
+    for (const auto &k : keysOrPaths)
+        if (!k.trimmed().isEmpty()) folded.append(QDir::cleanPath(k.trimmed()).toCaseFolded());
+    QJsonArray arr;
+    bool changed = false;
+    for (const auto &r : existing) {
+        const QString u = r.manifestUuid.toCaseFolded();
+        const QString p = QDir::cleanPath(r.installedPath).toCaseFolded();
+        const QString pkg = r.packageId.toCaseFolded();
+        const QString lid = r.listingId.toCaseFolded();
+        if ((!u.isEmpty() && folded.contains(u))
+            || (!p.isEmpty() && folded.contains(p))
+            || (!pkg.isEmpty() && folded.contains(pkg))
+            || (!lid.isEmpty() && folded.contains(lid))) {
+            changed = true;
+            continue;
+        }
+        arr.append(QJsonObject{
+            {"provider", r.providerKey},
+            {"listingId", r.listingId},
+            {"title", r.title},
+            {"version", r.version},
+            {"manifestUuid", r.manifestUuid},
+            {"packageId", r.packageId},
+            {"lipPackageId", r.lipPackageId},
+            {"installMethod", r.installMethod},
+            {"targetServerId", r.targetServerId},
+            {"relatedPackIds", QJsonArray::fromStringList(r.relatedPackIds)},
+            {"installedPath", r.installedPath},
+            {"downloadUrl", r.downloadUrl},
+            {"publisherSha256", QString::fromLatin1(r.publisherSha256.toHex())},
+            {"installedSha256", QString::fromLatin1(r.installedSha256.toHex())},
+            {"publisherHashVerified", r.publisherHashVerified},
+            {"installedAt", (r.installedAt.isValid() ? r.installedAt : QDateTime::currentDateTimeUtc()).toUTC().toString(Qt::ISODate)}
+        });
+    }
+    if (!changed) return {};
+    const QString path = QDir(serverDirectory).filePath(".endstone-manager/marketplace-provenance.json");
+    const QByteArray payload = QJsonDocument(QJsonObject{{"schemaVersion", 2}, {"receipts", arr}}).toJson(QJsonDocument::Compact);
+    if (!content::saveBytes(path, payload))
+        return trM("Failed to reconcile provenance storage.");
     return {};
 }
 

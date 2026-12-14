@@ -204,6 +204,9 @@ struct ProvenanceReceipt {
     QString manifestUuid;
     QString packageId;
     QString lipPackageId;
+    QString installMethod;       // "marketplace", "import", "manual", "manager"
+    QString targetServerId;
+    QStringList relatedPackIds;  // Linked companion pack UUIDs from same bundle/source
     QString installedPath;
     QString downloadUrl;
     QByteArray publisherSha256;
@@ -211,6 +214,8 @@ struct ProvenanceReceipt {
     bool publisherHashVerified = false;
     QDateTime installedAt;
 };
+
+QString removeProvenanceReceipts(const QString &serverDirectory, const QStringList &keysOrPaths);
 
 struct InstalledMatch {
     bool installed = false;
