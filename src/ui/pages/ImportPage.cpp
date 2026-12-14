@@ -1,4 +1,5 @@
 #include "ui/pages/ImportPage.hpp"
+#include "ui/pages/DownloadQueue.hpp"
 #include "server/ServerManager.hpp"
 #include "ui/components/Controls.hpp"
 
@@ -44,6 +45,9 @@ ImportPage::ImportPage(ServerManager &manager) : manager_(manager)
         "https://learn.microsoft.com/en-us/minecraft/creator/documents/createaworldtemplate?view=minecraft-bedrock-stable");
     sources->setMenu(links);
     actions->addWidget(sources);
+    auto *downloads = new ActionButton(tr("Downloads…"), "download");
+    connect(downloads, &QPushButton::clicked, this, [this] { showDownloadQueue(window()); });
+    actions->addWidget(downloads);
     actions->addStretch();
     actions->addWidget(apply_);
     layout->addLayout(actions);

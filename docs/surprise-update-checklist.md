@@ -65,7 +65,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 33. Official Marketplace support | Import Center links to the official Marketplace and Microsoft’s documented world-export workflow. Authorized plain exports use the existing review and copied import. Protected packages remain unavailable. |
 | 34. Universal Import Center | Native file selection and drag/drop route reviewed Bedrock packs, worlds and Endstone binaries to the corresponding offline importer. LeviLamina packages route to Lip. |
 | 35. Authorized world template import | Plain Bedrock world templates can be reviewed and imported as separate copies. Original and existing active worlds are preserved. Real runtime template validation pending. |
-| 36. Native download manager | Pending |
+| 36. Native download manager | Import Center offers an asynchronous HTTPS queue with real progress, rate, ETA when known, cancellation, retry, bounded recent results and optional SHA-256 validation. One transfer runs at a time. Range resume and provider handoff remain pending. |
 | 37. Offline catalog cache | LeviMC metadata has one bounded seven-day offline cache with timestamp and manual clearing. Thumbnail and multi-provider caching pending. |
 | 38. Unified Update Center | Pending |
 
