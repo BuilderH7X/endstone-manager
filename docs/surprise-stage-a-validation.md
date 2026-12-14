@@ -52,6 +52,10 @@ The first Linux probes did not return a usable RakNet advertisement on Bedrock 1
 
 The real Linux NetherNet runtime returned 0 of 10 online players in under the 1 ms reporting resolution on loopback, using Endstone 0.11.17 and Bedrock 1.26.70.3. The same test installed Optimizer v1.0.0, completed its advisor export, restarted the fixture, forced shutdown, and reported malformed runtime configuration. [Linux runtime and packaging](https://github.com/BuilderH7X/endstone-manager/actions/runs/49173474711)
 
+## Optimizer package lifecycle
+
+Real Windows and Linux server tests used the published native packages to upgrade Optimizer 0.9.0 to 1.0.0, load the stable version, and export an advisor report. The removal check removed the binary and retained the existing data marker and reports directory. [Windows runtime](https://github.com/BuilderH7X/endstone-manager/actions/runs/49204088786) · [Linux runtime](https://github.com/BuilderH7X/endstone-manager/actions/runs/49204088878)
+
 ## Visual verification
 
 Dark and light page-transition tests exercise fast replay and resize with the Qt offscreen backend. Manual flicker checks on a physical Windows desktop across DPI settings are pending. [Windows offscreen at 100%, 125%, and 200%](https://github.com/BuilderH7X/endstone-manager/actions/runs/49173841866) · [Linux offscreen at 100%, 125%, and 200%](https://github.com/BuilderH7X/endstone-manager/actions/runs/49173841841)
