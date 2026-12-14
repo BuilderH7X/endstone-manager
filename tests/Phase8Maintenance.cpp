@@ -45,8 +45,8 @@ int runLiveDatabaseBackup(const QString &fixture)
     definition.directory = root.path();
     definition.executable = fixture;
     definition.arguments = {"live-database"};
-    definition.port = 45940;
-    definition.ipv6Port = 45941;
+    definition.port = 28940;
+    definition.ipv6Port = 28941;
     if (const auto error = manager.store(definition); !error.isEmpty()) return fail(error);
     auto *server = manager.active();
     const auto id = server->definition().id;
@@ -65,7 +65,9 @@ int runLiveDatabaseBackup(const QString &fixture)
         return condition();
     };
     server->start();
-    if (!wait([&] { return server->state() == ServerProcess::State::Online; })) return fail("Fixture did not start.");
+    if (!wait([&] { return server->state() == ServerProcess::State::Online || server->state() == ServerProcess::State::Error; })
+        || server->state() != ServerProcess::State::Online)
+        return fail(QStringLiteral("Fixture did not start. %1").arg(server->detail()));
     const auto pid = server->pid();
     const auto due = QDateTime::currentDateTimeUtc().addSecs(60);
     const QJsonObject task{{"name","Automatic database fixture"},{"server",id},{"action","backup"},

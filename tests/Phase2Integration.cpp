@@ -3,6 +3,7 @@
 #include "TelemetryCadence.hpp"
 #include "services/ServerInstaller.hpp"
 #include "services/OptimizerIntegration.hpp"
+#include "services/Downloads.hpp"
 #include "content/PackageArchive.hpp"
 #include <algorithm>
 #include "services/CompanionInstaller.hpp"
@@ -432,14 +433,42 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             || !content::installPlugin(server->definition(), pythonPlugin, {}, "original integration fixture").isEmpty())
             return failure("Python Endstone wheel installation failed.");
     }
+#ifdef Q_OS_WIN
+    const QString optimizerBinary = "endstone_optimizer.dll";
+    const QString previousAsset = "endstone-optimizer-v0.9.0-windows-x64.zip";
+    const QByteArray previousDigest = "e0a111ad5efcaa1008490b794048e9f703beb3dd633874c5713e940f594a0544";
+#else
+    const QString optimizerBinary = "endstone_optimizer.so";
+    const QString previousAsset = "endstone-optimizer-v0.9.0-linux-x86-64-ci.zip";
+    const QByteArray previousDigest = "9b9ba2ae233738d295dc46c06d1888cc530c83845eb4e174e6fc78b56478d62c";
+#endif
+    const auto optimizerData = QDir(config.directory).filePath("plugins/optimizer/manager-preserve-fixture.txt");
+    constexpr auto dataMarker = "Manager Optimizer lifecycle fixture";
     if (optimizer) {
+        const auto previousSource = "https://github.com/BuilderH7X/endstone-optimizer/releases/download/v0.9.0/" + previousAsset;
+        const auto previous = downloadHttps(QUrl(previousSource), 16 * 1024 * 1024);
+        const auto zip = temp.filePath("optimizer-previous.zip");
+        const auto extracted = temp.filePath("optimizer-previous");
+        if (!previous.error.isEmpty() || QCryptographicHash::hash(previous.bytes, QCryptographicHash::Sha256).toHex() != previousDigest
+            || !content::saveBytes(zip, previous.bytes) || !QDir().mkdir(extracted)
+            || !content::extractZip(zip, extracted, {16, 16 * 1024 * 1024, 32 * 1024 * 1024, 0}).isEmpty())
+            return failure("Could not stage the verified Optimizer 0.9.0 release.");
+        auto old = content::inspectPlugin(QDir(extracted).filePath(optimizerBinary), server->definition());
+        old.version = "0.9.0";
+        if (!content::installPlugin(server->definition(), old, {}, previousSource).isEmpty()
+            || !QDir().mkpath(QFileInfo(optimizerData).absolutePath()) || !content::saveBytes(optimizerData, dataMarker))
+            return failure("Could not prepare the existing Optimizer 0.9.0 installation.");
         const auto rejected = installOptimizerArchive(server->definition(), "fixture", {}, "integration test");
         if (!rejected.contains("SHA-256")) return failure("The missing Optimizer checksum was not rejected.");
-        const auto installError = downloadOptimizer(server->definition());
+        const auto installError = downloadOptimizer(server->definition(), true);
         if (!installError.isEmpty()) {
             std::fprintf(stderr, "%s\n", qPrintable(installError));
-            return failure("Optional Optimizer release package installation failed.");
+            return failure("Optional Optimizer release package upgrade failed.");
         }
+        if (content::sha256File(QDir(config.directory).filePath("plugins/" + optimizerBinary)) == old.hash
+            || content::boundedRead(optimizerData, 256) != dataMarker)
+            return failure("Optimizer upgrade did not replace the binary and preserve existing data.");
+        std::fprintf(stderr, "Verified Optimizer 0.9.0 to 1.0.0 upgrade with original data.\n");
     }
     readiness.start();
     server->start();
@@ -821,6 +850,13 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             if (!until([&] { return server->state() == State::Offline; }, 28000))
                 return failure("Server did not stop after a companion cadence trial.");
         }
+    }
+    if (optimizer) {
+        const auto installed = content::inspectPlugin(runtimeDir.filePath("plugins/" + optimizerBinary), server->definition(), false);
+        if (!content::changePlugin(server->definition(), installed, true).isEmpty()
+            || QFileInfo::exists(installed.path) || content::boundedRead(optimizerData, 256) != dataMarker)
+            return failure("Optimizer removal failed to preserve data or delete the selected binary.");
+        std::fprintf(stderr, "Verified Optimizer removal retained its data.\n");
     }
     const auto toml = runtimeDir.filePath("endstone.toml");
     if (!content::saveBytes(toml, "[broken\nvalue =\n"))

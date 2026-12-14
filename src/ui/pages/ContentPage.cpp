@@ -3,6 +3,7 @@
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
 #include "services/Downloads.hpp"
+#include "services/OptimizerIntegration.hpp"
 #include "server/ServerManager.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "ui/components/Controls.hpp"
@@ -174,7 +175,22 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     if (packs) button(toolbar, tr("Import folder"), "worlds", [this] { chooseFile(true); });
     else endstoneActions_.append(button(toolbar, tr("Repository or HTTPS"), "files", [this] { chooseRemote(); }));
     auto *rollbackAction = button(toolbar, tr("Rollback latest change"), "restart", [this] { rollback(); });
-    if (!packs) endstoneActions_.append({install, rollbackAction});
+    if (!packs) {
+        endstoneActions_.append({install, rollbackAction});
+        endstoneActions_.append(button(toolbar, tr("Endstone Optimizer…"), "plugins", [this] {
+            auto *active = manager_.active();
+            if (!active || displayingMods()) return;
+            if (active->busy()) {
+                status_->setText(tr("Stop the server before installing or updating Optimizer."));
+                return;
+            }
+            const auto server = active->definition();
+            if (confirm(this, tr("Install or update Endstone Optimizer"),
+                        tr("Use the verified Optimizer v1.0.0 package for %1?").arg(server.name),
+                        tr("Optimizer provides monitoring, reports and tuning advice. Its configuration and reports stay in place.")))
+                mutate([server] { return downloadOptimizer(server, true); });
+        }));
+    }
     toolbar->addStretch();
     layout->addLayout(toolbar);
     auto *selectors = new QHBoxLayout;

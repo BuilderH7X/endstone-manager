@@ -19,9 +19,11 @@ const auto releaseBase = QStringLiteral("https://github.com/BuilderH7X/endstone-
 #ifdef Q_OS_WIN
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-windows-x64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.dll");
+constexpr auto archiveDigest = "c8032ea0929241ce39c71424131c1998c17c99c47aac2ce728fc2349f5607571";
 #else
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-linux-x86-64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.so");
+constexpr auto archiveDigest = "956186aae8f10e84893715bd85334be06746fc644b86a26f8c0652aaf4ecbc53";
 #endif
 constexpr qint64 archiveLimit = 16 * 1024 * 1024;
 
@@ -60,7 +62,7 @@ QJsonObject lastAdvisor(const QString &root)
 }
 
 QString installOptimizerArchive(const ServerDefinition &server, const QByteArray &archive,
-                                const QByteArray &checksums, const QString &source)
+                                const QByteArray &checksums, const QString &source, bool updateExisting)
 {
     if (!compatible(server)) return QStringLiteral("Optimizer %1 requires Endstone 0.11.17 and Bedrock 26.70.").arg(version);
     if (archive.isEmpty() || archive.size() > archiveLimit || checksums.size() > 4096)
@@ -74,7 +76,7 @@ QString installOptimizerArchive(const ServerDefinition &server, const QByteArray
         if (!digest.isEmpty()) return QStringLiteral("Duplicate Optimizer checksums.");
         digest = match.captured(1).toLatin1().toLower();
     }
-    if (digest.isEmpty() || QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex() != digest)
+    if (digest != archiveDigest || QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex() != digest)
         return QStringLiteral("Optimizer download failed SHA-256 verification.");
     QTemporaryDir temporary;
     if (!temporary.isValid()) return QStringLiteral("Could not stage the Optimizer download.");
@@ -87,10 +89,24 @@ QString installOptimizerArchive(const ServerDefinition &server, const QByteArray
     if (!error.isEmpty()) return error;
     auto plugin = content::inspectPlugin(QDir(extracted).filePath(pluginName), server);
     plugin.version = version;
-    return content::installPlugin(server, plugin, {}, source);
+    QString replace;
+    if (updateExisting) {
+        const auto installed = content::installedPlugins(server, {});
+        for (const auto &item : installed) {
+            if (QFileInfo(item.path).fileName().compare(pluginName, Qt::CaseInsensitive) != 0) continue;
+            if (!replace.isEmpty()) return QStringLiteral("Keep only one installed copy of Optimizer before updating.");
+            if (!item.error.isEmpty() || item.protectedPlugin)
+                return QStringLiteral("The installed file did not pass Endstone plugin validation.");
+            if (QVersionNumber::fromString(item.version) > QVersionNumber::fromString(version))
+                return QStringLiteral("The installed Optimizer is newer than this verified package.");
+            replace = item.path;
+        }
+        if (!replace.isEmpty() && !plugin.hash.isEmpty() && content::sha256File(replace) == plugin.hash) return {};
+    }
+    return content::installPlugin(server, plugin, replace, source);
 }
 
-QString downloadOptimizer(const ServerDefinition &server)
+QString downloadOptimizer(const ServerDefinition &server, bool updateExisting)
 {
     if (!compatible(server)) return QStringLiteral("Optimizer %1 requires Endstone 0.11.17 and Bedrock 26.70.").arg(version);
     const auto checksums = downloadHttps(QUrl(releaseBase + "SHA256SUMS"), 4096);
@@ -98,7 +114,7 @@ QString downloadOptimizer(const ServerDefinition &server)
     const auto source = releaseBase + packageName;
     const auto archive = downloadHttps(QUrl(source), archiveLimit);
     if (!archive.error.isEmpty()) return archive.error;
-    return installOptimizerArchive(server, archive.bytes, checksums.bytes, source);
+    return installOptimizerArchive(server, archive.bytes, checksums.bytes, source, updateExisting);
 }
 
 QString optimizerSummary(ServerProcess &server)
