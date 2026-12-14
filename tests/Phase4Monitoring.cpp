@@ -110,6 +110,7 @@ int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder.path());
     auto prefs = MonitoringPreferences::load();
+    if (prefs.interval != 250) return fail("fresh resource cadence did not default to 250 ms");
     prefs.interval = 500;
     prefs.range = 300;
     prefs.diagnostics = true;

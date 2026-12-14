@@ -219,7 +219,7 @@ void MonitoringService::updateSamplingTimer()
         timer_.stop();
         return;
     }
-    const int interval = minimized_ ? std::max(preferences_.interval, telemetry::defaultIntervalMs)
+    const int interval = minimized_ ? std::max(preferences_.interval, telemetry::minimizedIntervalMs)
                                     : preferences_.interval;
     timer_.setTimerType(interval < 500 ? Qt::PreciseTimer : Qt::CoarseTimer);
     timer_.start(interval);

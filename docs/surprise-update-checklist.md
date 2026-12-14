@@ -23,7 +23,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | --- | --- |
 | 7. Fix animation flickering | Page and wizard transitions preserve the themed surface. Confirmation fades affect dialog content. Automated offscreen coverage added. Native desktop verification pending. |
 | 8. Automatic companion detection | Missing, untrusted, damaged, unsupported runtime, and unsafe destinations are distinguished. Live states include stale telemetry and bad authentication. |
-| 9. Faster actual telemetry sampling | Resource and companion cadence options implemented. Minimized resource throttling and real 100 ms companion delivery have regression tests. Full overhead matrix and changed defaults pending. |
+| 9. Faster actual telemetry sampling | Seven OS cadence settings measured on both platforms and seven native companion intervals measured on Windows. New settings default to 250 ms. Further multi-server soak testing pending. |
 | 10. Smooth real-time performance graphs | View updates are batched apart from sampling. Charts retain timestamps and extrema. The Performance page can pause and resume its display. Export and range controls are preserved. |
 | 11. Instant player count updates | Dashboard consumes authenticated join and leave deltas and reconciles them with snapshots. Duplicate, stale, kick and truncated-roster cases have regression coverage. |
 | 12. Companion-free network fallback | Dashboard supports local NetherNet and legacy RakNet status. Console presence messages can refresh an authoritative reply. Companion-free NetherNet passed on real Windows and Linux servers. Real player observation testing is pending. |

@@ -3,7 +3,8 @@
 #include <array>
 
 namespace telemetry {
-inline constexpr int defaultIntervalMs = 1000;
+inline constexpr int defaultIntervalMs = 250;
+inline constexpr int minimizedIntervalMs = 1000;
 inline constexpr std::array intervalsMs{50, 100, 250, 500, 1000, 2000, 5000};
 
 constexpr int supportedInterval(int requested)
