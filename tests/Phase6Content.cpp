@@ -47,6 +47,15 @@ int runPhase6Content()
     server.endstone = "0.11.16";
     QDir().mkpath(QDir(server.directory).filePath("worlds/Test"));
     QDir().mkpath(QDir(server.directory).filePath("worlds/Other"));
+    const auto foreignDll = qEnvironmentVariable("ENDSTONE_TEST_FOREIGN_DLL");
+    if (!foreignDll.isEmpty()) {
+        const auto preview = content::inspectPlugin(foreignDll, server);
+        if (preview.error != "The DLL has no exported Endstone plugin entry point."
+            || !preview.hash.isEmpty() || content::installPlugin(server, preview, {}, "fixture").isEmpty()
+            || QDir(server.directory).exists("plugins"))
+            return fail("A valid foreign x64 DLL was not rejected before installation.");
+        std::fprintf(stderr, "Foreign x64 DLL rejected before any plugin files were written.\n");
+    }
     for (const auto &world : {"Test", "Other"})
         if (!content::saveBytes(QDir(server.directory).filePath("worlds/" + QString(world) + "/level.dat"), "fixture"))
             return fail("Could not write world markers.");
