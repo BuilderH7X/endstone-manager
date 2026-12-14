@@ -462,9 +462,16 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             || !content::saveBytes(QDir(pack).filePath("main.js"),
             "import { world } from '@minecraft/server';\nworld.getDimension('overworld');\nworld.getDimension('overworld');\nworld.getDimension('overworld');\n"))
             return failure("Could not stage the isolated pack inspection fixture.");
-        const auto inspected = inspectOptimizerPack(pack);
+        const auto profileReport = temp.filePath("advisor-toolkit-profile.json");
+        if (!content::saveBytes(profileReport, R"({"schema_version":2,"attribution":[
+            {"pack_uuid":"dbe9ff71-45a0-4b44-b234-d824f4d658a3","confidence":"probable","samples":5,"delta_us":20,"hotspots":[]},
+            {"pack_uuid":"69674b4b-c253-4631-9e36-a96cda772449","confidence":"probable","samples":8,"delta_us":25,"hotspots":[]}]})"))
+            return failure("Could not prepare the isolated profile report.");
+        const auto inspected = inspectOptimizerPack(pack, profileReport);
+        const auto matchedProfile = inspected.data.value("profile_evidence").toArray();
         if (!inspected.error.isEmpty() || inspected.data.value("pack_id") != "dbe9ff71-45a0-4b44-b234-d824f4d658a3"
-            || inspected.data.value("source_findings").toArray().isEmpty()) {
+            || inspected.data.value("source_findings").toArray().isEmpty() || matchedProfile.size() != 1
+            || matchedProfile.at(0).toObject().value("samples").toInt() != 5) {
             std::fprintf(stderr, "%s\n", qPrintable(inspected.error));
             return failure("The pinned Optimizer Toolkit did not report the fixture's static finding.");
         }

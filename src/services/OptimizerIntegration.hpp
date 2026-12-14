@@ -28,7 +28,7 @@ OptimizerAdvisorExport latestOptimizerAdvisor(const ServerDefinition &server);
 QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvisorExport &report);
 QString setOptimizerProfile(const ServerDefinition &server, const QString &profile);
 QString optimizerSummary(ServerProcess &server);
-OptimizerToolkitReport inspectOptimizerPack(const QString &directory);
+OptimizerToolkitReport inspectOptimizerPack(const QString &directory, const QString &profile = {});
 #ifdef Q_OS_WIN
 OptimizerToolkitReport bakeOptimizerPacks(const QString &bedrock, const QString &directory, const QString &workspace);
 #endif

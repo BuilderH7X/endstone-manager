@@ -165,12 +165,19 @@ NetResult runOptimizerToolkit(const QStringList &arguments, int timeout)
 }
 }
 
-OptimizerToolkitReport inspectOptimizerPack(const QString &directory)
+OptimizerToolkitReport inspectOptimizerPack(const QString &directory, const QString &profile)
 {
     const QFileInfo pack(directory);
     if (!pack.isDir() || !content::pathWithoutLinks(pack.absoluteFilePath(), "manifest.json"))
         return {{}, QObject::tr("Choose a loose pack directory with a safe manifest path.")};
-    const auto result = runOptimizerToolkit({"inspect", pack.absoluteFilePath()}, 30000);
+    QStringList arguments{"inspect", pack.absoluteFilePath()};
+    if (!profile.isEmpty()) {
+        const QFileInfo file(profile);
+        if (!file.isFile() || file.isSymLink() || file.size() > 64 * 1024 * 1024)
+            return {{}, QObject::tr("Choose a local profiling report no larger than 64 MiB.")};
+        arguments.append(file.absoluteFilePath());
+    }
+    const auto result = runOptimizerToolkit(arguments, 30000);
     if (!result.error.isEmpty()) return {{}, result.error};
     const auto report = QJsonDocument::fromJson(result.bytes).object();
     if (report.value("schema_version").toInt() != 1 || !report.value("pack_id").isString()

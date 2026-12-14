@@ -46,6 +46,15 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     connect(inspect, &QPushButton::clicked, this, [this, inspect] {
         const auto path = QFileDialog::getExistingDirectory(this, tr("Select an authorized loose add-on"));
         if (path.isEmpty()) return;
+        QString profile;
+        const auto includeProfile = QMessageBox::question(this, tr("Add-on Performance Advisor"),
+            tr("Include a saved Optimizer profiling report to show evidence for this pack?"),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
+        if (includeProfile == QMessageBox::Cancel) return;
+        if (includeProfile == QMessageBox::Yes) {
+            profile = QFileDialog::getOpenFileName(this, tr("Select a saved Optimizer profiling report"), {}, tr("JSON report (*.json)"));
+            if (profile.isEmpty()) return;
+        }
         inspect->setEnabled(false);
         inspect->setText(tr("Inspecting add-on…"));
         auto *worker = new QFutureWatcher<OptimizerToolkitReport>(this);
@@ -82,6 +91,17 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
                         << item.value("suggestion").toString().left(400) << item.value("tradeoff").toString().left(400)
                         << item.value("verification").toString().left(400);
                 }
+                const auto profile = result.data.value("profile_evidence");
+                if (profile.isArray()) {
+                    findings << QString{} << tr("Matched profiling evidence");
+                    if (profile.toArray().isEmpty()) findings << tr("No profiling rows matched this pack UUID.");
+                    for (const auto &entry : profile.toArray()) {
+                        const auto item = entry.toObject();
+                        findings << tr("%1 confidence · %2 samples · sampled delta %3 µs")
+                            .arg(item.value("confidence").toString().left(40), reportValue(item.value("samples")),
+                                 reportValue(item.value("sampled_delta_us"), 2));
+                    }
+                }
                 text->setPlainText(findings.join('\n'));
             } else {
                 text->setPlainText(result.error);
@@ -92,7 +112,7 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
             layout->addWidget(buttons);
             report.exec();
         });
-        worker->setFuture(QtConcurrent::run([path] { return inspectOptimizerPack(path); }));
+        worker->setFuture(QtConcurrent::run([path, profile] { return inspectOptimizerPack(path, profile); }));
     });
 #ifdef Q_OS_WIN
     auto *bake = new ActionButton(tr("Optimize loose packs…"), "files");
