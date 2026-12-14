@@ -49,7 +49,14 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     summary_->setWordWrap(true);
     layout->addWidget(summary_);
     auto *optimizer = new ActionButton(tr("Optimizer status"));
-    layout->addWidget(optimizer, 0, Qt::AlignLeft);
+    auto *optimization = new ActionButton(tr("Optimization Center"), "optimization", true);
+    optimization->setObjectName("openOptimizationCenter");
+    auto *performanceActions = new QHBoxLayout;
+    performanceActions->addWidget(optimization);
+    performanceActions->addWidget(optimizer);
+    performanceActions->addStretch();
+    layout->addLayout(performanceActions);
+    connect(optimization, &QPushButton::clicked, this, [this] { if (openOptimization) openOptimization(); });
     connect(optimizer, &QPushButton::clicked, this, [this] {
         auto *server = manager_.active();
         QMessageBox details(QMessageBox::Information, tr("Endstone Optimizer"),

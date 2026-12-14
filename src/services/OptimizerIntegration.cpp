@@ -1,6 +1,7 @@
 #include "services/OptimizerIntegration.hpp"
 #include "services/Downloads.hpp"
 #include "content/ContentTransaction.hpp"
+#include "content/Configuration.hpp"
 #include "content/PackageArchive.hpp"
 #include "content/Plugins.hpp"
 #include "server/ServerProcess.hpp"
@@ -33,14 +34,13 @@ bool compatible(const ServerDefinition &server)
                                           || server.minecraft == "1.26.70.3");
 }
 
-QJsonObject lastAdvisor(const QString &root)
+OptimizerAdvisorExport lastAdvisor(const QString &root)
 {
     const QString relative = QStringLiteral("plugins/optimizer/reports");
     if (!content::pathWithoutLinks(root, relative)) return {};
     const auto directory = QDir(root).filePath(relative);
     QDirIterator reports(directory, {"advisor-*"}, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
-    QDateTime newest;
-    QJsonObject report;
+    OptimizerAdvisorExport report;
     static const QRegularExpression id(QStringLiteral(R"(^advisor-[0-9-]{3,64}$)"));
     for (int scanned = 0; scanned < 256 && reports.hasNext(); ++scanned) {
         reports.next();
@@ -48,14 +48,13 @@ QJsonObject lastAdvisor(const QString &root)
         const auto path = relative + '/' + reports.fileName() + "/report.json";
         if (!content::pathWithoutLinks(root, path)) continue;
         const QFileInfo file(QDir(root).filePath(path));
-        if (!file.isFile() || file.lastModified() <= newest) continue;
+        if (!file.isFile() || file.lastModified() <= report.modified) continue;
         const auto data = QJsonDocument::fromJson(content::boundedRead(file.absoluteFilePath(), 1024 * 1024)).object();
         const auto reportVersion = data.value("plugin").toString();
         if (data.value("schema_version").toInt() != 1 || data.value("kind").toString() != "advisor"
             || (reportVersion != version && reportVersion != "0.9.0") || data.value("endstone").toString() != "0.11.17"
             || !data.value("advisor").isObject()) continue;
-        newest = file.lastModified();
-        report = data;
+        report = {file.absoluteFilePath(), file.lastModified(), data};
     }
     return report;
 }
@@ -117,12 +116,85 @@ QString downloadOptimizer(const ServerDefinition &server, bool updateExisting)
     return installOptimizerArchive(server, archive.bytes, checksums.bytes, source, updateExisting);
 }
 
+bool optimizerRuntimeSupported(const ServerDefinition &server)
+{
+    return compatible(server);
+}
+
+bool optimizerBinaryPresent(const ServerDefinition &server)
+{
+    const auto relative = "plugins/" + pluginName;
+    return content::pathWithoutLinks(server.directory, relative)
+        && QFileInfo(QDir(server.directory).filePath(relative)).isFile();
+}
+
+OptimizerAdvisorExport latestOptimizerAdvisor(const ServerDefinition &server)
+{
+    if (!server.leviLamina.isEmpty()) return {};
+    return lastAdvisor(server.directory);
+}
+
+QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvisorExport &report)
+{
+    if (!compatible(server) || report.data.value("schema_version").toInt() != 1
+        || report.data.value("kind").toString() != "advisor" || report.data.value("plugin").toString() != version
+        || report.data.value("endstone").toString() != "0.11.17"
+        || (report.data.value("bedrock").toString() != "26.70" && report.data.value("bedrock").toString() != "1.26.70.3"))
+        return QStringLiteral("Use an advisor export from Optimizer v1.0.0 on the matching Bedrock runtime.");
+    const auto tuning = report.data.value("tuning").toObject();
+    const auto list = tuning.value("recommendations").toArray();
+    if (tuning.value("schema_version").toInt() != 1 || list.isEmpty() || list.size() > 3)
+        return QStringLiteral("The report does not contain a supported tuning plan.");
+    const auto config = content::readConfig(server.directory, "server.properties");
+    if (!config.error.isEmpty()) return config.error;
+    const auto existing = content::properties(config.original);
+    auto text = QString::fromUtf8(config.original);
+    if (text.startsWith(QChar::ByteOrderMark)) text.remove(0, 1);
+    const QMap<QString, QPair<int, int>> ranges{{"max-threads", {0, 1024}}, {"tick-distance", {4, 12}},
+                                               {"view-distance", {5, 65535}}};
+    ServerProperties changes;
+    for (const auto &entry : list) {
+        const auto item = entry.toObject();
+        const auto property = item.value("property").toString();
+        if (!ranges.contains(property) || changes.contains(property))
+            return QStringLiteral("The tuning plan contains an unsupported or duplicate setting.");
+        const auto [minimum, maximum] = ranges.value(property);
+        const int from = item.value("original").toInt(-1);
+        const int to = item.value("proposed").toInt(-1);
+        const QRegularExpression line(QStringLiteral("(?m)^[ \\t]*%1[ \\t]*=").arg(QRegularExpression::escape(property)));
+        auto matches = line.globalMatch(text);
+        if (!matches.hasNext()) return QStringLiteral("A reviewed setting is missing from server.properties.");
+        matches.next();
+        if (matches.hasNext() || from < minimum || from > maximum || to < minimum || to > maximum
+            || existing.value(property) != QString::number(from))
+            return QStringLiteral("A reviewed setting changed or has an invalid value. Export a new advisor report.");
+        changes.insert(property, QString::number(to));
+    }
+    return content::commitConfig(server, "server.properties", config, content::patchProperties(config.original, changes));
+}
+
+QString setOptimizerProfile(const ServerDefinition &server, const QString &profile)
+{
+    if (!compatible(server) || (profile != "safe" && profile != "balanced" && profile != "extreme"))
+        return QStringLiteral("Choose a supported profile on a compatible Endstone server.");
+    const auto relative = QStringLiteral("plugins/optimizer/config.json");
+    const auto config = content::readConfig(server.directory, relative);
+    if (!config.error.isEmpty()) return config.error;
+    auto root = QJsonDocument::fromJson(config.original).object();
+    const auto schema = root.value("schema_version").toInt();
+    if (schema < 1 || schema > 3 || !root.value("general").isObject())
+        return QStringLiteral("The installed Optimizer configuration has an unsupported format.");
+    auto general = root.value("general").toObject();
+    if (general.value("profile").toString() == profile) return {};
+    general.insert("profile", profile);
+    root.insert("general", general);
+    return content::commitConfig(server, relative, config, QJsonDocument(root).toJson());
+}
+
 QString optimizerSummary(ServerProcess &server)
 {
     const auto &definition = server.definition();
-    const auto relative = QStringLiteral("plugins/") + pluginName;
-    const QFileInfo file(QDir(definition.directory).filePath(relative));
-    const bool installed = content::pathWithoutLinks(definition.directory, relative) && file.isFile();
+    const bool installed = optimizerBinaryPresent(definition);
     QStringList lines{installed ? QStringLiteral("Native Optimizer file present") : QStringLiteral("Optimizer file absent"),
                       compatible(definition) ? QStringLiteral("Configured runtime matches Optimizer %1").arg(version)
                                              : QStringLiteral("Configured runtime differs from Optimizer %1 requirements").arg(version)};
@@ -133,7 +205,7 @@ QString optimizerSummary(ServerProcess &server)
             break;
         }
     }
-    const auto report = lastAdvisor(definition.directory);
+    const auto report = latestOptimizerAdvisor(definition).data;
     if (report.isEmpty()) {
         lines << QStringLiteral("No compatible advisor export. Use /eo advisor export to create one.");
         return lines.join('\n');
@@ -149,7 +221,7 @@ QString optimizerSummary(ServerProcess &server)
     lines << QStringLiteral("Saved advisor export · %1 profile · %2")
                  .arg(report.value("profile").toString().left(32), advisor.value("state").toString().left(32))
           << QStringLiteral("Active engine modules %1 · Optimizer engine workers %2")
-                 .arg(optimization.value("active_engine_modules").toInt()).arg(parallel.value("optimizer_workers").toInt())
+                 .arg(metric(optimization.value("active_engine_modules")), metric(parallel.value("optimizer_workers")))
           << QStringLiteral("Sampled TPS %1 · MSPT %2 · OS logical CPUs %3")
                  .arg(metric(evidence.value("sampled_tps_mean")), metric(evidence.value("sampled_mspt_mean")),
                       metric(topology.value("os_online_logical")))

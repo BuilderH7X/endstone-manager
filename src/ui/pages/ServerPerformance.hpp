@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QTimer>
 #include <QWidget>
+#include <functional>
 
 class ServerManager;
 class QLabel;
@@ -17,6 +18,7 @@ class ServerPerformance final : public QWidget {
 public:
     ServerPerformance(ServerManager &manager, MonitoringService &monitor);
     void setAppearance(const Theme &theme, bool animated);
+    std::function<void()> openOptimization;
     void recordMaintenance(const QString &server, const QString &message);
 protected:
     void showEvent(QShowEvent *event) override;

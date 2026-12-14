@@ -2,6 +2,14 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QDateTime>
+#include <QJsonObject>
+
+struct OptimizerAdvisorExport {
+    QString file;
+    QDateTime modified;
+    QJsonObject data;
+};
 
 struct ServerDefinition;
 class ServerProcess;
@@ -9,4 +17,9 @@ class ServerProcess;
 QString installOptimizerArchive(const ServerDefinition &server, const QByteArray &archive,
                                 const QByteArray &checksums, const QString &source, bool updateExisting = false);
 QString downloadOptimizer(const ServerDefinition &server, bool updateExisting = false);
+bool optimizerRuntimeSupported(const ServerDefinition &server);
+bool optimizerBinaryPresent(const ServerDefinition &server);
+OptimizerAdvisorExport latestOptimizerAdvisor(const ServerDefinition &server);
+QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvisorExport &report);
+QString setOptimizerProfile(const ServerDefinition &server, const QString &profile);
 QString optimizerSummary(ServerProcess &server);

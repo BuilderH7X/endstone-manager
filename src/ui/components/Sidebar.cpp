@@ -15,9 +15,9 @@ constexpr int expandedWidth = 220;
 constexpr int collapsedWidth = 62;
 constexpr int rowHeight = 33;
 constexpr const char *titles[] = {"Dashboard", "Console", "Servers", "Players", "Plugins",
-    "Add-ons", "Server Performance", "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings", "Import Center", "Extensions", "LeviMC Catalogue"};
+    "Add-ons", "Server Performance", "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings", "Import Center", "Extensions", "LeviMC Catalogue", "Optimization Center"};
 constexpr const char *icons[] = {"dashboard", "console", "servers", "players", "plugins",
-    "addons", "performance", "configuration", "worlds", "files", "backups", "scheduler", "settings", "download", "extensions", "catalogue"};
+    "addons", "performance", "configuration", "worlds", "files", "backups", "scheduler", "settings", "download", "extensions", "catalogue", "optimization"};
 static_assert(std::size(titles) == static_cast<int>(Page::Count));
 static_assert(std::size(icons) == std::size(titles));
 

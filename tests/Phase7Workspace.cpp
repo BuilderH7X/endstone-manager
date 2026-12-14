@@ -7,6 +7,7 @@
 #include "services/ServerInstaller.hpp"
 #include "services/LeviLaminaPlan.hpp"
 #include "services/LeviCatalogue.hpp"
+#include "services/OptimizerIntegration.hpp"
 #include "services/LoaderMigration.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/components/Artwork.hpp"
@@ -157,6 +158,22 @@ int runPhase7Workspace()
         || reviewLeviLaminaPlan(QByteArray(reviewedPlan).replace("3.9.3", "3.9.4")).error.isEmpty()
         || reviewLeviLaminaPlan(reviewedPlan + "Dry run: would uninstall ExistingMod 1.0.0 (1 file)\n").error.isEmpty())
         return fail("Lip preview accepted an unreviewed change.");
+    auto tuningServer = server;
+    tuningServer.endstone = "0.11.17";
+    tuningServer.minecraft = "26.70";
+    const QByteArray properties("max-threads=2\nmax-players=10\nunknown=keep\n");
+    const auto configPath = root.filePath("server.properties");
+    const QJsonArray settingsPlan{QJsonObject{{"property", "max-threads"}, {"original", 2}, {"proposed", 0}}};
+    const QJsonObject tuning{{"schema_version", 1}, {"recommendations", settingsPlan}};
+    const OptimizerAdvisorExport proposal{{}, {}, QJsonObject{
+        {"schema_version", 1}, {"kind", "advisor"}, {"plugin", "1.0.0"}, {"endstone", "0.11.17"}, {"bedrock", "26.70"},
+        {"tuning", tuning}}};
+    if (!content::saveBytes(configPath, properties) || !applyOptimizerTuning(tuningServer, proposal).isEmpty()
+        || content::boundedRead(configPath, 512) != "max-threads=0\nmax-players=10\nunknown=keep\n"
+        || applyOptimizerTuning(tuningServer, proposal).isEmpty()
+        || !content::Transaction::rollbackLatest(server.directory).isEmpty()
+        || content::boundedRead(configPath, 512) != properties)
+        return fail("Optimizer tuning ignored stale settings or lost rollback and unrelated configuration.");
     const auto importDirectory = temp.filePath("external-import");
     const auto importFile = temp.filePath("external.txt");
     if (!QDir().mkdir(importDirectory) || !content::saveBytes(importDirectory + "/readme.txt", "folder import")
@@ -267,6 +284,12 @@ int runPhase7Workspace()
         events.exec();
         if (!capture(window, pageIcon(page))) return fail("Could not capture the UI page.");
     }
+    window.findChild<QToolButton *>("performanceNav")->click();
+    auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
+    if (!optimization) return fail("Optimization Center entry point is missing.");
+    optimization->click();
+    if (!window.findChild<QPlainTextEdit *>("optimizationAdvisorReport")) return fail("Optimization Center did not open.");
+    window.findChild<QToolButton *>("extensionsNav")->click();
     auto *imports = window.findChild<QToolButton *>("downloadNav");
     auto *extensions = window.findChild<QToolButton *>("extensionsNav");
     auto *enable = window.findChild<QPushButton *>("changeImportExtension");

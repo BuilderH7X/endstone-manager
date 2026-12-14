@@ -1,0 +1,255 @@
+#include "ui/pages/OptimizationPage.hpp"
+#include "monitoring/MonitoringService.hpp"
+#include "content/Configuration.hpp"
+#include <QJsonDocument>
+#include "server/ServerManager.hpp"
+#include "ui/components/Controls.hpp"
+
+#include <QComboBox>
+#include <QFutureWatcher>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QJsonArray>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QVBoxLayout>
+#include <QtConcurrentRun>
+
+namespace {
+QString metric(const QJsonValue &value, int decimals = 0)
+{
+    return value.isDouble() ? QString::number(value.toDouble(), 'f', decimals) : QObject::tr("Unavailable");
+}
+}
+
+OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &monitor)
+    : manager_(manager), monitor_(monitor)
+{
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(26, 20, 26, 20);
+    layout->addWidget(label(tr("Performance Optimization Center"), "heading"));
+    live_ = label({}, "caption");
+    live_->setWordWrap(true);
+    live_->setTextFormat(Qt::PlainText);
+    layout->addWidget(live_);
+    auto *actions = new QHBoxLayout;
+    refresh_ = new ActionButton(tr("Read saved report"), "refresh");
+    export_ = new ActionButton(tr("Export new advisor report"), "files");
+    actions->addWidget(refresh_);
+    actions->addWidget(export_);
+    actions->addStretch();
+    layout->addLayout(actions);
+    report_ = new QPlainTextEdit;
+    report_->setObjectName("optimizationAdvisorReport");
+    report_->setReadOnly(true);
+    layout->addWidget(report_, 1);
+    auto *review = new QHBoxLayout;
+    apply_ = new ActionButton(tr("Apply reviewed tuning…"), "configuration");
+    profile_ = new QComboBox;
+    profile_->setAccessibleName(tr("Optimizer profile"));
+    profile_->addItem(tr("Safe"), "safe");
+    profile_->addItem(tr("Balanced"), "balanced");
+    profile_->addItem(tr("Extreme"), "extreme");
+    profileApply_ = new ActionButton(tr("Save profile…"), "configuration");
+    review->addWidget(apply_);
+    review->addStretch();
+    review->addWidget(profile_);
+    review->addWidget(profileApply_);
+    layout->addLayout(review);
+    status_ = label({}, "caption");
+    status_->setTextFormat(Qt::PlainText);
+    status_->setWordWrap(true);
+    layout->addWidget(status_);
+    connect(refresh_, &QPushButton::clicked, this, &OptimizationPage::refresh);
+    connect(export_, &QPushButton::clicked, this, &OptimizationPage::exportAdvisor);
+    connect(apply_, &QPushButton::clicked, this, [this] { applyPlan(false); });
+    connect(profileApply_, &QPushButton::clicked, this, [this] { applyPlan(true); });
+    connect(&manager_, &ServerManager::activeChanged, this, [this] {
+        exportTimer_.stop();
+        advisor_ = {};
+        binaryPresent_ = false;
+        report_->clear();
+        status_->clear();
+        if (isVisible()) refresh();
+    });
+    connect(&manager_, &ServerManager::activityChanged, this, [this] { if (isVisible()) render(); });
+    connect(&monitor_, &MonitoringService::sampled, this, [this] {
+        if (isVisible()) {
+            const auto *server = manager_.active();
+            const auto *data = server ? monitor_.data(server->definition().id) : nullptr;
+            const auto *sample = data && server->running() && !data->stopped ? data->latest() : nullptr;
+            live_->setText(server ? tr("%1 · live process CPU %2 · working set %3")
+                .arg(server->definition().name, sample ? formatPercent(sample->cpu) : tr("Unavailable"),
+                     sample ? formatBytes(sample->process.workingSet) : tr("Unavailable")) : tr("Select a managed server."));
+        }
+    });
+    exportTimer_.setInterval(400);
+    connect(&exportTimer_, &QTimer::timeout, this, &OptimizationPage::checkExport);
+    render();
+}
+
+void OptimizationPage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    refresh();
+}
+
+void OptimizationPage::refresh()
+{
+    if (refreshing_) return;
+    const auto *active = manager_.active();
+    if (!active) { advisor_ = {}; render(); return; }
+    const auto server = active->definition();
+    refreshing_ = true;
+    render();
+    struct Result { OptimizerAdvisorExport report; bool installed; QString profile; };
+    auto *worker = new QFutureWatcher<Result>(this);
+    connect(worker, &QFutureWatcher<Result>::finished, this, [this, worker, server] {
+        const auto result = worker->result();
+        worker->deleteLater();
+        refreshing_ = false;
+        const auto *now = manager_.active();
+        if (now && now->definition().id != server.id) { refresh(); return; }
+        if (now) {
+            advisor_ = result.report;
+            binaryPresent_ = result.installed;
+            if (const int index = profile_->findData(result.profile); index >= 0) profile_->setCurrentIndex(index);
+        }
+        if (!exportTimer_.isActive())
+            status_->setText(advisor_.file.isEmpty() ? tr("No verified local advisor export is available.")
+                                                    : tr("Saved report from %1").arg(advisor_.modified.toLocalTime().toString("yyyy-MM-dd HH:mm:ss")));
+        QStringList details;
+        if (!advisor_.data.isEmpty()) {
+            const auto advisor = advisor_.data.value("advisor").toObject();
+            const auto evidence = advisor.value("evidence").toObject();
+            const auto optimization = advisor_.data.value("optimization").toObject();
+            const auto parallel = optimization.value("parallel").toObject();
+            const auto topology = evidence.value("topology").toObject();
+            details << tr("Optimizer %1 · profile %2 · %3").arg(advisor_.data.value("plugin").toString().left(32),
+                advisor_.data.value("profile").toString().left(32), advisor.value("state").toString().left(48));
+            details << tr("Sampled TPS %1 · sampled MSPT %2").arg(metric(evidence.value("sampled_tps_mean"), 2),
+                metric(evidence.value("sampled_mspt_mean"), 3));
+            details << tr("Observed bottleneck: %1").arg(advisor.value("bottleneck").toString(tr("Unavailable")).left(64));
+            details << tr("Main-thread CPU: %1 · stock BDS worker activity: %2")
+                .arg(metric(evidence.value("main_thread_cpu"), 2), metric(evidence.value("worker_activity"), 2));
+            details << tr("Physical cores %1 · logical processors %2 · startup affinity %3")
+                .arg(metric(topology.value("os_physical")), metric(topology.value("os_online_logical")),
+                     metric(topology.value("startup_affinity_logical")));
+            details << tr("Reported working-set bytes %1 · private commit bytes %2")
+                .arg(metric(evidence.value("working_set_bytes")), metric(evidence.value("private_commit_bytes")));
+            details << tr("Active engine modules %1 · Optimizer-created workers %2")
+                .arg(metric(optimization.value("active_engine_modules")), metric(parallel.value("optimizer_workers")));
+            const auto findings = advisor.value("findings").toArray();
+            for (qsizetype i = 0; i < qMin<qsizetype>(8, findings.size()); ++i) {
+                const auto item = findings.at(i).toObject();
+                details << tr("%1 · %2").arg(item.value("recommendation").toString().left(320),
+                                             item.value("confidence").toString().left(80));
+            }
+            const auto changes = advisor_.data.value("tuning").toObject().value("recommendations").toArray();
+            for (qsizetype i = 0; i < qMin<qsizetype>(changes.size(), 3); ++i) {
+                const auto item = changes.at(i).toObject();
+                details << tr("\n%1 · %2 → %3").arg(item.value("property").toString().left(60),
+                    metric(item.value("original")), metric(item.value("proposed")))
+                    << item.value("reason").toString().left(280) << item.value("tradeoff").toString().left(280);
+            }
+        } else {
+            details << (now && !now->definition().leviLamina.isEmpty()
+                ? tr("LeviLamina process readings are available. An authenticated native optimization report is unavailable.")
+                : tr("Export an advisor report from a running compatible server with Endstone Optimizer installed."));
+        }
+        report_->setPlainText(details.join('\n'));
+        render();
+    });
+    worker->setFuture(QtConcurrent::run([server] {
+        const bool installed = optimizerBinaryPresent(server);
+        const auto config = installed ? content::readConfig(server.directory, "plugins/optimizer/config.json") : content::ConfigFile{};
+        const auto root = QJsonDocument::fromJson(config.original).object();
+        return Result{latestOptimizerAdvisor(server), installed, root.value("general").toObject().value("profile").toString()};
+    }));
+}
+
+void OptimizationPage::render()
+{
+    const auto *server = manager_.active();
+    const bool supported = server && optimizerRuntimeSupported(server->definition());
+    const bool offline = supported && binaryPresent_ && !server->busy() && !applying_ && !refreshing_;
+    refresh_->setEnabled(server && !refreshing_ && !applying_ && !exportTimer_.isActive());
+    export_->setEnabled(supported && binaryPresent_ && server->state() == ServerProcess::State::Online
+        && !exportTimer_.isActive() && !refreshing_);
+    profile_->setEnabled(offline);
+    profileApply_->setEnabled(offline);
+    apply_->setEnabled(offline && advisor_.data.value("plugin").toString() == "1.0.0"
+        && !advisor_.data.value("tuning").toObject().value("recommendations").toArray().isEmpty());
+}
+
+void OptimizationPage::exportAdvisor()
+{
+    auto *server = manager_.active();
+    if (!server || !export_->isEnabled()) return;
+    exportSequence_ = server->sequence();
+    if (!server->submitCommand("eo advisor export")) {
+        status_->setText(tr("The server console could not send the export command."));
+        return;
+    }
+    exportServer_ = server;
+    exportSession_ = server->session();
+    exportWait_.start();
+    exportTimer_.start();
+    status_->setText(tr("Waiting for the server to finish the new export…"));
+    render();
+}
+
+void OptimizationPage::checkExport()
+{
+    const auto *server = exportServer_.data();
+    if (!server || server != manager_.active() || server->session() != exportSession_ || !server->running()) {
+        exportTimer_.stop();
+        status_->setText(tr("The server session changed before the report was ready."));
+        render();
+        return;
+    }
+    for (const auto &log : server->logs()) {
+        if (log->sequence <= exportSequence_ || !log->message.contains("Report ready: advisor-")) continue;
+        exportTimer_.stop();
+        refresh();
+        return;
+    }
+    if (exportWait_.elapsed() > 15000) {
+        exportTimer_.stop();
+        status_->setText(tr("The server did not confirm a new advisor report. Check its console."));
+        render();
+    }
+}
+
+void OptimizationPage::applyPlan(bool profile)
+{
+    const auto *active = manager_.active();
+    if (!active || active->busy() || applying_ || refreshing_ || (profile ? !profileApply_->isEnabled() : !apply_->isEnabled())) return;
+    const auto server = active->definition();
+    const auto selected = profile_->currentData().toString();
+    QMessageBox dialog(QMessageBox::Question, profile ? tr("Change Optimizer profile") : tr("Apply reviewed tuning"),
+        profile ? tr("Save the %1 profile for %2? The server will use it on the next start.").arg(profile_->currentText(), server.name)
+                : tr("Apply the settings listed in the saved advisor report to %1? The existing configuration is backed up first.").arg(server.name),
+        QMessageBox::Yes | QMessageBox::Cancel, this);
+    dialog.setTextFormat(Qt::PlainText);
+    dialog.setDefaultButton(QMessageBox::Cancel);
+    if (dialog.exec() != QMessageBox::Yes) return;
+    const auto *current = manager_.active();
+    if (!current || current->definition().id != server.id || current->busy()) {
+        status_->setText(tr("The selected server changed or started while you reviewed the settings."));
+        return;
+    }
+    applying_ = true;
+    render();
+    auto *worker = new QFutureWatcher<QString>(this);
+    connect(worker, &QFutureWatcher<QString>::finished, this, [this, worker] {
+        const auto error = worker->result();
+        worker->deleteLater();
+        applying_ = false;
+        status_->setText(error.isEmpty() ? tr("Configuration saved with rollback history. Changes apply on the next start.") : error);
+        render();
+    });
+    worker->setFuture(QtConcurrent::run([server, advisor = advisor_, profile, selected] {
+        return profile ? setOptimizerProfile(server, selected) : applyOptimizerTuning(server, advisor);
+    }));
+}

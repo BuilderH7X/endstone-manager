@@ -73,11 +73,11 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 
 | Brief item | Status |
 | --- | --- |
-| 39. Dedicated Performance Optimization Center | Pending |
-| 40. Endstone Optimizer integration | Pending |
+| 39. Dedicated Performance Optimization Center | Native page shows live process readings and schema-checked saved optimizer evidence. Missing values are identified as unavailable. |
+| 40. Endstone Optimizer integration | Local advisor export, refresh, version and topology summary, and reviewed profile changes are implemented. Add-on, pack and world preparation adapters are pending. |
 | 41. Multicore Performance Center | Pending |
-| 42. Hardware Autotuner | Pending |
-| 43. Performance profiles | Pending |
+| 42. Hardware Autotuner | Shows original and proposed values from the supported v1.0.0 advisor report. Offline apply checks original settings and journals a rollback copy. |
+| 43. Performance profiles | Safe, Balanced and Extreme can be selected explicitly and stored offline in the existing Optimizer configuration. |
 | 44. Add-on Performance Advisor UI | Pending |
 | 45. Official Pack Optimizer UI | Pending |
 | 46. World preparation and pregeneration UI | Pending |

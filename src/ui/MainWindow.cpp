@@ -18,6 +18,7 @@
 #include "ui/pages/LeviCataloguePage.hpp"
 #include "ui/pages/ConfigurationPage.hpp"
 #include "ui/pages/ServerPerformance.hpp"
+#include "ui/pages/OptimizationPage.hpp"
 #include "ui/pages/Files.hpp"
 #include "ui/pages/Worlds.hpp"
 #include "ui/pages/MaintenancePage.hpp"
@@ -95,6 +96,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     sidebar_ = new Sidebar;
     for (const auto &extension : extensions)
         sidebar_->setPageAvailable(extension.page, settings_.value(extension.key).toString() == "enabled");
+    sidebar_->setPageAvailable(Page::Optimization, false);
     sidebar_->pageRequested = [this](Page page) { navigate(page); };
     sidebar_->serverRequested = [this](const QPoint &where) {
         QMenu menu;
@@ -407,10 +409,13 @@ QWidget *MainWindow::makePage(Page page)
         return worlds;
     }
     if (page == Page::Performance) {
-        auto *page = new ServerPerformance(manager_, monitoring_);
-        page->setAppearance(theme_, animationsEnabled());
-        return page;
+        auto *performance = new ServerPerformance(manager_, monitoring_);
+        performance->setAppearance(theme_, animationsEnabled());
+        performance->openOptimization = [this] { navigate(Page::Optimization); };
+        return performance;
     }
+    if (page == Page::Optimization)
+        return new OptimizationPage(manager_, monitoring_);
     if (page == Page::Extensions) {
         auto *center = new QWidget;
         auto *layout = new QVBoxLayout(center);
@@ -515,7 +520,7 @@ void MainWindow::navigate(Page page)
     }
     page_ = page;
     stack_->setCurrentWidget(selected);
-    sidebar_->select(page);
+    sidebar_->select(page == Page::Optimization ? Page::Performance : page);
     transition_->play(outgoing, direction);
 }
 
@@ -714,7 +719,9 @@ void MainWindow::closeEvent(QCloseEvent *event)
     const auto *files = static_cast<FilesPage *>(pages_[static_cast<int>(Page::Files)]);
     const auto *worlds = static_cast<WorldsPage *>(pages_[static_cast<int>(Page::Worlds)]);
     const auto *imports = static_cast<ImportPage *>(pages_[static_cast<int>(Page::ImportCenter)]);
-    if ((files && files->busy()) || (worlds && worlds->busy()) || (imports && imports->applying())) {
+    const auto *optimization = static_cast<OptimizationPage *>(pages_[static_cast<int>(Page::Optimization)]);
+    if ((files && files->busy()) || (worlds && worlds->busy()) || (imports && imports->applying())
+        || (optimization && optimization->applying())) {
         event->ignore();
         showToast(tr("Finish or cancel the file or world operation before closing."));
         return;
