@@ -60,7 +60,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | Brief item | Status |
 | --- | --- |
 | 30. Study useful features from the existing LeviLamina Server Manager | Reviewed extension, import and dependency review concepts. See [content ecosystem notes](surprise-content-ecosystem.md). |
-| 31. Modular Extensions Center | Pending |
+| 31. Modular Extensions Center | Import Center is a reviewed built-in extension with a versioned in-process interface and persisted install, enable, disable and remove controls. Bundled updates follow Manager releases. |
 | 32. Integrated content stores | Pending |
 | 33. Official Marketplace support | Pending |
 | 34. Universal Import Center | Native file selection and drag/drop route reviewed Bedrock packs, worlds and Endstone binaries to the corresponding offline importer. LeviLamina packages route to Lip. |

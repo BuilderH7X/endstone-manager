@@ -15,9 +15,9 @@ constexpr int expandedWidth = 220;
 constexpr int collapsedWidth = 62;
 constexpr int rowHeight = 33;
 constexpr const char *titles[] = {"Dashboard", "Console", "Servers", "Players", "Plugins",
-    "Add-ons", "Server Performance", "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings", "Import Center"};
+    "Add-ons", "Server Performance", "Configuration", "Worlds", "Files", "Backups", "Scheduler", "Settings", "Import Center", "Extensions"};
 constexpr const char *icons[] = {"dashboard", "console", "servers", "players", "plugins",
-    "addons", "performance", "configuration", "worlds", "files", "backups", "scheduler", "settings", "download"};
+    "addons", "performance", "configuration", "worlds", "files", "backups", "scheduler", "settings", "download", "extensions"};
 static_assert(std::size(titles) == static_cast<int>(Page::Count));
 static_assert(std::size(icons) == std::size(titles));
 
@@ -167,6 +167,14 @@ void Sidebar::select(Page page)
         indicatorAnimation_.start();
     }
     indicatorPlaced_ = true;
+}
+
+void Sidebar::setPageAvailable(Page page, bool available)
+{
+    buttons_[static_cast<int>(page)]->setVisible(available);
+    contents_->layout()->activate();
+    indicatorPlaced_ = false;
+    select(selected_);
 }
 
 void Sidebar::setExpanded(bool expanded)

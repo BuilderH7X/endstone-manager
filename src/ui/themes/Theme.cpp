@@ -70,6 +70,7 @@ QIcon interfaceIcon(const QString &name, const QColor &color)
         if (name == "addons") element = "worlds";
         else if (name == "performance") element = "cpu";
         else if (name == "download") element = "files";
+        else if (name == "extensions") element = "plugins";
         svg.render(&painter, element, QRectF(3, 3, 18, 18));
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
         painter.fillRect(QRect(0, 0, 24, 24), color);

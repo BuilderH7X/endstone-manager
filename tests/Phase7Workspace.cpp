@@ -16,6 +16,8 @@
 #include <QEventLoop>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QtEndian>
@@ -244,7 +246,7 @@ int runPhase7Workspace()
     window.show();
     QApplication::processEvents();
     const Page pages[]{Page::Dashboard, Page::Console, Page::Servers, Page::Players, Page::Plugins, Page::Addons,
-        Page::Performance, Page::Configuration, Page::Worlds, Page::Files, Page::Settings, Page::ImportCenter};
+        Page::Performance, Page::Configuration, Page::Worlds, Page::Files, Page::Settings, Page::Extensions};
     for (const auto page : pages) {
         auto *nav = window.findChild<QToolButton *>(pageIcon(page) + "Nav");
         if (!nav || !nav->isVisible()) return fail("Navigation button unavailable.");
@@ -254,6 +256,25 @@ int runPhase7Workspace()
         events.exec();
         if (!capture(window, pageIcon(page))) return fail("Could not capture the UI page.");
     }
+    auto *imports = window.findChild<QToolButton *>("downloadNav");
+    auto *extensions = window.findChild<QToolButton *>("extensionsNav");
+    auto *enable = window.findChild<QPushButton *>("changeImportExtension");
+    if (!imports || imports->isVisible() || !enable) return fail("Disabled import extension is exposed.");
+    enable->click();
+    if (!imports->isVisible()) return fail("Enabling the import extension did not expose its page.");
+    imports->click();
+    if (!window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Import extension page was not created lazily.");
+    extensions->click();
+    enable->click();
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    if (imports->isVisible() || window.findChild<QPlainTextEdit *>("importReviewDetails"))
+        return fail("Disabling the import extension retained its sidebar button or page.");
+    auto *remove = window.findChild<QPushButton *>("removeImportExtension");
+    if (!remove) return fail("Built-in extension removal control is missing.");
+    remove->click();
+    if (enable->text() != "Install") return fail("Removing the import extension did not reset its installed state.");
+    enable->click();
+    if (enable->text() != "Enable" || imports->isVisible()) return fail("Installing the module unexpectedly enabled it.");
     window.findChild<QToolButton *>("dashboardNav")->click();
     window.resize(1280, 720);
     QApplication::processEvents();

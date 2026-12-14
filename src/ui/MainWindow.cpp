@@ -79,6 +79,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     workspace->setContentsMargins(0, 0, 0, 0);
     workspace->setSpacing(0);
     sidebar_ = new Sidebar;
+    sidebar_->setPageAvailable(Page::ImportCenter, settings_.value("extensions/importCenter", "installed").toString() == "enabled");
     sidebar_->pageRequested = [this](Page page) { navigate(page); };
     sidebar_->serverRequested = [this](const QPoint &where) {
         QMenu menu;
@@ -395,6 +396,62 @@ QWidget *MainWindow::makePage(Page page)
         page->setAppearance(theme_, animationsEnabled());
         return page;
     }
+    if (page == Page::Extensions) {
+        auto *center = new QWidget;
+        auto *layout = new QVBoxLayout(center);
+        layout->setContentsMargins(26, 20, 26, 20);
+        layout->addWidget(label(tr("Extensions"), "heading"));
+        auto *card = panel("card");
+        auto *module = new QVBoxLayout(card);
+        module->addWidget(label(tr("Import Center"), "section"));
+        auto *status = label({}, "caption");
+        auto *details = label(tr("Bundled extension 1.0 · Manager extension API %1\n"
+                                 "Can read selected local packages and write reviewed content to a stopped managed server. "
+                                 "Updates come with Endstone Manager.").arg(ExtensionPage::interfaceVersion), "muted");
+        details->setWordWrap(true);
+        module->addWidget(details);
+        module->addWidget(status);
+        auto *choices = new QHBoxLayout;
+        auto *change = new ActionButton(tr("Enable"), {}, true);
+        auto *remove = new ActionButton(tr("Remove"));
+        change->setObjectName("changeImportExtension");
+        remove->setObjectName("removeImportExtension");
+        choices->addWidget(change);
+        choices->addWidget(remove);
+        choices->addStretch();
+        module->addLayout(choices);
+        layout->addWidget(card);
+        layout->addStretch();
+        const auto state = [this] { return settings_.value("extensions/importCenter", "installed").toString(); };
+        const auto render = [=, this] {
+            const auto value = state();
+            change->setText(value == "removed" ? tr("Install") : value == "enabled" ? tr("Disable") : tr("Enable"));
+            remove->setVisible(value != "removed");
+            status->setText(value == "removed" ? tr("Available") : value == "enabled" ? tr("Enabled") : tr("Installed · disabled"));
+        };
+        const auto apply = [=, this](const QString &value) {
+            auto *&page = pages_[static_cast<int>(Page::ImportCenter)];
+            if (value != "enabled" && page && static_cast<ExtensionPage *>(page)->busy()) {
+                status->setText(tr("Finish the current import review or installation first."));
+                return;
+            }
+            if (value != "enabled" && page) {
+                stack_->removeWidget(page);
+                page->deleteLater();
+                page = nullptr;
+            }
+            settings_.setValue("extensions/importCenter", value);
+            sidebar_->setPageAvailable(Page::ImportCenter, value == "enabled");
+            render();
+        };
+        connect(change, &QPushButton::clicked, center, [=] {
+            const auto value = state();
+            apply(value == "installed" ? QStringLiteral("enabled") : QStringLiteral("installed"));
+        });
+        connect(remove, &QPushButton::clicked, center, [=] { apply("removed"); });
+        render();
+        return center;
+    }
     if (page == Page::ImportCenter) {
         auto *imports = new ImportPage(manager_);
         imports->setAppearance(theme_, animationsEnabled());
@@ -415,6 +472,8 @@ QWidget *MainWindow::makePage(Page page)
 
 void MainWindow::navigate(Page page)
 {
+    if (page == Page::ImportCenter && settings_.value("extensions/importCenter").toString() != "enabled")
+        return;
     if (consoleFullScreen_ && page != Page::Console)
         toggleConsoleFullScreen();
     auto *&selected = pages_[static_cast<int>(page)];

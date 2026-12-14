@@ -12,7 +12,7 @@ class QToolButton;
 class ArtworkBackdrop;
 
 enum class Page { Dashboard, Console, Servers, Players, Plugins, Addons, Performance, Configuration,
-                  Worlds, Files, Backups, Scheduler, Settings, ImportCenter, Count };
+                  Worlds, Files, Backups, Scheduler, Settings, ImportCenter, Extensions, Count };
 
 QString pageTitle(Page page);
 QString pageIcon(Page page);
@@ -22,6 +22,7 @@ public:
     explicit Sidebar(QWidget *parent = nullptr);
     void select(Page page);
     void setExpanded(bool expanded);
+    void setPageAvailable(Page page, bool available);
     void setAppearance(const Theme &theme, bool animated);
     void setServerStatus(const QString &name, const QString &status);
     std::function<void(Page)> pageRequested;
