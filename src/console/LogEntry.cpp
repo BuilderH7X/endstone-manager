@@ -230,7 +230,10 @@ bool sensitiveCommand(const QString &command)
 
 bool destructiveCommand(const QString &command)
 {
-    const auto name = command.section(' ', 0, 0).section(':', -1).toLower();
-    return QStringList{"stop", "restart", "kill", "clear", "fill", "ban", "ban-ip",
+    static const QRegularExpression spaces(QStringLiteral(R"(\s+)"));
+    const auto parts = command.split(spaces, Qt::SkipEmptyParts);
+    const auto name = parts.value(0).section(':', -1).toLower();
+    if (name == "gamerule") return parts.size() > 2;
+    return QStringList{"stop", "restart", "kill", "kick", "clear", "fill", "ban", "ban-ip",
                        "deop", "allowlist", "op", "reload"}.contains(name);
 }

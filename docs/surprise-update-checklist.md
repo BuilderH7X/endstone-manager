@@ -91,8 +91,8 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | --- | --- |
 | 50. Advanced connection preflight | Read-only wizard checks configured ports, local endpoints, runtime paths, OneDrive, auth, companion and pack references. Windows adds firewall profiles, Minecraft loopback exemptions and the VC++ runtime registry. |
 | 51. Advanced player administration | Pending |
-| 52. Loader-aware command autocomplete | Pending |
-| 53. Graphical gamerule editor | Pending |
+| 52. Loader-aware command autocomplete | Adds verified Bedrock 26.70.3 syntax for supported game rules and player actions, live companion player suggestions, and declared usage for loaded plug-ins. Additional loader metadata remains pending. |
+| 53. Graphical gamerule editor | Configuration includes five searchable native controls, bounded numeric input, explicit confirmation, and session-scoped readback. Local disposable Windows BDS confirmed Boolean and numeric writes and restoration. Manager-hosted runtime verification is pending. |
 | 54. Dependency graph | Pending |
 | 55. Multilingual support | Pending |
 | 56. Advanced diagnostics | Pending |

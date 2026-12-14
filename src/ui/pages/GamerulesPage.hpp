@@ -14,6 +14,7 @@ class QSpinBox;
 class QTableWidget;
 
 class GamerulesPage final : public QWidget {
+    Q_OBJECT
 public:
     explicit GamerulesPage(ServerManager &manager);
 

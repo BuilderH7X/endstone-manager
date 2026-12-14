@@ -183,6 +183,14 @@ int runPhase3Console(const QString &fixture, bool benchmark, bool monitoring)
     QApplication::sendEvent(entry, &tab);
     if (entry->text() != "list")
         return failure("tab completion did not use verified commands");
+    entry->setText("/li");
+    QKeyEvent slashTab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+    QApplication::sendEvent(entry, &slashTab);
+    if (entry->text() != "/list")
+        return failure("tab completion lost the optional command slash");
+    if (destructiveCommand("gamerule spawnradius") || !destructiveCommand("gamerule\tspawnradius\t12")
+        || !destructiveCommand("kick \"Fixture Player\""))
+        return failure("confirmation did not distinguish game rule queries from writes or player actions.");
     manager.select(second->definition().id);
     if (!until([&] { return contains(output->model(), "Server started.") && !contains(output->model(), "Snow"); }))
         return failure("console selection exposed another server's entries");

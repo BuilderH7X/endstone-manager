@@ -1,5 +1,6 @@
 #include "ui/pages/ConsolePage.hpp"
 #include "console/LogExport.hpp"
+#include "services/Gamerules.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/pages/Dashboard.hpp"
 
@@ -46,6 +47,12 @@ public:
     QStringList splitPath(const QString &path) const override
     {
         return {path.startsWith('/') ? path.mid(1) : path};
+    }
+    QString pathFromIndex(const QModelIndex &index) const override
+    {
+        const auto result = QCompleter::pathFromIndex(index);
+        const auto *entry = qobject_cast<const QLineEdit *>(widget());
+        return entry && entry->text().startsWith('/') && !result.startsWith('/') ? '/' + result : result;
     }
 };
 
@@ -937,17 +944,42 @@ void ConsolePage::submit(const QString &text, bool confirm)
 
 void ConsolePage::updateSuggestions(const QString &text, bool show)
 {
-    const auto value = text.trimmed();
-    if (value.isEmpty() || sensitiveCommand(value)) {
+    if (text.trimmed().isEmpty() || sensitiveCommand(text)) {
+        suggestions_->setStringList({});
         completion_->popup()->hide();
+        command_->setToolTip({});
         return;
     }
     auto candidates = verifiedCommands.keys();
     candidates.append({"difficulty peaceful", "difficulty easy", "difficulty normal", "difficulty hard",
                        "save hold", "save query", "save resume"});
-    const auto normalized = value.startsWith('/') ? value.mid(1) : value;
+    const auto normalized = text.startsWith('/') ? text.mid(1) : text;
     const auto commandName = normalized.section(' ', 0, 0).toLower();
-    auto description = verifiedCommands.value(commandName);
+    auto description = verifiedCommands.value(commandName).toHtmlEscaped();
+    if (server_ && server_->state() == ServerProcess::State::Online && gamerulesSupported(server_->definition())) {
+        candidates.append({"gamerule", "kick", "op", "deop"});
+        if (commandName == "gamerule")
+            description = tr("gamerule <rule> [value]").toHtmlEscaped();
+        for (const auto &rule : gameruleDefinitions) {
+            const auto syntax = QStringLiteral("gamerule ") + QLatin1String(rule.id);
+            candidates.append(syntax);
+            if (rule.maximum < 0) candidates.append({syntax + " false", syntax + " true"});
+            if (normalized.section(' ', 0, 1).compare(syntax, Qt::CaseInsensitive) == 0 && rule.maximum >= 0)
+                description = tr("%1 <0–%2>").arg(syntax).arg(rule.maximum).toHtmlEscaped();
+        }
+        if (commandName == "kick" || commandName == "op" || commandName == "deop") {
+            description = (commandName == "kick" ? tr("kick <player> <reason>")
+                                                  : tr("%1 <player>").arg(commandName)).toHtmlEscaped();
+            const auto &companion = server_->companion();
+            if (companion.supports("players") && !companion.telemetryStale()) {
+                static const QRegularExpression namePattern(QStringLiteral(R"(^[A-Za-z0-9_](?:[A-Za-z0-9_ ]{0,30}[A-Za-z0-9_])?$)"));
+                for (const auto &player : companion.snapshot().value("players").toArray()) {
+                    const auto name = player.toObject().value("name").toString();
+                    if (namePattern.match(name).hasMatch()) candidates.append(commandName + " \"" + name + '"');
+                }
+            }
+        }
+    }
     if (server_ && server_->companion().supports("commands")) {
         static const QRegularExpression commandPattern("^[a-zA-Z0-9_:.\\-]{1,64}$");
         for (const auto &value : server_->companion().commands()) {
@@ -957,12 +989,16 @@ void ConsolePage::updateSuggestions(const QString &text, bool show)
             for (const auto &name : names) {
                 if (!commandPattern.match(name).hasMatch()) continue;
                 candidates.append(name);
-                if (name.compare(commandName, Qt::CaseInsensitive) == 0 && description.isEmpty())
-                    description = declared.value("description").toString().toHtmlEscaped().left(200);
+                if (name.compare(commandName, Qt::CaseInsensitive) != 0 || !description.isEmpty()) continue;
+                QStringList details{declared.value("description").toString().left(128).toHtmlEscaped()};
+                for (const auto &usage : declared.value("usages").toArray())
+                    details.append(usage.toString().left(96).toHtmlEscaped());
+                details.removeAll(QString{});
+                description = details.join(QStringLiteral("<br>"));
             }
         }
     }
-    command_->setToolTip(description);
+    command_->setToolTip(description.isEmpty() ? QString{} : QStringLiteral("<qt>%1</qt>").arg(description));
     candidates.append(history().mid(0, 30));
     candidates.removeDuplicates();
     if (suggestions_->stringList() != candidates) suggestions_->setStringList(candidates);

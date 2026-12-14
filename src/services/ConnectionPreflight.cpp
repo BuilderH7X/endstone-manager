@@ -16,6 +16,7 @@
 
 #ifdef Q_OS_WIN
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <qt_windows.h>
 #include <iphlpapi.h>
 #include <netfw.h>
@@ -36,9 +37,10 @@ template<class Table, class Read>
 std::optional<unsigned> windowsEndpoints(int port, Read read)
 {
     DWORD bytes = 0;
-    if (read(nullptr, &bytes) != ERROR_INSUFFICIENT_BUFFER || bytes > 4 * 1024 * 1024) return {};
+    if (read(nullptr, &bytes) != ERROR_INSUFFICIENT_BUFFER || bytes < sizeof(DWORD) || bytes > 4 * 1024 * 1024) return {};
     std::vector<DWORD> storage((bytes + sizeof(DWORD) - 1) / sizeof(DWORD));
-    if (read(storage.data(), &bytes) != ERROR_SUCCESS) return {};
+    if (read(storage.data(), &bytes) != ERROR_SUCCESS || bytes < sizeof(DWORD)
+        || bytes > storage.size() * sizeof(DWORD)) return {};
     const auto *table = reinterpret_cast<const Table *>(storage.data());
     const auto capacity = bytes >= offsetof(Table, table)
         ? (bytes - offsetof(Table, table)) / sizeof(table->table[0]) : 0;
@@ -180,7 +182,7 @@ QString connectionPreflight(const ServerDefinition &server, bool running)
     const QSettings vc("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64",
                        QSettings::Registry64Format);
     report << tr("Visual C++ x64 runtime registry: %1")
-        .arg(vc.value("Installed").toInt() == 1 ? vc.value("Version").toString(tr("Installed")) : tr("Unavailable"));
+        .arg(vc.value("Installed").toInt() == 1 ? vc.value("Version", tr("Installed")).toString() : tr("Unavailable"));
 #elif defined(Q_OS_LINUX)
     endpoint("UDP IPv4", v4, linuxEndpoints("udp", v4));
     endpoint("UDP IPv6", v6, linuxEndpoints("udp6", v6));
