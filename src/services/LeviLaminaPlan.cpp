@@ -10,12 +10,15 @@
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QLockFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMap>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <algorithm>
 
 namespace {
 constexpr qsizetype outputLimit = 128 * 1024;
@@ -100,19 +103,18 @@ QString prepareLip(const QString &cacheRoot, QString &executable)
     return {};
 }
 
-NetResult runLipSetup(const QString &executable, const QString &workspace, bool install)
+NetResult runLip(const QString &executable, const QString &workspace, const QStringList &args, int timeoutMs)
 {
     QProcess process;
     ProcessTree tree;
     process.setWorkingDirectory(workspace);
     process.setProcessChannelMode(QProcess::MergedChannels);
     if (!tree.prepare(process)) return {{}, tr("Could not isolate the Lip process.")};
-    process.start(executable, {"setup", "--game", "1.26.60", "--build", "windows",
-                               "--loader", "levilamina@26.60.14", install ? "--accept-eula" : "--dry-run"});
+    process.start(executable, args);
     if (!process.waitForStarted(5000)) return {{}, tr("Could not start the verified Lip tool.")};
     tree.started(process.processId());
     process.closeWriteChannel();
-    const QDeadlineTimer deadline(install ? 300000 : 180000);
+    const QDeadlineTimer deadline(timeoutMs);
     QByteArray output;
     while (process.state() != QProcess::NotRunning && !deadline.hasExpired() && output.size() <= outputLimit) {
         process.waitForReadyRead(250);
@@ -129,10 +131,17 @@ NetResult runLipSetup(const QString &executable, const QString &workspace, bool 
         return {{}, tr("Lip exceeded the setup log size limit.")};
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
         const auto lines = QString::fromUtf8(output).split('\n', Qt::SkipEmptyParts);
-        const auto diagnostic = lines.isEmpty() ? QString{} : lines.constLast().trimmed().left(240);
-        return {{}, tr("Lip setup failed. %1").arg(diagnostic)};
+        const auto first = std::max<qsizetype>(0, lines.size() - 8);
+        const auto diagnostic = lines.mid(first).join('\n').trimmed().left(1600);
+        return {{}, tr("Lip command failed. %1").arg(diagnostic)};
     }
     return {output, {}};
+}
+
+NetResult runLipSetup(const QString &executable, const QString &workspace, bool install)
+{
+    return runLip(executable, workspace, {"setup", "--game", "1.26.60", "--build", "windows",
+        "--loader", "levilamina@26.60.14", install ? "--accept-eula" : "--dry-run"}, install ? 300000 : 180000);
 }
 
 constexpr auto files = QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot;
@@ -184,6 +193,35 @@ LeviLaminaPlan previewLeviLaminaSetup(const QString &cacheRoot)
     const QTemporaryDir workspace(QFileInfo(executable).absoluteDir().filePath("preview-XXXXXX"));
     if (!workspace.isValid()) return {{}, tr("Could not create an empty preview workspace.")};
     return preview(executable, workspace.path());
+#endif
+}
+
+NetResult previewLeviLaminaChanges(const QString &cacheRoot, const QString &workspace, const QString &removePackage)
+{
+#ifndef Q_OS_WIN
+    Q_UNUSED(cacheRoot);
+    Q_UNUSED(workspace);
+    Q_UNUSED(removePackage);
+    return {{}, tr("This Lip workspace requires Windows x64.")};
+#else
+    const auto statePath = QStringLiteral(".lip/state.json");
+    if (!QDir::isAbsolutePath(workspace) || !content::pathWithoutLinks(workspace, statePath))
+        return {{}, tr("The Lip workspace path is invalid.")};
+    const auto state = QJsonDocument::fromJson(content::boundedRead(QDir(workspace).filePath(statePath), 4 * 1024 * 1024)).object();
+    if (state.value("format").toInt() != 4 || state.value("side").toString() != "server"
+        || state.value("platform").toString() != "win-x64")
+        return {{}, tr("The selected server has no supported Lip workspace.")};
+    static const QRegularExpression identity(QStringLiteral(R"(^github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_.-]+)?$)"));
+    const auto source = removePackage.section('#', 0, 0);
+    if (!removePackage.isEmpty() && (!identity.match(removePackage).hasMatch()
+        || source.compare("github.com/LiteLDev/bds", Qt::CaseInsensitive) == 0
+        || source.compare("github.com/LiteLDev/LeviLamina", Qt::CaseInsensitive) == 0))
+        return {{}, tr("Select a Lip-managed mod package. Review game or loader changes through Quick Setup.")};
+    QString executable;
+    if (const auto error = prepareLip(cacheRoot, executable); !error.isEmpty()) return {{}, error};
+    const QStringList args = removePackage.isEmpty() ? QStringList{"update", "--dry-run"}
+                                                    : QStringList{"uninstall", removePackage, "--dry-run"};
+    return runLip(executable, workspace, args, 180000);
 #endif
 }
 

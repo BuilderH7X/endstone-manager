@@ -538,6 +538,7 @@ void ServerWizard::advance()
             message_->setText(newServer ? tr("Choose an empty or new directory.") : tr("Select an existing server directory."));
             return;
         }
+        leviPrepared_ = false;
         definition_.directory = path;
         definition_.name = name_->text().trimmed();
         definition_.description = description_->text().trimmed();

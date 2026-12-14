@@ -10,7 +10,7 @@ struct PluginInfo {
     QString path, name, version, description, author, api, source, type, compatibility, status;
     QByteArray hash;
     QStringList requiresPlugins, optionalPlugins, packages, imports, warnings;
-    QString error;
+    QString error, packageId;
     qint64 size = 0;
     bool disabled = false, protectedPlugin = false;
 };

@@ -67,6 +67,11 @@ int main(int argc, char *argv[])
         std::fprintf(stderr, "%s\n", qPrintable(plan.error.isEmpty() ? plan.packages.join('\n') : plan.error));
         return plan.error.isEmpty() ? 0 : 1;
     }
+    if (arguments.value(1) == "--lip-changes-test") {
+        const auto plan = previewLeviLaminaChanges(arguments.value(2), arguments.value(3), arguments.value(4));
+        std::fprintf(stderr, "%s\n", qPrintable(plan.error.isEmpty() ? QString::fromUtf8(plan.bytes) : plan.error));
+        return plan.error.isEmpty() ? 0 : 1;
+    }
     if (arguments.value(1) == "--held-save-fixture")
         return runHeldSaveFixture(arguments.value(2), arguments.value(3));
     if (arguments.value(1) == "--backup-manager-crash-test")

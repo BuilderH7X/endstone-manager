@@ -148,8 +148,10 @@ QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
             const auto packages = state.value("packages").toArray();
             for (const auto &raw : packages) {
                 const auto package = raw.toObject();
-                const auto id = package.value("manifest").toObject().value("id").toString().left(256);
+                auto id = package.value("manifest").toObject().value("id").toString().left(256);
                 if (id.isEmpty()) continue;
+                const auto variant = package.value("variant").toString().left(64);
+                if (!variant.isEmpty()) id += '#' + variant;
                 const auto files = package.value("files").toArray();
                 for (const auto &value : files) {
                     const auto path = value.toString();
@@ -174,7 +176,8 @@ QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
         mod.version = manifest.value("version").toString().left(64);
         mod.description = manifest.value("description").toString().left(512);
         mod.author = manifest.value("author").toString().left(120);
-        mod.source = ownership.value(manifestPath.toCaseFolded(), QStringLiteral("Local mod directory"));
+        mod.packageId = ownership.value(manifestPath.toCaseFolded());
+        mod.source = mod.packageId.isEmpty() ? QStringLiteral("Local mod directory") : mod.packageId;
         mod.type = QStringLiteral("LeviLamina mod");
         mod.path = root.filePath(relative);
         mod.status = QStringLiteral("Manifest present");
