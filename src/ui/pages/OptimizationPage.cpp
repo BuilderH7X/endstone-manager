@@ -264,8 +264,10 @@ void OptimizationPage::checkExport()
         render();
         return;
     }
-    for (const auto &log : server->logs()) {
-        if (log->sequence <= exportSequence_ || !log->message.contains("Report ready: advisor-")) continue;
+    for (auto item = server->logs().rbegin(); item != server->logs().rend() && (*item)->sequence > exportSequence_; ++item) {
+        const auto &log = **item;
+        if (log.source != "OUT" || log.session != exportSession_ || log.category == LogCategory::Chat
+            || !log.message.contains("[BENCHMARK-003] Report ready: advisor-")) continue;
         exportTimer_.stop();
         refresh();
         return;
