@@ -9,8 +9,10 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 
@@ -20,10 +22,12 @@ const auto releaseBase = QStringLiteral("https://github.com/BuilderH7X/endstone-
 #ifdef Q_OS_WIN
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-windows-x64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.dll");
+const auto toolkitName = QStringLiteral("optimizer-tools.exe");
 constexpr auto archiveDigest = "c8032ea0929241ce39c71424131c1998c17c99c47aac2ce728fc2349f5607571";
 #else
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-linux-x86-64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.so");
+const auto toolkitName = QStringLiteral("optimizer-tools");
 constexpr auto archiveDigest = "956186aae8f10e84893715bd85334be06746fc644b86a26f8c0652aaf4ecbc53";
 #endif
 constexpr qint64 archiveLimit = 16 * 1024 * 1024;
@@ -114,6 +118,50 @@ QString downloadOptimizer(const ServerDefinition &server, bool updateExisting)
     const auto archive = downloadHttps(QUrl(source), archiveLimit);
     if (!archive.error.isEmpty()) return archive.error;
     return installOptimizerArchive(server, archive.bytes, checksums.bytes, source, updateExisting);
+}
+
+OptimizerToolkitReport inspectOptimizerPack(const QString &directory)
+{
+    const QFileInfo pack(directory);
+    if (!pack.isDir() || !content::pathWithoutLinks(pack.absoluteFilePath(), "manifest.json"))
+        return {{}, QObject::tr("Choose a loose pack directory with a safe manifest path.")};
+    const auto archive = downloadHttps(QUrl(releaseBase + packageName), archiveLimit);
+    if (!archive.error.isEmpty()) return {{}, archive.error};
+    if (QCryptographicHash::hash(archive.bytes, QCryptographicHash::Sha256).toHex() != archiveDigest)
+        return {{}, QObject::tr("Optimizer Toolkit download failed SHA-256 verification.")};
+
+    const QTemporaryDir stage;
+    const auto files = stage.filePath("contents");
+    if (!stage.isValid() || !content::saveBytes(stage.filePath(packageName), archive.bytes) || !QDir().mkpath(files))
+        return {{}, QObject::tr("Could not stage the Optimizer Toolkit.")};
+    const content::ArchiveLimits limits{16, archiveLimit, 32 * 1024 * 1024, 0};
+    const auto extractError = content::extractZip(stage.filePath(packageName), files, limits);
+    if (!extractError.isEmpty()) return {{}, extractError};
+    const auto program = QDir(files).filePath(toolkitName);
+    if (!content::pathWithoutLinks(files, toolkitName) || !QFileInfo(program).isFile())
+        return {{}, QObject::tr("The verified archive did not contain the Optimizer Toolkit.")};
+#ifndef Q_OS_WIN
+    if (!QFile::setPermissions(program, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner))
+        return {{}, QObject::tr("Could not make the verified Toolkit executable.")};
+#endif
+    QProcess process;
+    process.setWorkingDirectory(stage.path());
+    process.start(program, {"inspect", pack.absoluteFilePath()});
+    if (!process.waitForStarted(5000)) return {{}, QObject::tr("Could not start the verified Toolkit.")};
+    if (!process.waitForFinished(30000)) {
+        process.kill();
+        process.waitForFinished(5000);
+        return {{}, QObject::tr("Add-on inspection timed out.")};
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        return {{}, QObject::tr("The Toolkit could not inspect the selected pack. %1")
+            .arg(QString::fromUtf8(process.readAllStandardError()).trimmed().left(300))};
+    const auto output = process.readAllStandardOutput();
+    const auto report = output.size() <= 2 * 1024 * 1024 ? QJsonDocument::fromJson(output).object() : QJsonObject{};
+    if (report.value("schema_version").toInt() != 1 || !report.value("pack_id").isString()
+        || !report.value("source_findings").isArray())
+        return {{}, QObject::tr("The Toolkit returned an unsupported report.")};
+    return {report, {}};
 }
 
 bool optimizerRuntimeSupported(const ServerDefinition &server)

@@ -78,7 +78,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 41. Multicore Performance Center | Pending |
 | 42. Hardware Autotuner | Shows original and proposed values from the supported v1.0.0 advisor report. Offline apply checks original settings and journals a rollback copy. |
 | 43. Performance profiles | Safe, Balanced and Extreme can be selected explicitly and stored offline in the existing Optimizer configuration. |
-| 44. Add-on Performance Advisor UI | Pending |
+| 44. Add-on Performance Advisor UI | Optional loose-pack inspection uses the SHA-256-pinned native Optimizer v1.0.0 Toolkit and displays its static findings and verification hints. Profile association and release verification remain pending. |
 | 45. Official Pack Optimizer UI | Pending |
 | 46. World preparation and pregeneration UI | Pending |
 | 47. LeviOptimize integration | Pending |

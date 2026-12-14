@@ -6,6 +6,9 @@
 #include "ui/components/Controls.hpp"
 
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -37,6 +40,59 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     export_ = new ActionButton(tr("Export new advisor report"), "files");
     actions->addWidget(refresh_);
     actions->addWidget(export_);
+    auto *inspect = new ActionButton(tr("Inspect add-on source…"), "search");
+    actions->addWidget(inspect);
+    connect(inspect, &QPushButton::clicked, this, [this, inspect] {
+        const auto path = QFileDialog::getExistingDirectory(this, tr("Select an authorized loose add-on"));
+        if (path.isEmpty()) return;
+        inspect->setEnabled(false);
+        inspect->setText(tr("Inspecting add-on…"));
+        auto *worker = new QFutureWatcher<OptimizerToolkitReport>(this);
+        connect(worker, &QFutureWatcher<OptimizerToolkitReport>::finished, this, [this, inspect, worker] {
+            const auto result = worker->result();
+            worker->deleteLater();
+            inspect->setEnabled(true);
+            inspect->setText(tr("Inspect add-on source…"));
+            if (!isVisible()) return;
+            QDialog report(this);
+            report.setWindowTitle(tr("Add-on Performance Advisor"));
+            report.resize(760, 480);
+            auto *layout = new QVBoxLayout(&report);
+            auto *text = new QPlainTextEdit;
+            text->setReadOnly(true);
+            if (result.error.isEmpty()) {
+                auto *intro = label(tr("Review static source findings and verification steps. In-game measurements require a separate profile."), "caption");
+                intro->setWordWrap(true);
+                layout->addWidget(intro);
+                QStringList findings;
+                const auto source = result.data.value("source_findings").toArray();
+                findings << tr("Pack %1 · %2 static findings · %3 entity definition files")
+                    .arg(result.data.value("pack_id").toString().left(64)).arg(source.size())
+                    .arg(result.data.value("entity_definition_files").toInt());
+                for (const auto &key : {"compatibility_notes", "limitations"}) {
+                    for (const auto &note : result.data.value(QLatin1String(key)).toArray())
+                        findings << note.toString().left(400);
+                }
+                for (const auto &entry : source) {
+                    const auto item = entry.toObject();
+                    findings << QString{} << tr("%1, line %2 · %3 observed sites")
+                        .arg(item.value("file").toString().left(300)).arg(item.value("line").toInt())
+                        .arg(item.value("sites_in_file").toInt()) << item.value("excerpt").toString().left(180)
+                        << item.value("suggestion").toString().left(400) << item.value("tradeoff").toString().left(400)
+                        << item.value("verification").toString().left(400);
+                }
+                text->setPlainText(findings.join('\n'));
+            } else {
+                text->setPlainText(result.error);
+            }
+            layout->addWidget(text);
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+            connect(buttons, &QDialogButtonBox::rejected, &report, &QDialog::reject);
+            layout->addWidget(buttons);
+            report.exec();
+        });
+        worker->setFuture(QtConcurrent::run([path] { return inspectOptimizerPack(path); }));
+    });
     actions->addStretch();
     layout->addLayout(actions);
     report_ = new QPlainTextEdit;

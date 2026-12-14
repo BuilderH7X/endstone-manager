@@ -11,6 +11,11 @@ struct OptimizerAdvisorExport {
     QJsonObject data;
 };
 
+struct OptimizerToolkitReport {
+    QJsonObject data;
+    QString error;
+};
+
 struct ServerDefinition;
 class ServerProcess;
 
@@ -23,3 +28,4 @@ OptimizerAdvisorExport latestOptimizerAdvisor(const ServerDefinition &server);
 QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvisorExport &report);
 QString setOptimizerProfile(const ServerDefinition &server, const QString &profile);
 QString optimizerSummary(ServerProcess &server);
+OptimizerToolkitReport inspectOptimizerPack(const QString &directory);

@@ -456,6 +456,19 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     const auto optimizerData = QDir(config.directory).filePath("plugins/optimizer/manager-preserve-fixture.txt");
     constexpr auto dataMarker = "Manager Optimizer lifecycle fixture";
     if (optimizer) {
+        const auto pack = temp.filePath("advisor-toolkit-pack");
+        if (!QDir().mkpath(pack) || !content::saveBytes(QDir(pack).filePath("manifest.json"),
+            R"({"header":{"uuid":"dbe9ff71-45a0-4b44-b234-d824f4d658a3","version":[1,0,0]},"modules":[{"type":"script","entry":"main.js"}]})")
+            || !content::saveBytes(QDir(pack).filePath("main.js"),
+            "import { world } from '@minecraft/server';\nworld.getDimension('overworld');\nworld.getDimension('overworld');\nworld.getDimension('overworld');\n"))
+            return failure("Could not stage the isolated pack inspection fixture.");
+        const auto inspected = inspectOptimizerPack(pack);
+        if (!inspected.error.isEmpty() || inspected.data.value("pack_id") != "dbe9ff71-45a0-4b44-b234-d824f4d658a3"
+            || inspected.data.value("source_findings").toArray().isEmpty()) {
+            std::fprintf(stderr, "%s\n", qPrintable(inspected.error));
+            return failure("The pinned Optimizer Toolkit did not report the fixture's static finding.");
+        }
+        std::fprintf(stderr, "Pinned Optimizer Toolkit inspected the isolated loose pack.\n");
         const auto previousSource = "https://github.com/BuilderH7X/endstone-optimizer/releases/download/v0.9.0/" + previousAsset;
         const auto previous = downloadHttps(QUrl(previousSource), 16 * 1024 * 1024);
         const auto zip = temp.filePath("optimizer-previous.zip");
