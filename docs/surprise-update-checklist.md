@@ -65,11 +65,13 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 33. Official Marketplace support | Import Center links to the official Marketplace and Microsoft’s documented world-export workflow. Authorized plain exports use the existing review and copied import. Protected packages remain unavailable. |
 | 34. Universal Import Center | Native file selection and drag/drop route reviewed Bedrock packs, worlds and Endstone binaries to the corresponding offline importer. LeviLamina packages route to Lip. |
 | 35. Authorized world template import | Plain Bedrock world templates can be reviewed and imported as separate copies. Original and existing active worlds are preserved. Real runtime template validation pending. |
-| 36. Native download manager | Import Center offers an asynchronous HTTPS queue with real progress, rate, ETA when known, cancellation, retry, bounded recent results and optional SHA-256 validation. One transfer runs at a time. Providers with a strong ETag and byte ranges can pause and resume within the current session. Provider handoff remains pending. |
+| 36. Native download manager | Import Center offers an asynchronous HTTPS queue with real progress, rate, ETA when known, cancellation, retry, bounded recent results and optional SHA-256 validation. One transfer runs at a time. Providers with a strong ETag and byte ranges can pause and resume within the current session. Provider handoff remains pending. The Linux suite verified an official release download and checksum. [Linux download run](https://github.com/BuilderH7X/endstone-manager/actions/runs/49232095018) |
 | 37. Offline catalog cache | LeviMC metadata has one bounded seven-day offline cache with timestamp and manual clearing. Thumbnail and multi-provider caching pending. |
 | 38. Unified Update Center | Settings shows the current Manager, server runtime, companion and native package inventory. Official Manager release checks show notes and download sizes. Links open the existing reviewed setup, plugin, mod and extension workflows. A unified remote update comparison for all components remains pending. |
 
 ## Stage E PERFORMANCE OPTIMIZATION CENTER
+
+[Performance tools and verification](surprise-performance-tools.md)
 
 | Brief item | Status |
 | --- | --- |
