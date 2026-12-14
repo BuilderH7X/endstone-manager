@@ -15,6 +15,10 @@ on:
         description: Verify the optional public Optimizer release
         type: boolean
         default: false
+      catalogue:
+        description: Verify the official LeviMC catalogue and variant data
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,6 +61,11 @@ jobs:
           args=()
           if [[ "$OPTIMIZER" == true ]]; then args+=(--optimizer); fi
           build/linux/EndstoneManager --endstone-test "$(command -v python3)" --bedrock "${args[@]}"
+      - name: Verify official LeviMC catalogue
+        if: github.event_name == 'workflow_dispatch' && inputs.catalogue
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: build/linux/EndstoneManager --catalogue-test
       - name: Package and test Linux x86-64
         run: |
           mkdir -p preview/lib preview/plugins

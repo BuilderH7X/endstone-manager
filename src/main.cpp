@@ -1,6 +1,8 @@
 #include "ui/MainWindow.hpp"
 #include "services/Diagnostics.hpp"
 #include "services/LeviLaminaPlan.hpp"
+#include "services/LeviCatalogue.hpp"
+#include <QTemporaryDir>
 #include <cstdio>
 #include "ui/pages/ReleaseInfo.hpp"
 
@@ -95,6 +97,20 @@ int main(int argc, char *argv[])
         return runPhase5PlayerModel();
     if (arguments.value(1) == "--content-test")
         return runPhase6Content();
+    if (arguments.value(1) == "--catalogue-test") {
+        const QTemporaryDir cache;
+        if (!cache.isValid()) return 1;
+        const auto result = loadLeviCatalogue(cache.filePath("levimc.json"));
+        QString error;
+        const auto releases = leviCatalogueReleases("github.com/LiteLDev/LeviOptimize", "1.26.60.6", error);
+        if (!result.error.isEmpty() || !error.isEmpty() || result.entries.isEmpty() || releases.isEmpty()) {
+            std::fprintf(stderr, "%s\n", qPrintable(result.error + ' ' + error));
+            return 1;
+        }
+        std::fprintf(stderr, "Official LeviMC catalogue: %lld Windows server entries; %lld matching LeviOptimize release rows.\n",
+            static_cast<long long>(result.entries.size()), static_cast<long long>(releases.size()));
+        return 0;
+    }
     if (arguments.value(1) == "--workspace-test")
         return runPhase7Workspace();
     if (arguments.value(1) == "--maintenance-test")

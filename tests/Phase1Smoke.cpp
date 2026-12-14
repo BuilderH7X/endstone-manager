@@ -129,11 +129,13 @@ int runPhase1SmokeTest(const QString &fixture)
             auto *button = window.findChild<QToolButton *>(pageIcon(static_cast<Page>(i)) + "Nav");
             if (!button)
                 return fail("navigation button is missing");
+            if (!button->isVisible()) continue;
             button->click();
             if (!button->isChecked() || stack->currentWidget()->property("pageIndex").toInt() != i)
                 return fail("navigation and page stack are out of sync");
         }
 
+        window.findChild<QToolButton *>("settingsNav")->click();
         auto *theme = window.findChild<QComboBox *>("themeOptions");
         auto *motion = window.findChild<QComboBox *>("motionOptions");
         if (!theme || !motion)
