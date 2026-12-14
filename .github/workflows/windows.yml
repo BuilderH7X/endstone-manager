@@ -129,6 +129,28 @@ jobs:
                   $failed = $true
               }
           }
+          $matchedCases = @(
+              @{Name='stable-1000-A'; Executable=$stable; Matched=$false},
+              @{Name='current-1000-A'; Executable=$current; Matched=$true},
+              @{Name='current-1000-B'; Executable=$current; Matched=$true},
+              @{Name='stable-1000-B'; Executable=$stable; Matched=$false}
+          )
+          try {
+              foreach ($case in $matchedCases) {
+                  if ($case.Matched) { $env:ENDSTONE_TEST_MONITORING_INTERVAL = '1000' }
+                  else { Remove-Item Env:ENDSTONE_TEST_MONITORING_INTERVAL -ErrorAction SilentlyContinue }
+                  $log = "$($case.Name)-ui.log"
+                  $arguments = @('--polish-interaction', ('"' + $fixture + '"'), '2')
+                  $process = Start-Process $case.Executable -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $log
+                  Write-Output "$($case.Name) matched UI fixture exited $($process.ExitCode)"
+                  Get-Content -LiteralPath $log
+                  if ($process.ExitCode -or -not (Select-String -LiteralPath $log -Pattern 'UI stress with .+ startup,' -Quiet)) {
+                      $failed = $true
+                  }
+              }
+          } finally {
+              Remove-Item Env:ENDSTONE_TEST_MONITORING_INTERVAL -ErrorAction SilentlyContinue
+          }
           if ($failed) { throw 'At least one paired workload failed.' }
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always() && github.event_name == 'workflow_dispatch' && inputs.compare_stable_console

@@ -32,7 +32,8 @@ void Theme::apply(QWidget *root) const
     palette.setColor(QPalette::PlaceholderText, muted);
     palette.setColor(QPalette::ToolTipBase, card);
     palette.setColor(QPalette::ToolTipText, text);
-    root->setPalette(palette);
+    if (root->palette() != palette)
+        root->setPalette(palette);
 
     static const auto source = [] {
         QFile file{":/styles/interface.qss"};
@@ -48,7 +49,8 @@ void Theme::apply(QWidget *root) const
         {"HOVER", hover}, {"SELECTION", selection}};
     for (const auto &[token, color] : tokens)
         style.replace(QStringLiteral("@%1@").arg(QString::fromLatin1(token)), color.name());
-    root->setStyleSheet(style);
+    if (root->styleSheet() != style)
+        root->setStyleSheet(style);
 }
 
 QIcon interfaceIcon(const QString &name, const QColor &color)

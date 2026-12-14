@@ -27,8 +27,13 @@ public:
 
     void setAppearance(const Theme &theme, bool selected, const QString &iconName)
     {
-        textColor_ = selected ? theme.accent : theme.text;
-        setIcon(interfaceIcon(iconName, selected ? theme.accent : theme.muted));
+        const QColor nextText = selected ? theme.accent : theme.text;
+        const QColor nextIcon = selected ? theme.accent : theme.muted;
+        if (textColor_ == nextText && iconColor_ == nextIcon && !icon().isNull())
+            return;
+        textColor_ = nextText;
+        iconColor_ = nextIcon;
+        setIcon(interfaceIcon(iconName, nextIcon));
         update();
     }
 
@@ -51,6 +56,7 @@ protected:
 
 private:
     QColor textColor_;
+    QColor iconColor_;
 };
 }
 

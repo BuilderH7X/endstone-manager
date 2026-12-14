@@ -47,7 +47,7 @@ The dashboard above shows real Endstone and Bedrock telemetry. The console and b
 
 ## Compatibility, performance, and privacy
 
-Quick Setup and the Windows companion target Endstone 0.11.17 and Bedrock 26.70. This development branch integrates the optional Optimizer v1.0.0. See the [runtime upgrade guide](docs/runtime-upgrade-0.11.17.md). Linux supports desktop and console management with a local runtime. See the [compatibility table](docs/compatibility.md) for feature coverage.
+Quick Setup and the Windows companion target Endstone 0.11.17 and Bedrock 26.70. Endstone Manager v1.1.0 integrates the optional Optimizer v1.0.0. See the [runtime upgrade guide](docs/runtime-upgrade-0.11.17.md). Linux supports desktop and console management with a local runtime. See the [compatibility table](docs/compatibility.md) for feature coverage.
 
 The Phase 9 monitored Windows fixture processed a 65,000-entry burst in 736 ms. See the [verification notes](docs/phase10.md#verification) for measurement conditions and release-specific results.
 
@@ -59,6 +59,6 @@ Server data and support archives stay local unless you export or share them. Qui
 - [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 - [Changelog](CHANGELOG.md) · [Development history](docs/development-history.md)
 
-Future work includes a Linux companion, additional Endstone versions, and more backup destinations.
+Future work includes a Linux companion, a native LeviLamina telemetry companion, additional Endstone versions, more backup destinations, and future in-repo C++20 LeviLamina compatibility bridge development once common-runtime ABI compatibility is established.
 
 Maintained by BuilderH7X and contributors. [Apache 2.0 source license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.txt) · [Brand and asset terms](BRANDING.md)

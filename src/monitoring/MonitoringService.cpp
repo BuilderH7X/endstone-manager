@@ -366,7 +366,7 @@ void MonitoringService::sampleNow()
 void MonitoringService::applyBatch()
 {
     sampling_ = false;
-    const auto batch = sampler_.result();
+    auto batch = sampler_.result();
     if (batch.generation != generation_ || !preferences_.enabled) return;
     hostCpu_.reset();
     const auto elapsed = batch.started - lastBatch_;
@@ -385,7 +385,7 @@ void MonitoringService::applyBatch()
     diagnostics_.servers = batch.samples.size();
     host_ = batch.host;
     lastBatch_ = batch.started;
-    for (auto sample : batch.samples) {
+    for (auto &sample : batch.samples) {
         auto *server = manager_.find(sample.serverId);
         if (!server || !server->running() || sample.session != server->session()) continue;
         auto &state = data_[sample.serverId];
@@ -435,15 +435,24 @@ void MonitoringService::evaluateAlerts(ServerProcess &server, ServerData &state)
     const std::array readings{high(sample.cpu, limits.cpu), high(sample.process.workingSet, limits.memoryMiB * mib),
         low(host_.available, limits.hostFreeMiB * mib), low(state.disk.available, limits.freeGiB * gib),
         high(state.disk.partial ? std::optional<quint64>{} : state.disk.total, limits.directoryGiB * gib), QPair{missing, !missing}};
-    const QStringList labels{tr("Sustained CPU usage"), tr("High server working set"), tr("Low host memory"),
-        tr("Low server-volume space"), tr("Server directory size threshold"), tr("Process monitoring unavailable")};
+    const auto alertLabel = [this](std::size_t index) {
+        switch (index) {
+        case 0: return tr("Sustained CPU usage");
+        case 1: return tr("High server working set");
+        case 2: return tr("Low host memory");
+        case 3: return tr("Low server-volume space");
+        case 4: return tr("Server directory size threshold");
+        default: return tr("Process monitoring unavailable");
+        }
+    };
     for (std::size_t i = 0; i < state.alerts.size(); ++i) {
         auto &alert = state.alerts[i];
         if (!limits.enabled) { alert.active = false; alert.since = -1; continue; }
         const auto [crossed, recovered] = readings[i];
         const auto change = alert.update(sample.monotonicMs, crossed, recovered, limits.seconds * 1000LL, limits.cooldown * 1000LL);
         if (change == AlertLatch::Change::None) continue;
-        const auto caption = change == AlertLatch::Change::Recovered ? tr("%1 recovered").arg(labels[i]) : labels[i];
+        const auto label = alertLabel(i);
+        const auto caption = change == AlertLatch::Change::Recovered ? tr("%1 recovered").arg(label) : label;
         state.recentAlerts.prepend(sample.time.toString("HH:mm:ss ") + caption);
         if (state.recentAlerts.size() > 20) state.recentAlerts.removeLast();
         if (change != AlertLatch::Change::Recovered) ++state.stats.alerts;

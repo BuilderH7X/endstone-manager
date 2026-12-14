@@ -180,6 +180,10 @@ int runPhase9Interaction(const QString &fixture, int seconds)
     };
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
+    if (const int interval = qEnvironmentVariableIntValue("ENDSTONE_TEST_MONITORING_INTERVAL"); interval > 0) {
+        QSettings settings;
+        settings.setValue("monitoring/interval", interval);
+    }
     Diagnostics diagnostics(temp.filePath("diagnostics"), {});
     const auto total = seconds >= 60 ? 10 : 3;
     QElapsedTimer startup;
