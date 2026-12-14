@@ -110,14 +110,14 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 61. Windows and Linux compatibility | Pending |
 | 62. Security requirements | Pending |
 | 63. Comprehensive testing | Pending |
-| 64. Performance benchmark matrix | Pending |
+| 64. Performance benchmark matrix | The paired Windows console workload compares the official v1.0.1 portable package and development build twice on one runner. Results and broader cold/warm startup and workload comparison remain pending. [Validation report](surprise-validation-report.md) |
 | 65. Long-duration stability | Windows and Linux workflows can run 15-, 30-, 60-, 120- and 240-minute offscreen soaks. The Manager window owns ten fixture processes and records navigation, console traffic and telemetry history. Both 15-minute runs passed. Linux completed 3,090 navigation cycles and Windows completed 2,899. Longer runs and real Bedrock long-duration tests remain pending. [Linux soak](https://github.com/BuilderH7X/endstone-manager/actions/runs/49233399469) · [Windows soak](https://github.com/BuilderH7X/endstone-manager/actions/runs/49233403837) |
 | 66. Experimental features policy | The compatibility evidence records verified, experimental, unsupported and unavailable capabilities, with links to the measured runtime checks. [Verification boundaries](surprise-compatibility-evidence.md) |
 | 67. Documentation | The development checklist, runtime guides, performance workflows, feature boundaries and launch drafts are published on the development branch. Update the final package and acceptance references after verification. |
 | 68. GitHub Pages redesign | The development branch contains an unpublished responsive Surprise Update page. It presents measured results, runtime evidence, stable downloads and actual v1.1.0 Optimization Center and Extensions screenshots from the offscreen fixture. Public deployment remains pending. |
 | 69. README and launch materials | Development README, changelog, compatibility, contribution and security pages are updated. GitHub, Discord and social announcements are drafted for review. Public repository metadata and announcements remain pending. [Launch drafts](surprise-release-drafts.md) |
 | 70. Release packaging | The candidate workflow runs existing Windows installer, Windows ZIP and Linux portable packaging, checks inventories, and collects SHA-256 and the Windows Endstone companion under Actions artifacts. The first candidate built successfully. Its downloaded artifacts matched SHA-256. A newer candidate will exercise the pinned stable installer upgrade. [Candidate build](https://github.com/BuilderH7X/endstone-manager/actions/runs/49233883230) |
-| 71. Clean-install verification | Pending |
+| 71. Clean-install verification | The first Windows portable candidate passed independent release, translation and companion protocol tests. The v1.0.1 installer upgrade is running. [Validation report](surprise-validation-report.md) |
 | 72. Final acceptance gate | Pending |
 | 73. Official v1.1.0 publication | Pending |
 | 74. Final completion report | Pending |
