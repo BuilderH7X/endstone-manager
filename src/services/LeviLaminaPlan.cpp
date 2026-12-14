@@ -18,6 +18,7 @@
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <algorithm>
 
 namespace {
 constexpr qsizetype outputLimit = 128 * 1024;
@@ -130,7 +131,8 @@ NetResult runLip(const QString &executable, const QString &workspace, const QStr
         return {{}, tr("Lip exceeded the setup log size limit.")};
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
         const auto lines = QString::fromUtf8(output).split('\n', Qt::SkipEmptyParts);
-        const auto diagnostic = lines.isEmpty() ? QString{} : lines.constLast().trimmed().left(240);
+        const auto first = std::max<qsizetype>(0, lines.size() - 8);
+        const auto diagnostic = lines.mid(first).join('\n').trimmed().left(1600);
         return {{}, tr("Lip command failed. %1").arg(diagnostic)};
     }
     return {output, {}};
@@ -210,9 +212,10 @@ NetResult previewLeviLaminaChanges(const QString &cacheRoot, const QString &work
         || state.value("platform").toString() != "win-x64")
         return {{}, tr("The selected server has no supported Lip workspace.")};
     static const QRegularExpression identity(QStringLiteral(R"(^github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_.-]+)?$)"));
+    const auto source = removePackage.section('#', 0, 0);
     if (!removePackage.isEmpty() && (!identity.match(removePackage).hasMatch()
-        || removePackage.startsWith("github.com/LiteLDev/bds", Qt::CaseInsensitive)
-        || removePackage.startsWith("github.com/LiteLDev/LeviLamina", Qt::CaseInsensitive)))
+        || source.compare("github.com/LiteLDev/bds", Qt::CaseInsensitive) == 0
+        || source.compare("github.com/LiteLDev/LeviLamina", Qt::CaseInsensitive) == 0))
         return {{}, tr("Select a Lip-managed mod package. Review game or loader changes through Quick Setup.")};
     QString executable;
     if (const auto error = prepareLip(cacheRoot, executable); !error.isEmpty()) return {{}, error};

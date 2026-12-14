@@ -85,6 +85,45 @@ jobs:
           $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList @('--levilamina-plan-test', "`"$cache`"") -Wait -PassThru -WindowStyle Hidden -RedirectStandardError lip-plan.log
           Get-Content lip-plan.log
           if ($test.ExitCode) { exit $test.ExitCode }
+          $fixture = Join-Path $env:RUNNER_TEMP 'manager-lip-package'
+          $workspace = Join-Path $env:RUNNER_TEMP 'manager-lip-workspace'
+          New-Item -ItemType Directory -Path $fixture,$workspace | Out-Null
+          @'
+          format = 4
+          id = "github.com/example/FixtureBase"
+          version = "1.0.0"
+          [info]
+          name = "Manager fixture"
+          [[variants.""]]
+          side = "server"
+          platform = "win-x64"
+          [[variants."".assets]]
+          type = "self"
+          place = [{ src = "test.txt", dest = "fixture/test.txt" }]
+          '@ | Set-Content -LiteralPath (Join-Path $fixture 'lip.toml')
+          'Manager Lip fixture' | Set-Content -LiteralPath (Join-Path $fixture 'test.txt')
+          $lip = Join-Path $cache 'lip-0.48.0-win-x64/lip.exe'
+          $managerExe = (Resolve-Path build/msvc/Release/EndstoneManager.exe).Path
+          Push-Location -LiteralPath $workspace
+          try {
+            & $lip install $fixture
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $before = (Get-FileHash -LiteralPath '.lip/state.json').Hash
+            foreach ($entry in 'updates','remove') {
+              $args = @('--lip-changes-test', "`"$cache`"", "`"$workspace`"")
+              if ($entry -eq 'remove') { $args += 'github.com/example/FixtureBase' }
+              $report = "lip-$entry.log"
+              $test = Start-Process $managerExe -ArgumentList $args -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $report
+              Get-Content -LiteralPath $report
+              if ($test.ExitCode) { exit $test.ExitCode }
+            }
+            if (!(Select-String -LiteralPath lip-remove.log -Pattern 'would uninstall FixtureBase')) { throw 'Removal missing from Lip dry run' }
+            if ($before -ne (Get-FileHash -LiteralPath '.lip/state.json').Hash -or !(Test-Path -LiteralPath 'fixture/test.txt')) {
+              throw 'Lip preview changed the workspace'
+            }
+          } finally {
+            Pop-Location
+          }
       - name: Package and test Windows portable build
         shell: pwsh
         run: |
