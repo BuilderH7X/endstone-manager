@@ -199,6 +199,7 @@ int runPhase2Integration(const QString &fixture)
     const auto executable = QDir(leviFolder).filePath("bedrock_server_mod.exe");
     auto levi = makeServer(leviFolder, executable, 43830);
     levi.leviLamina = "26.60.14";
+    levi.arguments = {"levilamina"};
     const auto manifest = QDir(leviFolder).filePath("mods/LeviLamina/manifest.json");
     if (!QDir().mkpath(QFileInfo(manifest).absolutePath()) || !QFile::copy(fixture, executable)
         || !content::saveBytes(QDir(leviFolder).filePath("mods/LeviLamina/LeviLamina.dll"), "layout fixture")

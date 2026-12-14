@@ -542,6 +542,8 @@ void ServerProcess::handleLine(QString line, const QString &source)
         R"(This server is running Endstone version: ([^\s]+) \(Minecraft: ([^)]+)\))"));
     static const QRegularExpression readiness(QStringLiteral(
         R"(^\[(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2}(?::\d+)? INFO\]:?\s*Server started\.$)"));
+    static const QRegularExpression leviReadiness(QStringLiteral(
+        R"levi(^\d{2}:\d{2}:\d{2}\.\d{3} IFO \[Server\] Server started in \(\d+(?:\.\d+)?s\)! For help, type "help" or "\?"$)levi"));
     if (line.isEmpty())
         return;
     if (snapshotRecovery_.isActive()) {
@@ -571,8 +573,9 @@ void ServerProcess::handleLine(QString line, const QString &source)
     if (!userStop_ && (state_ == State::Starting || launcherRestart_)
         && bedrockMessage(line).startsWith(QStringLiteral("Opening level '")))
         setState(state_, tr("Loading world"));
+    const bool nativeReady = !definition_.leviLamina.isEmpty() && source == "OUT" && leviReadiness.match(line).hasMatch();
     if (!ready_ && (state_ == State::Starting || state_ == State::Stopping || state_ == State::Error || launcherRestart_)
-        && (line == "Server started." || readiness.match(line).hasMatch())) {
+        && (nativeReady || line == "Server started." || readiness.match(line).hasMatch())) {
         ready_ = true;
         launcherRestart_ = false;
         if (userStop_) {

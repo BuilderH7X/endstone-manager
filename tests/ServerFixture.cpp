@@ -39,10 +39,15 @@ int main(int argc, char **argv)
         std::cout << '\n';
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(160));
-    std::cout << "[12:00:00 INFO]: This server is running Endstone version: 0.11.16 (Minecraft: 26.60)\n"
-              << "[12:00:00 INFO]: Server star" << std::flush;
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    std::cout << "ted.\r\n" << std::flush;
+    if (mode == "levilamina") {
+        std::cout << "11:25:49.579 IFO [Server] Version: 1.26.60.6(ProtocolVersion 2225) with LeviLamina-26.60.14\n"
+                  << "11:25:51.116 IFO [Server] Server started in (1.8s)! For help, type \"help\" or \"?\"\n" << std::flush;
+    } else {
+        std::cout << "[12:00:00 INFO]: This server is running Endstone version: 0.11.16 (Minecraft: 26.60)\n"
+                  << "[12:00:00 INFO]: Server star" << std::flush;
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        std::cout << "ted.\r\n" << std::flush;
+    }
     std::cerr << "fixture stderr\n";
     std::string command;
     bool held = false;
