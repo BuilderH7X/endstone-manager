@@ -151,8 +151,10 @@ int main(int argc, char *argv[])
                 continue;
             }
             if (!application.installTranslator(&catalog)) return 1;
-            const auto title = pageTitle(Page::Gamerules);
-            if (title.isEmpty() || title == "Game Rules"
+            const auto title = pageTitle(Page::Worlds);
+            const auto settingsTitle = QCoreApplication::translate("QWidget", "Settings & Tools");
+            if (title.isEmpty() || title == "Worlds & Backups"
+                || settingsTitle.isEmpty() || settingsTitle == "Settings & Tools"
                 || QCoreApplication::translate("Navigation", "Missing translation") != "Missing translation")
                 return 1;
             application.removeTranslator(&catalog);
