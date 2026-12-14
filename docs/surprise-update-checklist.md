@@ -51,7 +51,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | --- | --- |
 | 25. Major experimental feature | Pending |
 | 26. Research actual compatibility barriers | Pinned loader API, allocator, lifecycle, thread ownership and runtime differences reviewed. See [bridge feasibility](surprise-bridge-feasibility.md). |
-| 27. Compatibility bridge development stages | Pending |
+| 27. Compatibility bridge development stages | Opt-in original C++ source fixture passed configuration, lifecycle and console dispatch on real Windows Endstone. LeviLamina-side source adapter and gameplay translation pending. |
 | 28. LeviOptimize and LeviAntiCheat bridge testing | Exact packages inventoried. Current Endstone and LeviLamina builds target different Bedrock releases. Binary runtime tests pending. |
 | 29. Bridge safety and completion gate | Pending |
 
