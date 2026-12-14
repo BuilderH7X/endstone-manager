@@ -2,6 +2,7 @@
 #include "server/ServerManager.hpp"
 #include "ui/components/Controls.hpp"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -10,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QVBoxLayout>
@@ -29,6 +31,19 @@ ImportPage::ImportPage(ServerManager &manager) : manager_(manager)
     apply_ = new ActionButton(tr("Import reviewed package"), "start", true);
     apply_->setObjectName("importReviewedPackage");
     actions->addWidget(browse_);
+    auto *sources = new ActionButton(tr("Browse content…"), "search");
+    auto *links = new QMenu(sources);
+    const auto addLink = [links](const QString &label, const QString &address) {
+        links->addAction(label, links, [address] { QDesktopServices::openUrl(QUrl(address)); });
+    };
+    addLink(tr("Minecraft Marketplace"), "https://www.minecraft.net/en-us/marketplace");
+    addLink(QStringLiteral("CurseForge"), "https://www.curseforge.com/minecraft-bedrock");
+    addLink(QStringLiteral("MCPEDL"), "https://mcpedl.com/");
+    links->addSeparator();
+    addLink(tr("Export an authorized world or template"),
+        "https://learn.microsoft.com/en-us/minecraft/creator/documents/createaworldtemplate?view=minecraft-bedrock-stable");
+    sources->setMenu(links);
+    actions->addWidget(sources);
     actions->addStretch();
     actions->addWidget(apply_);
     layout->addLayout(actions);
