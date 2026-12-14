@@ -112,8 +112,8 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 63. Comprehensive testing | Pending |
 | 64. Performance benchmark matrix | Pending |
 | 65. Long-duration stability | Windows and Linux workflows can run 15-, 30-, 60-, 120- and 240-minute offscreen soaks. The Manager window owns ten fixture processes and records navigation, console traffic and telemetry history. Real server long-duration tests remain pending. |
-| 66. Experimental features policy | Pending |
-| 67. Documentation | Pending |
+| 66. Experimental features policy | The compatibility evidence records verified, experimental, unsupported and unavailable capabilities, with links to the measured runtime checks. [Verification boundaries](surprise-compatibility-evidence.md) |
+| 67. Documentation | The development checklist, runtime guides, performance workflows, feature boundaries and launch drafts are published on the development branch. Update the final package and acceptance references after verification. |
 | 68. GitHub Pages redesign | The development branch contains an unpublished responsive Surprise Update page. It presents measured results, runtime evidence, stable downloads and the existing labeled showcase image. Current-version screenshots and public deployment remain pending. |
 | 69. README and launch materials | Development README, changelog, compatibility, contribution and security pages are updated. GitHub, Discord and social announcements are drafted for review. Public repository metadata and announcements remain pending. [Launch drafts](surprise-release-drafts.md) |
 | 70. Release packaging | The candidate workflow runs existing Windows installer, Windows ZIP and Linux portable packaging, checks inventories, and collects SHA-256 and the Windows Endstone companion under Actions artifacts. Candidate build verification remains pending. |
