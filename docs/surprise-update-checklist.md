@@ -43,7 +43,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 21. Unified plugin and mod management | Loader-aware Windows mod inventory checks manifest paths, native architecture and Lip package ownership. Runtime state and mutation workflows pending. |
 | 22. Lip integration and dependency resolution | Windows dry run resolved six pinned or reported dependencies. Review and real setup pending. |
 | 23. Native LeviLamina telemetry companion | Pending |
-| 24. Loader migration | Pending |
+| 24. Loader migration | Read-only report compares available loader, Bedrock generation, content and configuration. The current Endstone-to-LeviLamina target is a downgrade. Staged migration and recovery verification pending. |
 
 ## Stage C EXPERIMENTAL LEVILAMINA COMPATIBILITY BRIDGE
 

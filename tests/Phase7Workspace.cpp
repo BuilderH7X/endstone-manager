@@ -4,6 +4,7 @@
 #include "content/Plugins.hpp"
 #include "services/ServerInstaller.hpp"
 #include "services/LeviLaminaPlan.hpp"
+#include "services/LoaderMigration.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/components/Artwork.hpp"
 
@@ -118,6 +119,12 @@ int runPhase7Workspace()
         || match->source != "github.com/example/FixtureMod" || match->compatibility != "Requires Runtime Verification"
         || match->requiresPlugins != QStringList{"MissingMod ^2.0.0"} || match->warnings.isEmpty())
         return fail("LeviLamina inventory lost on-disk metadata or overstated verification.");
+    auto migrationSource = server;
+    migrationSource.endstone = "0.11.17";
+    migrationSource.minecraft = "1.26.70.3";
+    const auto migration = loaderMigrationReport(migrationSource);
+    if (!migration.contains("Blocked: the target is older") || !migration.contains("LeviLamina 26.60.14"))
+        return fail("Loader migration accepted a Bedrock downgrade.");
     const QByteArray reviewedPlan(
         "Dry run: would install bds 1.26.60 (3382 files)\n"
         "Dry run: would install bedrock-runtime-data 26.60.6-server.21 (1 file)\n"

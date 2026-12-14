@@ -1,6 +1,7 @@
 #include "ui/pages/Servers.hpp"
 #include "content/ContentTransaction.hpp"
 #include "monitoring/MonitoringService.hpp"
+#include "services/LoaderMigration.hpp"
 #include "ui/pages/CompanionSettings.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/components/Controls.hpp"
@@ -8,6 +9,7 @@
 
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
 #include <QFrame>
@@ -18,9 +20,11 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPropertyAnimation>
+#include <QPlainTextEdit>
 #include <QScrollArea>
 #include <QThreadPool>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 #include <algorithm>
 
 class ServerCard final : public QFrame {
@@ -77,6 +81,28 @@ public:
         auto *companion = menu_->addAction(tr("Manage companion…"));
         connect(companion, &QAction::triggered, this, [this] { manageCompanion(server_, this); });
         duplicate_ = menu_->addAction(tr("Duplicate configuration"));
+        auto *migration = menu_->addAction(tr("Compare server loaders…"));
+        connect(migration, &QAction::triggered, this, [this] {
+            auto *dialog = new QDialog(this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->setWindowTitle(tr("Loader migration report"));
+            dialog->resize(680, 520);
+            auto *layout = new QVBoxLayout(dialog);
+            auto *report = new QPlainTextEdit(tr("Reading server manifests…"), dialog);
+            report->setReadOnly(true);
+            layout->addWidget(report);
+            auto *close = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+            connect(close, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+            layout->addWidget(close);
+            const auto definition = server_.definition();
+            auto *worker = new QFutureWatcher<QString>(dialog);
+            connect(worker, &QFutureWatcher<QString>::finished, report, [report, worker] {
+                report->setPlainText(worker->result());
+                worker->deleteLater();
+            });
+            worker->setFuture(QtConcurrent::run([definition] { return loaderMigrationReport(definition); }));
+            dialog->open();
+        });
         force_ = menu_->addAction(tr("Force stop"));
         cancelRetry_ = menu_->addAction(tr("Cancel automatic restart"));
         menu_->addSeparator();
