@@ -146,7 +146,7 @@ QString connectionPreflight(const ServerDefinition &server, bool running)
 #endif
     if (!running && ServerManager::directoryInUse(server.directory))
         report << tr("A Bedrock process is already using this directory.");
-    const auto properties = pathWithoutLinks(root.path(), "server.properties") ? readServerProperties(root.path()) : ServerProperties{};
+    const auto properties = content::pathWithoutLinks(root.path(), "server.properties") ? readServerProperties(root.path()) : ServerProperties{};
     const int v4 = properties.value("server-port", QString::number(server.port)).toInt();
     const int v6 = properties.value("server-portv6", QString::number(server.ipv6Port)).toInt();
     const auto transport = properties.value("transport", "nethernet");
@@ -202,7 +202,7 @@ QString connectionPreflight(const ServerDefinition &server, bool running)
     report << tr("Companion: %1").arg(server.leviLamina.isEmpty()
         ? companionInstallationStatus(inspectCompanion(server)) : tr("Native LeviLamina telemetry unverified"));
     const auto world = properties.value("level-name", "Bedrock level");
-    const auto references = worldPacks(root.path(), world);
+    const auto references = content::worldPacks(root.path(), world);
     if (!references.error.isEmpty()) report << tr("World pack configuration: %1").arg(references.error);
     else report << tr("Configured world pack references: %1 behavior · %2 resource")
         .arg(references.behavior.size()).arg(references.resources.size());

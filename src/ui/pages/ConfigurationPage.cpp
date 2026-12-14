@@ -73,6 +73,9 @@ ConfigurationPage::ConfigurationPage(ServerManager &manager) : manager_(manager)
     auto *restart = new ActionButton(tr("Restart server…"), "restart");
     layout->addWidget(server);
     layout->addWidget(plugin);
+    auto *rules = new ActionButton(tr("Game Rules"), "configuration");
+    layout->addWidget(rules);
+    connect(rules, &QPushButton::clicked, this, [this] { if (openGamerules) openGamerules(); });
     layout->addWidget(restart);
     layout->addStretch();
     const auto refresh = [this, server, plugin, restart] {

@@ -17,6 +17,7 @@
 #include "ui/pages/ImportPage.hpp"
 #include "ui/pages/LeviCataloguePage.hpp"
 #include "ui/pages/ConfigurationPage.hpp"
+#include "ui/pages/GamerulesPage.hpp"
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/OptimizationPage.hpp"
 #include "ui/pages/Files.hpp"
@@ -97,6 +98,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     for (const auto &extension : extensions)
         sidebar_->setPageAvailable(extension.page, settings_.value(extension.key).toString() == "enabled");
     sidebar_->setPageAvailable(Page::Optimization, false);
+    sidebar_->setPageAvailable(Page::Gamerules, false);
     sidebar_->pageRequested = [this](Page page) { navigate(page); };
     sidebar_->serverRequested = [this](const QPoint &where) {
         QMenu menu;
@@ -394,8 +396,13 @@ QWidget *MainWindow::makePage(Page page)
         players->setAppearance(theme_, animationsEnabled());
         return players;
     }
-    if (page == Page::Configuration)
-        return new ConfigurationPage(manager_);
+    if (page == Page::Configuration) {
+        auto *configuration = new ConfigurationPage(manager_);
+        configuration->openGamerules = [this] { navigate(Page::Gamerules); };
+        return configuration;
+    }
+    if (page == Page::Gamerules)
+        return new GamerulesPage(manager_);
     if (page == Page::Files)
         return new FilesPage(manager_, monitoring_);
     if (page == Page::Backups || page == Page::Scheduler)
@@ -520,7 +527,10 @@ void MainWindow::navigate(Page page)
     }
     page_ = page;
     stack_->setCurrentWidget(selected);
-    sidebar_->select(page == Page::Optimization ? Page::Performance : page);
+    auto sidebarPage = page;
+    if (page == Page::Optimization) sidebarPage = Page::Performance;
+    if (page == Page::Gamerules) sidebarPage = Page::Configuration;
+    sidebar_->select(sidebarPage);
     transition_->play(outgoing, direction);
 }
 

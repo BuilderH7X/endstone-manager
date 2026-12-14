@@ -54,6 +54,7 @@ qt_add_executable(EndstoneManager WIN32
     src/services/LeviCatalogue.cpp
     src/services/LoaderMigration.cpp
     src/services/ConnectionPreflight.cpp
+    src/services/Gamerules.cpp
     src/services/CompanionInstaller.cpp
     src/services/Diagnostics.cpp
     src/content/PackageArchive.cpp
@@ -93,6 +94,7 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ConfigurationPage.cpp
     src/ui/pages/ServerPerformance.cpp
     src/ui/pages/OptimizationPage.cpp
+    src/ui/pages/GamerulesPage.cpp
     src/ui/pages/MonitoringSettings.cpp
     src/ui/pages/Players.cpp
     src/ui/pages/Servers.cpp

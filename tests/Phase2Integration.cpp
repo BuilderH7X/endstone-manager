@@ -5,6 +5,7 @@
 #include "services/OptimizerIntegration.hpp"
 #include "services/Downloads.hpp"
 #include "services/ConnectionPreflight.hpp"
+#include "services/Gamerules.hpp"
 #include "content/PackageArchive.hpp"
 #include <algorithm>
 #include "services/CompanionInstaller.hpp"
@@ -313,7 +314,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     config.shutdownSeconds = 25;
     auto properties = ServerProperties{{"server-port", QString::number(config.port)},
         {"server-portv6", QString::number(config.ipv6Port)}, {"level-name", "App test world"},
-        {"online-mode", "true"}, {"allow-list", "true"},
+        {"online-mode", "true"}, {"allow-list", "true"}, {"allow-cheats", "true"},
         {"server-ip", "127.0.0.1"}, {"enable-lan-visibility", "false"}, {"transport", "nethernet"}};
     if (!writeServerProperties(config.directory, properties).isEmpty())
         return failure("Cannot write the isolated test properties.");
@@ -504,6 +505,45 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     if (!containsLog(*server, build) || !containsLog(*server, "Version: 1.26.70.3")
         || content::sha256File(bds) != expected)
         return failure("Quick Setup runtime identity differed from the verified BDS build.");
+    if (!gamerulesSupported(server->definition()))
+        return failure("Game Rules did not recognize the verified runtime.");
+    const auto readRule = [&](const QString &rule) -> std::optional<QString> {
+        const auto sequence = server->sequence();
+        if (!server->submitCommand("gamerule " + rule)) return {};
+        std::optional<QString> value;
+        const bool answered = until([&] {
+            for (auto line = server->logs().rbegin(); line != server->logs().rend() && (*line)->sequence > sequence; ++line) {
+                if ((*line)->source != "OUT") continue;
+                value = parseGameruleReading((*line)->raw, rule);
+                if (value) return true;
+            }
+            return false;
+        }, 2500);
+        if (!answered) {
+            for (const auto &line : server->logs())
+                if (line->sequence > sequence)
+                    std::fprintf(stderr, "Game rule output [%s] %s\n", qPrintable(line->source), qPrintable(line->raw));
+        }
+        return value;
+    };
+    const auto daylight = readRule("dodaylightcycle");
+    const auto spawnRadius = readRule("spawnradius");
+    if (!daylight || (*daylight != "true" && *daylight != "false") || !spawnRadius)
+        return failure("Game Rules could not read boolean and numeric values from BDS.");
+    bool numericRadius = false;
+    const auto radius = spawnRadius->toInt(&numericRadius);
+    if (!numericRadius || radius < 0 || radius > 128)
+        return failure("Game Rules reported an invalid spawn radius.");
+    const QString opposite = *daylight == "true" ? "false" : "true";
+    const auto otherRadius = QString::number(radius == 128 ? radius - 1 : radius + 1);
+    const auto verifyChange = [&](const QString &rule, const QString &value) {
+        return server->submitCommand("gamerule " + rule + ' ' + value) && readRule(rule) == value;
+    };
+    if (!verifyChange("dodaylightcycle", opposite) || !verifyChange("spawnradius", otherRadius)
+        || !verifyChange("dodaylightcycle", *daylight) || !verifyChange("spawnradius", *spawnRadius))
+        return failure("Game Rules did not verify both changes and their restoration.");
+    std::fprintf(stderr, "Game Rules read, changed, and restored daylight=%s and spawnradius=%d.\n",
+        qPrintable(*daylight), radius);
     if (bridgeDll.isEmpty() && !verifyDiscovery())
         return failure("Companion-free Bedrock discovery did not return live NetherNet metadata.");
     if (!sourceBridge.isEmpty()
