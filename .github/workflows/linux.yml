@@ -15,6 +15,11 @@ on:
         description: Verify the optional public Optimizer release
         type: boolean
         default: false
+      ui_soak_minutes:
+        description: Offscreen Manager soak with ten synthetic managed servers
+        type: choice
+        options: ['0', '15', '30', '60', '120', '240']
+        default: '0'
       catalogue:
         description: Verify the official LeviMC catalogue and variant data
         type: boolean
@@ -26,7 +31,7 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ (inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') && 270 || 20 }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -52,6 +57,14 @@ jobs:
         run: |
           ctest --test-dir build/linux -E '^phase4-(monitoring|cadence)$' --output-on-failure
           ctest --test-dir build/linux -R '^phase4-cadence$' --verbose
+      - name: Soak Manager with managed server fixtures
+        if: github.event_name == 'workflow_dispatch' && inputs.ui_soak_minutes != '0'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          SOAK_MINUTES: ${{ inputs.ui_soak_minutes }}
+        run: |
+          case "$SOAK_MINUTES" in 15|30|60|120|240) ;; *) exit 1 ;; esac
+          build/linux/EndstoneManager --polish-interaction "$PWD/build/linux/EndstoneServerFixture" "$((SOAK_MINUTES * 60))"
       - name: Install optional Optimizer Toolkit runtime
         if: github.event_name == 'workflow_dispatch' && inputs.runtime_test && inputs.optimizer
         run: sudo apt-get install -y --no-install-recommends libc++1-18 libc++abi1-18

@@ -37,6 +37,9 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+#ifdef ENDSTONE_SMOKE_TEST
+    friend int runPhase9Interaction(const QString &fixture, int seconds);
+#endif
     QWidget *makeTitleBar();
     QWidget *makeStatusBar();
     QWidget *makePage(Page page);

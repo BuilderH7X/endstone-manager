@@ -167,8 +167,14 @@ int runPhase9Interaction(const QString &fixture, int seconds)
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
     Diagnostics diagnostics(temp.filePath("diagnostics"), {});
-    ServerManager manager(temp.filePath("registry"));
     const auto total = seconds >= 60 ? 10 : 3;
+    QElapsedTimer startup;
+    startup.start();
+    MainWindow window(nullptr, temp.filePath("registry"));
+    window.show();
+    QApplication::processEvents();
+    const auto startupMs = startup.elapsed();
+    auto &manager = window.manager_;
     for (int i = 0; i < total; ++i) {
         ServerDefinition def;
         def.name = QStringLiteral("Fixture server %1").arg(i + 1);
@@ -190,21 +196,15 @@ int runPhase9Interaction(const QString &fixture, int seconds)
         return condition();
     };
     const auto servers = manager.servers();
-    MonitoringService monitor(manager);
     for (auto *server : servers) server->start();
     if (!wait([&] {
         return std::all_of(servers.begin(), servers.end(), [](auto *server) { return server->state() == ServerProcess::State::Online; });
     }, 10000)) return fail("Fixture servers did not reach readiness.");
-    QElapsedTimer startup;
-    startup.start();
-    MainWindow window(nullptr, temp.filePath("visual-registry"));
-    window.show();
-    QApplication::processEvents();
-    const auto startupMs = startup.elapsed();
     const auto nav = [&window](const QString &name) {
         auto *button = window.findChild<QToolButton *>(name + "Nav");
-        if (button) button->click();
-        return button != nullptr;
+        if (!button || !button->isVisible()) return false;
+        button->click();
+        return button->isChecked();
     };
     if (!capture(window, "dashboard") || !nav("settings")) return fail("Could not capture dashboard or open Settings.");
     QComboBox *profile = nullptr;
@@ -249,7 +249,7 @@ int runPhase9Interaction(const QString &fixture, int seconds)
     if (!theme || !particles) return fail("Theme settings or feedback overlay are missing.");
     QElapsedTimer duration;
     duration.start();
-    qint64 iterations = 0, longest = 0;
+    qint64 iterations = 0, longest = 0, nextReport = 60000;
     const auto initial = readManagerResources();
     while (duration.elapsed() < seconds * 1000LL) {
         const auto at = duration.elapsed();
@@ -261,8 +261,23 @@ int runPhase9Interaction(const QString &fixture, int seconds)
             wait([] { return false; }, 95);
             if (!capture(window, "lifecycle-particles")) return fail("Could not capture the lifecycle overlay.");
         }
-        if (iterations % 12 == 0)
-            servers.value((iterations / 12) % servers.size())->submitCommand("say phase9 fixture");
+        if (iterations % 12 == 0) {
+            auto *server = servers.at((iterations / 12) % servers.size());
+            manager.select(server->definition().id);
+            if (!server->submitCommand("say phase9 fixture"))
+                return fail("The managed fixture did not accept console traffic.");
+        }
+        if (at >= nextReport) {
+            if (std::any_of(servers.cbegin(), servers.cend(), [](const auto *server) {
+                return server->state() != ServerProcess::State::Online || server->captureDrops() || server->diskStatus().dropped;
+            })) return fail("A fixture stopped or lost console entries during the soak.");
+            const auto resources = readManagerResources();
+            const auto telemetry = window.monitoring_.diagnostics();
+            std::fprintf(stderr, "Soak checkpoint %lld s, %lld cycles, %s working set, %lld telemetry history bytes.\n",
+                static_cast<long long>(at / 1000), static_cast<long long>(iterations),
+                qPrintable(formatBytes(resources.workingSet)), static_cast<long long>(telemetry.historyBytes));
+            nextReport += 60000;
+        }
         wait([] { return false; }, seconds >= 60 ? 240 : 50);
         longest = qMax(longest, duration.elapsed() - at);
         ++iterations;

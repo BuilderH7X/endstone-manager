@@ -151,7 +151,7 @@ int main(int argc, char *argv[])
     if (arguments.value(1) == "--audio-test")
         return runPhase9Audio();
     if (arguments.value(1) == "--polish-interaction")
-        return runPhase9Interaction(arguments.value(2), qBound(2, arguments.value(3).toInt(), 3600));
+        return runPhase9Interaction(arguments.value(2), qBound(2, arguments.value(3).toInt(), 14400));
 #endif
 
     const QSettings settings;

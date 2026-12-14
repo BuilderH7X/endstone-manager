@@ -10,6 +10,11 @@ on:
         description: Install and exercise real Endstone and Bedrock with the companion
         type: boolean
         default: false
+      ui_soak_minutes:
+        description: Offscreen Manager soak with ten synthetic managed servers
+        type: choice
+        options: ['0', '15', '30', '60', '120', '240']
+        default: '0'
       optimizer:
         description: Verify the optional public Optimizer release
         type: boolean
@@ -39,7 +44,7 @@ jobs:
   build:
     needs: companion
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: ${{ (inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') && 270 || 20 }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -61,6 +66,19 @@ jobs:
           ctest --preset windows-release -E '^phase4-cadence$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --preset windows-release -R '^phase4-cadence$' --verbose
+      - name: Soak Manager with managed server fixtures
+        if: github.event_name == 'workflow_dispatch' && inputs.ui_soak_minutes != '0'
+        shell: pwsh
+        env:
+          SOAK_MINUTES: ${{ inputs.ui_soak_minutes }}
+        run: |
+          if ($env:SOAK_MINUTES -notin @('15','30','60','120','240')) { exit 1 }
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:PATH = "$env:QT_ROOT_DIR/bin;$env:PATH"
+          $fixture = (Resolve-Path build/msvc/Release/EndstoneServerFixture.exe).Path
+          $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList @('--polish-interaction', "`"$fixture`"", ([int]$env:SOAK_MINUTES * 60)) -Wait -PassThru -WindowStyle Hidden -RedirectStandardError soak.log
+          Get-Content soak.log
+          exit $test.ExitCode
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: endstone-manager-bridge-windows-x64
