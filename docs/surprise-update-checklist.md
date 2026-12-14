@@ -79,7 +79,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 42. Hardware Autotuner | Shows original and proposed values from the supported v1.0.0 advisor report. Offline apply checks original settings and journals a rollback copy. |
 | 43. Performance profiles | Safe, Balanced and Extreme can be selected explicitly and stored offline in the existing Optimizer configuration. |
 | 44. Add-on Performance Advisor UI | Optional loose-pack inspection uses the SHA-256-pinned native Optimizer v1.0.0 Toolkit and displays its static findings and verification hints. Windows Manager runtime verification passed against the pinned Toolkit. Linux needs the LLVM 18 C++ runtime libraries (`libc++1-18` and `libc++abi1-18` on Ubuntu 24.04). Profile association remains pending. [Windows runtime run](https://github.com/BuilderH7X/endstone-manager/actions/runs/49209673241) |
-| 45. Official Pack Optimizer UI | Pending |
+| 45. Official Pack Optimizer UI | Windows uses the verified Toolkit to create BRARCHIVE copies in a new workspace after compatibility review. The result displays original and output counts, sizes and the SHA-256 inventory. Runtime verification is pending. |
 | 46. World preparation and pregeneration UI | Pending |
 | 47. LeviOptimize integration | Pending |
 | 48. Native hook conflict detection | Pending |

@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
@@ -93,6 +94,11 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
         });
         worker->setFuture(QtConcurrent::run([path] { return inspectOptimizerPack(path); }));
     });
+#ifdef Q_OS_WIN
+    auto *bake = new ActionButton(tr("Optimize loose packs…"), "files");
+    actions->addWidget(bake);
+    connect(bake, &QPushButton::clicked, this, [this, bake] { bakePacks(bake); });
+#endif
     actions->addStretch();
     layout->addLayout(actions);
     report_ = new QPlainTextEdit;
@@ -143,6 +149,58 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     connect(&exportTimer_, &QTimer::timeout, this, &OptimizationPage::checkExport);
     render();
 }
+
+#ifdef Q_OS_WIN
+void OptimizationPage::bakePacks(ActionButton *button)
+{
+    const auto *server = manager_.active();
+    const auto directory = server ? server->definition().directory : QString{};
+    const auto input = QFileDialog::getExistingDirectory(this, tr("Select a directory containing only loose pack folders"));
+    if (input.isEmpty()) return;
+    const auto bedrock = QFileDialog::getOpenFileName(this, tr("Select verified Windows Bedrock 1.26.70.3"), directory,
+        tr("Bedrock Dedicated Server (bedrock_server.exe)"));
+    if (bedrock.isEmpty()) return;
+    const auto output = QFileDialog::getSaveFileName(this, tr("Name a new output workspace"), {}, {},
+        nullptr, QFileDialog::DontConfirmOverwrite);
+    if (output.isEmpty()) return;
+    QMessageBox review(QMessageBox::Question, tr("Review pack optimization"),
+        tr("Build BRARCHIVE copies from %1 in %2?\n\nThe Toolkit verifies the selected Bedrock executable and the original pack hashes. Clients need Bedrock 1.26.40 or newer. Validate the output on an isolated server before installing it.")
+            .arg(QDir::toNativeSeparators(input), QDir::toNativeSeparators(output)),
+        QMessageBox::Yes | QMessageBox::Cancel, this);
+    review.setTextFormat(Qt::PlainText);
+    review.setDefaultButton(QMessageBox::Cancel);
+    if (review.exec() != QMessageBox::Yes) return;
+    button->setEnabled(false);
+    button->setText(tr("Optimizing packs…"));
+    auto *worker = new QFutureWatcher<OptimizerToolkitReport>(this);
+    connect(worker, &QFutureWatcher<OptimizerToolkitReport>::finished, this, [this, worker, button, output] {
+        const auto result = worker->result();
+        worker->deleteLater();
+        button->setEnabled(true);
+        button->setText(tr("Optimize loose packs…"));
+        if (!isVisible()) return;
+        auto message = result.error;
+        if (message.isEmpty()) {
+            const auto original = result.data.value("original_files").toObject();
+            const auto baked = result.data.value("optimized_files").toObject();
+            const auto bytes = [](const QJsonObject &files) {
+                quint64 total = 0;
+                for (const auto &file : files) total += qMax<qint64>(0, file.toObject().value("bytes").toInteger());
+                return total;
+            };
+            message = tr("Original: %1 files · %2\nOutput: %3 files · %4\n\nVerified output: %5\nHash inventory: %6\n\nReview and validate these copies before installing.")
+                .arg(original.size()).arg(formatBytes(bytes(original))).arg(baked.size()).arg(formatBytes(bytes(baked)))
+                .arg(QDir::toNativeSeparators(QDir(output).filePath("output")),
+                     QDir::toNativeSeparators(QDir(output).filePath("result.json")));
+        }
+        QMessageBox summary(result.error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+            tr("Pack optimization"), message, QMessageBox::Ok, this);
+        summary.setTextFormat(Qt::PlainText);
+        summary.exec();
+    });
+    worker->setFuture(QtConcurrent::run([bedrock, input, output] { return bakeOptimizerPacks(bedrock, input, output); }));
+}
+#endif
 
 void OptimizationPage::showEvent(QShowEvent *event)
 {

@@ -120,11 +120,9 @@ QString downloadOptimizer(const ServerDefinition &server, bool updateExisting)
     return installOptimizerArchive(server, archive.bytes, checksums.bytes, source, updateExisting);
 }
 
-OptimizerToolkitReport inspectOptimizerPack(const QString &directory)
+namespace {
+NetResult runOptimizerToolkit(const QStringList &arguments, int timeout)
 {
-    const QFileInfo pack(directory);
-    if (!pack.isDir() || !content::pathWithoutLinks(pack.absoluteFilePath(), "manifest.json"))
-        return {{}, QObject::tr("Choose a loose pack directory with a safe manifest path.")};
     const auto archive = downloadHttps(QUrl(releaseBase + packageName), archiveLimit);
     if (!archive.error.isEmpty()) return {{}, archive.error};
     if (QCryptographicHash::hash(archive.bytes, QCryptographicHash::Sha256).toHex() != archiveDigest)
@@ -146,12 +144,12 @@ OptimizerToolkitReport inspectOptimizerPack(const QString &directory)
 #endif
     QProcess process;
     process.setWorkingDirectory(stage.path());
-    process.start(program, {"inspect", pack.absoluteFilePath()});
+    process.start(program, arguments);
     if (!process.waitForStarted(5000)) return {{}, QObject::tr("Could not start the verified Toolkit.")};
-    if (!process.waitForFinished(30000)) {
+    if (!process.waitForFinished(timeout)) {
         process.kill();
         process.waitForFinished(5000);
-        return {{}, QObject::tr("Add-on inspection timed out.")};
+        return {{}, QObject::tr("The Optimizer Toolkit timed out.")};
     }
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
         const auto error = QString::fromUtf8(process.readAllStandardError()).trimmed();
@@ -159,15 +157,51 @@ OptimizerToolkitReport inspectOptimizerPack(const QString &directory)
         if (error.contains("libc++.so.1: cannot open") || error.contains("libc++abi.so.1: cannot open"))
             return {{}, QObject::tr("The Optimizer Toolkit requires LLVM 18 C++ runtime libraries. On Ubuntu 24.04, install libc++1-18 and libc++abi1-18.")};
 #endif
-        return {{}, QObject::tr("The Toolkit could not inspect the selected pack. %1").arg(error.left(300))};
+        return {{}, QObject::tr("The Optimizer Toolkit failed. %1").arg(error.left(300))};
     }
     const auto output = process.readAllStandardOutput();
-    const auto report = output.size() <= 2 * 1024 * 1024 ? QJsonDocument::fromJson(output).object() : QJsonObject{};
+    if (output.size() > 2 * 1024 * 1024) return {{}, QObject::tr("The Toolkit output exceeded its size limit.")};
+    return {output, {}};
+}
+}
+
+OptimizerToolkitReport inspectOptimizerPack(const QString &directory)
+{
+    const QFileInfo pack(directory);
+    if (!pack.isDir() || !content::pathWithoutLinks(pack.absoluteFilePath(), "manifest.json"))
+        return {{}, QObject::tr("Choose a loose pack directory with a safe manifest path.")};
+    const auto result = runOptimizerToolkit({"inspect", pack.absoluteFilePath()}, 30000);
+    if (!result.error.isEmpty()) return {{}, result.error};
+    const auto report = QJsonDocument::fromJson(result.bytes).object();
     if (report.value("schema_version").toInt() != 1 || !report.value("pack_id").isString()
         || !report.value("source_findings").isArray())
         return {{}, QObject::tr("The Toolkit returned an unsupported report.")};
     return {report, {}};
 }
+
+#ifdef Q_OS_WIN
+OptimizerToolkitReport bakeOptimizerPacks(const QString &bedrock, const QString &directory, const QString &workspace)
+{
+    const QFileInfo input(directory), output(workspace);
+    const auto canonicalParent = output.dir().canonicalPath();
+    if (!input.isDir() || canonicalParent.isEmpty() || output.exists() || output.isSymLink()
+        || !content::pathWithoutLinks(canonicalParent, output.fileName()))
+        return {{}, QObject::tr("Choose a loose pack collection and a new workspace in an existing safe directory.")};
+    const auto target = QDir(canonicalParent).filePath(output.fileName());
+    const auto result = runOptimizerToolkit({"optimize-packs", QFileInfo(bedrock).absoluteFilePath(),
+        input.absoluteFilePath(), target}, 240000);
+    if (!result.error.isEmpty()) return {{}, result.error};
+    if (!content::pathWithoutLinks(target, "result.json"))
+        return {{}, QObject::tr("The Toolkit report path is unsafe.")};
+    const auto report = QJsonDocument::fromJson(content::boundedRead(
+        QDir(target).filePath("result.json"), 2 * 1024 * 1024)).object();
+    if (report.value("schema_version").toInt() != 1 || !report.value("original_unchanged").toBool()
+        || report.value("original_files").toObject().isEmpty() || report.value("optimized_files").toObject().isEmpty()
+        || report.value("minimum_client").toString() != "1.26.40")
+        return {{}, QObject::tr("The Toolkit returned an unsupported archive validation report.")};
+    return {report, {}};
+}
+#endif
 
 bool optimizerRuntimeSupported(const ServerDefinition &server)
 {

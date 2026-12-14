@@ -29,3 +29,6 @@ QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvi
 QString setOptimizerProfile(const ServerDefinition &server, const QString &profile);
 QString optimizerSummary(ServerProcess &server);
 OptimizerToolkitReport inspectOptimizerPack(const QString &directory);
+#ifdef Q_OS_WIN
+OptimizerToolkitReport bakeOptimizerPacks(const QString &bedrock, const QString &directory, const QString &workspace);
+#endif

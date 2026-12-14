@@ -580,6 +580,28 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             || !optimizerSummary(*server).contains("Saved advisor export"))
             return failure("The optional Optimizer did not load, export, or appear in Manager.");
         std::fprintf(stderr, "Verified the optional Optimizer release, installation, and advisor export.\n");
+#ifdef Q_OS_WIN
+        const auto collection = temp.filePath("pack-optimizer-source");
+        const QDir pack(QDir(collection).filePath("behavior"));
+        const auto original = QByteArrayLiteral(R"({
+            "format_version": 2,
+            "header": {"name":"Manager archive fixture","description":"Disposable script fixture","uuid":"dbe9ff71-45a0-4b44-b234-d824f4d658a3","version":[1,0,0],"min_engine_version":[1,21,0]},
+            "modules":[{"type":"script","language":"javascript","uuid":"54e94323-a269-4e06-bd64-4aad7ef19c08","version":[1,0,0],"entry":"scripts/main.js"}],
+            "dependencies":[{"module_name":"@minecraft/server","version":"2.11.0"}]
+        })");
+        if (!QDir().mkpath(pack.filePath("scripts"))
+            || !content::saveBytes(pack.filePath("manifest.json"), original)
+            || !content::saveBytes(pack.filePath("scripts/main.js"), "import { world } from '@minecraft/server';\nworld.getDimension('overworld');\n"))
+            return failure("Could not stage the isolated pack archive fixture.");
+        const auto workspace = temp.filePath("pack-optimizer-output");
+        const auto archive = bakeOptimizerPacks(bds, collection, workspace);
+        if (!archive.error.isEmpty() || !QFileInfo::exists(QDir(workspace).filePath("output/behavior/__brarchive/scripts.brarchive"))
+            || content::boundedRead(pack.filePath("manifest.json"), 4096) != original) {
+            std::fprintf(stderr, "%s\n", qPrintable(archive.error));
+            return failure("The verified Windows Toolkit did not preserve source and produce a validated pack archive.");
+        }
+        std::fprintf(stderr, "Verified official pack archive processing and preserved the original fixture.\n");
+#endif
     } else {
         if (!optimizerSummary(*server).contains("Optimizer file absent"))
             return failure("Quick Setup unexpectedly installed Optimizer.");

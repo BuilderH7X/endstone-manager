@@ -27,6 +27,9 @@ private:
     void render();
     void exportAdvisor();
     void checkExport();
+#ifdef Q_OS_WIN
+    void bakePacks(ActionButton *button);
+#endif
     void applyPlan(bool profile);
 
     ServerManager &manager_;
