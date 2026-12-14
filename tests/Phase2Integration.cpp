@@ -469,7 +469,8 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         if (!address || !checksum || !enqueue) return failure("The native download queue controls did not open.");
         const auto manifest = temp.filePath("optimizer-public-checksums.txt");
         const QByteArray pinned = "4913ca9c7142a4787a8843c14090c730c04a361733d4eee28216640437d724ac";
-        address->setText("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v1.0.0/SHA256SUMS");
+        const QUrl publicAsset("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v1.0.0/SHA256SUMS");
+        address->setText(publicAsset.toString());
         checksum->setText(QString::fromLatin1(pinned));
         QTimer::singleShot(0, downloads, [downloads, manifest] {
             if (auto *picker = downloads->findChild<QFileDialog *>()) {
@@ -483,6 +484,15 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         if (!fetched || content::sha256File(manifest) != pinned)
             return failure("The native download queue did not commit the verified official checksum file.");
         std::fprintf(stderr, "The native download queue followed the official release redirect and verified SHA-256.\n");
+        QString stagedResult;
+        bool completedStage = false;
+        const auto stagedFile = temp.filePath("optimizer-staged-checksums.txt");
+        const auto queued = queuePluginDownload(&console, publicAsset, pinned, stagedFile, &console,
+            [&](const QString &error) { stagedResult = error; completedStage = true; });
+        if (!queued.isEmpty() || !until([&] { return completedStage; }, 22000) || !stagedResult.isEmpty()
+            || content::sha256File(stagedFile) != pinned)
+            return failure("The download queue did not return a verified staged package to the review workflow.");
+        downloads->close();
         const auto pack = temp.filePath("advisor-toolkit-pack");
         if (!QDir().mkpath(pack) || !content::saveBytes(QDir(pack).filePath("manifest.json"),
             R"({"header":{"uuid":"dbe9ff71-45a0-4b44-b234-d824f4d658a3","version":[1,0,0]},"modules":[{"type":"script","entry":"main.js"}]})")

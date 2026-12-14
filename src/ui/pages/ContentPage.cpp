@@ -1,4 +1,5 @@
 #include "ui/pages/ContentPage.hpp"
+#include "ui/pages/DownloadQueue.hpp"
 #include "ui/components/SoundManager.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
@@ -506,19 +507,20 @@ void ContentPage::chooseRemote(bool update)
             status_->setText(tr("Unsafe or missing download filename."));
             return;
         }
-        setBusy(true, tr("Downloading %1…").arg(filename));
-        run(this, [download, filename] {
-            const auto result = downloadHttps(download, 128LL * 1024 * 1024);
-            auto directory = std::make_shared<QTemporaryDir>();
-            QString error = result.error;
-            if (error.isEmpty() && (!directory->isValid() || !content::saveBytes(directory->filePath(filename), result.bytes)))
-                error = QStringLiteral("Could not stage the downloaded file.");
-            return std::pair{directory, error};
-        }, [this, filename, expected, source, serverId, replace](const auto &result) {
-            setBusy(false, result.second);
-            if (result.second.isEmpty() && manager_.active() && manager_.active()->definition().id == serverId)
-                openPackage(result.first->filePath(filename), replace, source, expected, result.first);
-        });
+        const auto directory = std::make_shared<QTemporaryDir>();
+        if (!directory->isValid()) {
+            status_->setText(tr("Could not stage the plugin download."));
+            return;
+        }
+        const auto target = directory->filePath(filename);
+        setBusy(true, tr("Queued %1 for download…").arg(filename));
+        const auto error = queuePluginDownload(window(), download, expected.toLower(), target, this,
+            [this, directory, target, expected, source, serverId, replace](const QString &result) {
+                setBusy(false, result);
+                if (result.isEmpty() && manager_.active() && manager_.active()->definition().id == serverId)
+                    openPackage(target, replace, source, expected.toLower(), directory);
+            });
+        if (!error.isEmpty()) setBusy(false, error);
     };
     static const QRegularExpression repository("^/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?$");
     const auto path = repository.match(url.path());
@@ -548,11 +550,18 @@ void ContentPage::chooseRemote(bool update)
             if (!accepted) return;
             const auto asset = assets.value(choices.indexOf(choice));
             if (readOnlyReport(this, tr("Release notes"), asset.value("releaseNotes").toString(), tr("Download for inspection")).isEmpty()) return;
-            const auto download = asset.value("browser_download_url").toString();
+            const QUrl download(asset.value("browser_download_url").toString());
+            if (download.scheme() != "https" || download.host() != "github.com" || !download.userInfo().isEmpty()) {
+                status_->setText(tr("The release did not provide a public GitHub asset URL."));
+                return;
+            }
             const auto hash = asset.value("digest").toString();
-            pick(QUrl(download), hash.startsWith("sha256:") ? hash.sliced(7).toLatin1() : QByteArray{}, download);
+            pick(download, hash.startsWith("sha256:") ? hash.sliced(7).toLatin1() : QByteArray{},
+                download.toDisplayString(QUrl::RemoveQuery | QUrl::RemoveFragment));
         });
-    } else pick(url, {}, url.toDisplayString(QUrl::RemoveUserInfo));
+    } else {
+        pick(url, {}, url.toDisplayString(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment));
+    }
 }
 
 void ContentPage::mutate(std::function<QString()> work)

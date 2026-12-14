@@ -16,6 +16,7 @@
 #include <QListWidget>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -97,6 +98,16 @@ public:
         if (reply_) disconnect(reply_, nullptr, this, nullptr);
     }
 
+    QString queuePlugin(const QUrl &url, const QByteArray &expected, const QString &target,
+                        QObject *owner, std::function<void(const QString &)> finished)
+    {
+        const QPointer<QObject> guard(owner);
+        return queue(Task{url, target, expected, State::Queued, 128LL * 1024 * 1024, true,
+            [guard, finished = std::move(finished)](const QString &error) {
+                if (guard) finished(error);
+            }});
+    }
+
 private:
     enum class State { Queued, Running, Paused, Complete, Failed, Cancelled };
     struct Task {
@@ -104,6 +115,9 @@ private:
         QString target;
         QByteArray expected;
         State state = State::Queued;
+        qint64 sizeLimit = packageLimit;
+        bool staged = false;
+        std::function<void(const QString &)> finished;
     };
 
     void enqueue()
@@ -115,19 +129,6 @@ private:
             status_->setText(tr("Enter a public HTTPS URL and an optional full SHA-256 from the provider."));
             return;
         }
-        if (entries_.size() >= queueLimit) {
-            const auto finished = std::find_if(entries_.cbegin(), entries_.cend(), [](const Task &task) {
-                return task.state == State::Complete || task.state == State::Failed || task.state == State::Cancelled;
-            });
-            if (finished == entries_.cend()) {
-                status_->setText(tr("The download queue is full."));
-                return;
-            }
-            const auto index = finished - entries_.cbegin();
-            entries_.removeAt(index);
-            delete tasks_->takeItem(index);
-            if (current_ > index) --current_;
-        }
         const auto selected = QFileDialog::getSaveFileName(this, tr("Save downloaded content"), {},
             tr("All files (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
         if (selected.isEmpty()) return;
@@ -137,20 +138,42 @@ private:
             status_->setText(tr("Choose an unused filename in an existing local folder."));
             return;
         }
-        const auto target = QDir(parent).filePath(file.fileName());
-        for (const auto &entry : std::as_const(entries_)) {
-            if ((entry.state == State::Queued || entry.state == State::Running || entry.state == State::Paused)
-                && entry.target.compare(target, Qt::CaseInsensitive) == 0) {
-                status_->setText(tr("That destination is already queued."));
-                return;
-            }
+        const auto error = queue(Task{url, QDir(parent).filePath(file.fileName()), checksum.toLatin1(),
+            State::Queued, packageLimit, false, {}});
+        if (!error.isEmpty()) {
+            status_->setText(error);
+            return;
         }
-        entries_.append(Task{url, target, checksum.toLatin1()});
-        tasks_->addItem(tr("%1 · Queued").arg(file.fileName()));
-        tasks_->setCurrentRow(tasks_->count() - 1);
         address_->clear();
         checksum_->clear();
-        start();
+    }
+
+    QString queue(Task task)
+    {
+        static const QRegularExpression digest(QStringLiteral("^[0-9a-f]{64}$"));
+        if (!packageUrl(task.address) || (!task.expected.isEmpty() && !digest.match(QString::fromLatin1(task.expected)).hasMatch()))
+            return tr("The package URL or checksum is invalid.");
+        for (const auto &entry : std::as_const(entries_)) {
+            if ((entry.state == State::Queued || entry.state == State::Running || entry.state == State::Paused)
+                && entry.target.compare(task.target, Qt::CaseInsensitive) == 0)
+                return tr("That destination is already queued.");
+        }
+        if (entries_.size() >= queueLimit) {
+            const auto finished = std::find_if(entries_.cbegin(), entries_.cend(), [](const Task &entry) {
+                return entry.state == State::Complete || entry.state == State::Failed || entry.state == State::Cancelled;
+            });
+            if (finished == entries_.cend()) return tr("The download queue is full.");
+            const auto index = finished - entries_.cbegin();
+            if (current_ > index) --current_;
+            entries_.removeAt(index);
+            delete tasks_->takeItem(index);
+        }
+        const auto name = QFileInfo(task.target).fileName();
+        entries_.append(std::move(task));
+        tasks_->addItem(tr("%1 · Queued").arg(name));
+        tasks_->setCurrentRow(tasks_->count() - 1);
+        QTimer::singleShot(0, this, [this] { start(); });
+        return {};
     }
 
     void buttons()
@@ -158,7 +181,7 @@ private:
         const auto row = tasks_->currentRow();
         const auto state = row >= 0 && row < entries_.size() ? entries_.at(row).state : State::Complete;
         cancel_->setEnabled(state == State::Queued || state == State::Running || state == State::Paused);
-        retry_->setEnabled(state == State::Failed || state == State::Cancelled);
+        retry_->setEnabled((state == State::Failed || state == State::Cancelled) && !entries_.at(row).staged);
         pause_->setText(state == State::Paused ? tr("Resume") : tr("Pause"));
         pause_->setEnabled(row >= 0 && row == current_ && ((!reply_ && state == State::Paused)
             || (reply_ && state == State::Running && canPause_ && transferred_ > 0 && transferred_ < total_)));
@@ -207,6 +230,8 @@ private:
             entries_[row].state = State::Cancelled;
             setTask(row, tr("Cancelled"));
             saveResult(row, tr("Cancelled"));
+            auto callback = std::move(entries_[row].finished);
+            if (callback) callback(tr("Download cancelled."));
         }
     }
 
@@ -273,8 +298,8 @@ private:
             if (entries_.at(current_).state != State::Running) return;
             if (requestedOffset_ == 0 && reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200)
                 total_ = total;
-            if (total_ > packageLimit) {
-                error_ = tr("The provider reported a file larger than 256 MiB.");
+            if (total_ > entries_.at(current_).sizeLimit) {
+                error_ = tr("The provider reported a file larger than the package limit.");
                 reply_->abort();
             }
         });
@@ -320,8 +345,8 @@ private:
         while (reply_ && reply_->bytesAvailable()) {
             const auto bytes = reply_->read(65536);
             if (bytes.isEmpty()) return;
-            if (transferred_ + bytes.size() > packageLimit || file_->write(bytes) != bytes.size()) {
-                error_ = tr("The download exceeded 256 MiB or could not be written.");
+            if (transferred_ + bytes.size() > entries_.at(current_).sizeLimit || file_->write(bytes) != bytes.size()) {
+                error_ = tr("The download exceeded the package size limit or could not be written.");
                 return;
             }
             transferred_ += bytes.size();
@@ -395,7 +420,9 @@ private:
         const bool cancelled = entry.state == State::Cancelled;
         entry.state = cancelled ? State::Cancelled : error.isEmpty() ? State::Complete : State::Failed;
         const auto result = cancelled ? tr("Cancelled") : !error.isEmpty() ? tr("Failed")
+            : entry.staged ? tr("Downloaded for package review")
             : entry.expected.isEmpty() ? tr("Saved · SHA-256 unverified") : tr("Saved · SHA-256 verified");
+        auto callback = std::move(entry.finished);
         if (!error.isEmpty()) {
             Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Downloads, "DL-002",
                 "A queued content download failed.");
@@ -408,6 +435,7 @@ private:
         status_->setText(error.isEmpty() ? result : error);
         current_ = -1;
         QTimer::singleShot(0, this, [this] { start(); });
+        if (callback) callback(cancelled ? tr("Download cancelled.") : error);
     }
 
     void setTask(int row, const QString &state)
@@ -445,14 +473,26 @@ private:
     QListWidget *tasks_, *historyView_;
     QPushButton *cancel_, *retry_, *pause_;
 };
+
+DownloadQueue *queueWindow(QWidget *parent)
+{
+    auto *existing = parent->findChild<QDialog *>("contentDownloadQueue", Qt::FindDirectChildrenOnly);
+    auto *dialog = existing ? static_cast<DownloadQueue *>(existing) : new DownloadQueue(parent);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+    return dialog;
+}
 }
 
 void showDownloadQueue(QWidget *parent)
 {
-    auto *dialog = parent->findChild<QDialog *>("contentDownloadQueue", Qt::FindDirectChildrenOnly);
-    if (!dialog) dialog = new DownloadQueue(parent);
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    queueWindow(parent);
+}
+
+QString queuePluginDownload(QWidget *parent, const QUrl &url, const QByteArray &expected, const QString &target,
+                            QObject *owner, std::function<void(const QString &)> finished)
+{
+    return queueWindow(parent)->queuePlugin(url, expected, target, owner, std::move(finished));
 }
 

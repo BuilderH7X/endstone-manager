@@ -40,6 +40,7 @@ ImportPage::ImportPage(ServerManager &manager) : manager_(manager)
     addLink(tr("Minecraft Marketplace"), "https://www.minecraft.net/en-us/marketplace");
     addLink(QStringLiteral("CurseForge"), "https://www.curseforge.com/minecraft-bedrock");
     addLink(QStringLiteral("MCPEDL"), "https://mcpedl.com/");
+    addLink(tr("Endstone plugin catalogue"), "https://next.endstone.dev/plugins");
     links->addSeparator();
     addLink(tr("Export an authorized world or template"),
         "https://learn.microsoft.com/en-us/minecraft/creator/documents/createaworldtemplate?view=minecraft-bedrock-stable");
