@@ -479,6 +479,7 @@ QWidget *MainWindow::makePage(Page page)
             navigate(Page::Configuration, QStringLiteral("advanced"));
             if (configWorkspace_) configWorkspace_->openPluginFile();
         };
+        contentWorkspace_->notify = [this](const QString &text) { showToast(text); };
         return contentWorkspace_;
     }
     if (page == Page::Configuration) {

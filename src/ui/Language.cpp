@@ -35,7 +35,9 @@ QString InterfaceTranslator::translate(const char *context, const char *sourceTe
 {
     if (!context || !sourceText || disambiguation || n >= 0) return {};
     const QLatin1StringView scope(context);
-    if (scope != "Navigation" && scope != "QWidget" && scope != "GamerulesPage" && scope != "DiagnosticsCenter")
+    if (scope != "Navigation" && scope != "QWidget" && scope != "GamerulesPage"
+        && scope != "DiagnosticsCenter" && scope != "Marketplace"
+        && scope != "MarketplaceSecurity" && scope != "MarketplaceProviders")
         return {};
     return messages_.value(QString::fromUtf8(sourceText));
 }

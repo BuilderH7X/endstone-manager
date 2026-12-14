@@ -31,6 +31,7 @@ int runPhase8Benchmark(int mebibytes);
 int runPhase9Polish();
 int runPhase9Audio();
 int runPhase9Interaction(const QString &fixture, int seconds);
+int runPhase10Marketplace(bool live);
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -175,6 +176,8 @@ int main(int argc, char *argv[])
         return runPhase9Audio();
     if (arguments.value(1) == "--polish-interaction")
         return runPhase9Interaction(arguments.value(2), qBound(2, arguments.value(3).toInt(), 14400));
+    if (arguments.value(1) == "--marketplace-test")
+        return runPhase10Marketplace(arguments.contains("--live"));
 #endif
 
     const QSettings settings;

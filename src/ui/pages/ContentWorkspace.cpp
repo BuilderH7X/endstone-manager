@@ -6,6 +6,7 @@
 #include "ui/pages/ContentPage.hpp"
 #include "ui/pages/ImportPage.hpp"
 #include "ui/pages/LeviCataloguePage.hpp"
+#include "ui/pages/MarketplacePage.hpp"
 
 #include <QLabel>
 #include <QScrollArea>
@@ -101,20 +102,13 @@ QWidget *ContentWorkspace::buildMarketplaceHost()
     auto *host = new QWidget;
     auto *layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
+    layout->setSpacing(6);
 
     loaderNotice_ = new InlineNotice(NoticeTone::Info);
     loaderNotice_->setObjectName("contentMarketplaceNotice");
     loaderNotice_->hide();
     layout->addWidget(loaderNotice_);
     marketplaceNoticeHost_ = loaderNotice_;
-
-    marketplaceDisabled_ = new EmptyState("search", tr("Marketplace Catalogue"),
-        tr("Enable the LeviMC Catalogue extension to browse verified server mods, release candidates and cached metadata."));
-    marketplaceDisabled_->setPrimaryAction(tr("Enable LeviMC Catalogue"), "extensions", [this] {
-        applyExtensionState("extensions/leviCatalogue", "enabled");
-    });
-    layout->addWidget(marketplaceDisabled_, 1);
     return host;
 }
 
@@ -201,37 +195,42 @@ QWidget *ContentWorkspace::buildExtensionsView()
 
 void ContentWorkspace::applyExtensionState(const QString &key, const QString &value)
 {
-    ExtensionPage *page = key == "extensions/importCenter" ? static_cast<ExtensionPage *>(import_)
-                                                           : static_cast<ExtensionPage *>(catalogue_);
-    if (value != "enabled" && page && page->busy()) {
-        for (const auto &item : extWidgets_) {
-            if (item.key == key && item.status)
-                item.status->setText(tr("Wait for the current extension operation to finish."));
+    if (key == "extensions/importCenter") {
+        if (value != "enabled" && import_ && import_->busy()) {
+            for (const auto &item : extWidgets_) {
+                if (item.key == key && item.status)
+                    item.status->setText(tr("Wait for the current extension operation to finish."));
+            }
+            Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Extensions, "EXT-001",
+                                "An extension state change was deferred during active work.");
+            return;
         }
-        Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Extensions, "EXT-001",
-                            "An extension state change was deferred during active work.");
-        return;
-    }
-    if (value != "enabled" && page) {
-        if (key == "extensions/importCenter") {
+        if (value != "enabled" && import_) {
             importHost_->layout()->removeWidget(import_);
             import_->deleteLater();
             import_ = nullptr;
-        } else {
-            marketplaceHost_->layout()->removeWidget(catalogue_);
-            catalogue_->deleteLater();
-            catalogue_ = nullptr;
         }
+    } else if (key == "extensions/leviCatalogue") {
+        if (value != "enabled" && catalogue_ && catalogue_->busy()) {
+            for (const auto &item : extWidgets_) {
+                if (item.key == key && item.status)
+                    item.status->setText(tr("Wait for the current extension operation to finish."));
+            }
+            Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Extensions, "EXT-001",
+                                "An extension state change was deferred during active work.");
+            return;
+        }
+        if (marketplace_)
+            marketplace_->service().setProviderEnabled(marketplace::ProviderId::LeviMc, value == "enabled");
     }
     QSettings().setValue(key, value);
     Diagnostics::record(Diagnostics::Level::Info, Diagnostics::Area::Extensions, "EXT-002",
                         "A bundled extension state changed.");
     refreshExtensionStates();
-    if (value == "enabled") {
-        if (key == "extensions/importCenter" && !importBar_->isHidden())
-            ensureSection("import");
-        else if (key == "extensions/leviCatalogue" && stack_->currentWidget() == marketplaceHost_)
-            ensureSection("marketplace");
+    if (value == "enabled" && key == "extensions/importCenter" && !importBar_->isHidden()) {
+        ensureSection("import");
+    } else if (key == "extensions/leviCatalogue" && marketplace_) {
+        marketplace_->refresh(false);
     }
 }
 
@@ -262,11 +261,6 @@ void ContentWorkspace::refreshExtensionStates()
         importDisabled_->setVisible(!importEnabled);
     if (import_)
         import_->setVisible(importEnabled);
-    const bool catEnabled = settings.value("extensions/leviCatalogue", "installed").toString() == "enabled";
-    if (marketplaceDisabled_)
-        marketplaceDisabled_->setVisible(!catEnabled);
-    if (catalogue_)
-        catalogue_->setVisible(catEnabled);
 }
 
 void ContentWorkspace::ensureSection(const QString &id)
@@ -282,10 +276,13 @@ void ContentWorkspace::ensureSection(const QString &id)
         addons_ = new ContentPage(manager_, true);
         addons_->setAppearance(theme_, animated_);
         stack_->addWidget(addons_);
-    } else if (id == "marketplace" && settings.value("extensions/leviCatalogue", "installed").toString() == "enabled" && !catalogue_) {
-        catalogue_ = new LeviCataloguePage(manager_);
-        marketplaceHost_->layout()->addWidget(catalogue_);
-        marketplaceDisabled_->hide();
+    } else if (id == "marketplace" && !marketplace_) {
+        marketplace_ = new MarketplacePage(manager_);
+        marketplace_->setAppearance(theme_, animated_);
+        marketplace_->openImportCenter = [this] { openSection("import"); };
+        marketplace_->openPluginsTab = [this] { openSection("plugins"); };
+        marketplace_->notify = [this](const QString &text) { if (notify) notify(text); };
+        marketplaceHost_->layout()->addWidget(marketplace_);
     } else if (id == "import" && settings.value("extensions/importCenter", "installed").toString() == "enabled" && !import_) {
         import_ = new ImportPage(manager_);
         import_->setAppearance(theme_, animated_);
@@ -358,14 +355,14 @@ void ContentWorkspace::updateContext()
         header_->setSubtitle(tr("Showing Endstone plugins and Bedrock add-ons for %1.").arg(def.name));
         if (loaderNotice_) {
             loaderNotice_->setNotice(NoticeTone::Info, tr("Loader context: Endstone"),
-                tr("LeviMC Catalogue entries are native LeviLamina mods and cannot be installed onto Endstone servers. Endstone and Bedrock marketplace providers arrive in Phase 2."));
+                tr("Browse Endstone plugins via GitHub Releases and Bedrock add-ons below. Native LeviLamina mods are marked Incompatible for Endstone servers."));
             loaderNotice_->setVisible(stack_->currentWidget() == marketplaceHost_);
         }
     } else if (isLevi) {
         header_->setSubtitle(tr("Showing LeviLamina server mods and Bedrock add-ons for %1.").arg(def.name));
         if (loaderNotice_) {
             loaderNotice_->setNotice(NoticeTone::Accent, tr("Loader context: LeviLamina"),
-                tr("Browse LeviMC catalogue entries below or install reviewed .zip / Lip mods in Plugins & Mods."));
+                tr("Browse LeviMC catalogue and Lip entries below or install reviewed .zip / Lip mods in Plugins & Mods."));
             loaderNotice_->setVisible(stack_->currentWidget() == marketplaceHost_);
         }
     } else {
@@ -380,7 +377,7 @@ void ContentWorkspace::updateContext()
 
 bool ContentWorkspace::busy() const
 {
-    return (import_ && import_->applying()) || (catalogue_ && catalogue_->busy());
+    return (import_ && import_->applying()) || (catalogue_ && catalogue_->busy()) || (marketplace_ && marketplace_->busy());
 }
 
 void ContentWorkspace::setAppearance(const Theme &theme, bool animated)
@@ -393,6 +390,7 @@ void ContentWorkspace::setAppearance(const Theme &theme, bool animated)
     if (backFromImport_) backFromImport_->setAppearance(theme, animated);
     if (loaderNotice_) loaderNotice_->setAppearance(theme, animated);
     if (marketplaceDisabled_) marketplaceDisabled_->setAppearance(theme, animated);
+    if (marketplace_) marketplace_->setAppearance(theme, animated);
     if (importDisabled_) importDisabled_->setAppearance(theme, animated);
     if (plugins_) plugins_->setAppearance(theme, animated);
     if (addons_) addons_->setAppearance(theme, animated);

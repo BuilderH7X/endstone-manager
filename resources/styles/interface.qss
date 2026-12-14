@@ -173,3 +173,18 @@ QPushButton#sidebarSettingsButton:hover, QPushButton#sidebarSettingsButton:focus
     background: @HOVER@;
     border-color: @ACCENT@;
 }
+QFrame#marketplaceCard {
+    background: @CARD@;
+    border: 1px solid @BORDER@;
+    border-radius: 10px;
+}
+QFrame#marketplaceCard:hover {
+    border-color: @ACCENT@;
+}
+QLineEdit#marketplaceSearchEdit {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 7px;
+    padding: 6px 10px;
+}
+QLineEdit#marketplaceSearchEdit:focus { border-color: @ACCENT@; }

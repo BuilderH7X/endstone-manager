@@ -12,6 +12,7 @@ class EmptyState;
 class ImportPage;
 class InlineNotice;
 class LeviCataloguePage;
+class MarketplacePage;
 class PageHeader;
 class QLabel;
 class QStackedWidget;
@@ -32,10 +33,12 @@ public:
     bool busy() const;
     ImportPage *importPage() const { return import_; }
     LeviCataloguePage *cataloguePage() const { return catalogue_; }
+    MarketplacePage *marketplacePage() const { return marketplace_; }
     void refreshExtensionStates();
 
     std::function<void()> openPerformance;
     std::function<void()> editPluginConfig;
+    std::function<void(const QString &)> notify;
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -64,6 +67,7 @@ private:
     QWidget *marketplaceNoticeHost_ = nullptr;
     EmptyState *marketplaceDisabled_ = nullptr;
     LeviCataloguePage *catalogue_ = nullptr;
+    MarketplacePage *marketplace_ = nullptr;
 
     ContentPage *plugins_ = nullptr;
     ContentPage *addons_ = nullptr;

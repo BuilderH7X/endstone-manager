@@ -1,5 +1,6 @@
 #include "ui/MainWindow.hpp"
 #include "ui/components/WorkspaceKit.hpp"
+#include "ui/pages/MarketplacePage.hpp"
 
 #include <QAction>
 #include <QComboBox>
@@ -195,6 +196,89 @@ int runPhase1SmokeTest(const QString &fixture)
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-content-workspace.png")))
             return fail("could not capture Content workspace");
 
+        contentTabs->setCurrentId("marketplace", true);
+        if (auto *mp = window.findChild<QWidget *>("marketplacePage")) {
+            auto *mpPage = static_cast<MarketplacePage *>(mp);
+            marketplace::MarketplaceListing demo1;
+            demo1.provider = marketplace::ProviderId::GitHubReleases;
+            demo1.id = "github.com/BuilderH7X/endstone-optimizer";
+            demo1.title = "Endstone Optimizer";
+            demo1.author = "BuilderH7X";
+            demo1.summary = "Native performance tuning, pack optimizer and async world preparation addon suite.";
+            demo1.fullDescription = demo1.summary + "\n\nSupports Endstone 0.11.x server runtime profiling.";
+            demo1.license = "Apache-2.0";
+            demo1.kind = marketplace::ContentKind::UtilityTool;
+            demo1.loaderRequirement = "endstone";
+            demo1.platforms = {"any"};
+            demo1.supportedBedrockVersions = {"1.26.70"};
+            marketplace::MarketplaceRelease r1;
+            r1.id = "v1.0.0";
+            r1.version = "v1.0.0";
+            r1.fileName = "endstone-optimizer-1.0.0.zip";
+            r1.downloadMode = marketplace::DownloadMode::DirectDownload;
+            r1.downloadUrl = QUrl("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v1.0.0/optimizer.zip");
+            demo1.releases.append(r1);
+
+            marketplace::MarketplaceListing demo2;
+            demo2.provider = marketplace::ProviderId::LeviMc;
+            demo2.id = "github.com/LiteLDev/LeviOptimize";
+            demo2.title = "LeviOptimize";
+            demo2.author = "LiteLDev";
+            demo2.summary = "Native LeviLamina performance enhancement mod via official Lip package registry.";
+            demo2.kind = marketplace::ContentKind::LeviLaminaMod;
+            demo2.loaderRequirement = "levilamina";
+            demo2.platforms = {"win-x64"};
+            demo2.supportedBedrockVersions = {"1.26.60.6"};
+            marketplace::MarketplaceRelease r2;
+            r2.id = "0.18.0";
+            r2.version = "0.18.0";
+            r2.downloadMode = marketplace::DownloadMode::LipPlanOnly;
+            demo2.releases.append(r2);
+
+            marketplace::MarketplaceListing demo3;
+            demo3.provider = marketplace::ProviderId::CurseForge;
+            demo3.id = "cf-bedrock-pack";
+            demo3.title = "Vibrant Survival Add-on";
+            demo3.author = "BedrockCreators";
+            demo3.summary = "Server-side survival progression behavior & resource pack for Bedrock Dedicated Server.";
+            demo3.kind = marketplace::ContentKind::Addon;
+            demo3.loaderRequirement = "bedrock";
+            demo3.platforms = {"any"};
+            demo3.supportedBedrockVersions = {"1.26.70"};
+            demo3.downloadCount = 12850;
+            marketplace::MarketplaceRelease r3;
+            r3.id = "1.4.2";
+            r3.version = "1.4.2.mcaddon";
+            r3.downloadMode = marketplace::DownloadMode::ExternalBrowserOnly;
+            demo3.releases.append(r3);
+
+            mpPage->service().setListingsForTesting(marketplace::ProviderId::GitHubReleases, {demo1},
+                {marketplace::ProviderId::GitHubReleases, "github", "GitHub Releases", marketplace::ProviderStatus::Ready, {}, QDateTime::currentDateTimeUtc(), false, false, 1});
+            mpPage->service().setListingsForTesting(marketplace::ProviderId::LeviMc, {demo2},
+                {marketplace::ProviderId::LeviMc, "levimc", "LeviMC Catalogue", marketplace::ProviderStatus::Ready, {}, QDateTime::currentDateTimeUtc(), false, false, 1});
+            mpPage->service().setListingsForTesting(marketplace::ProviderId::CurseForge, {demo3},
+                {marketplace::ProviderId::CurseForge, "curseforge", "CurseForge (Bedrock)", marketplace::ProviderStatus::Ready, {}, QDateTime::currentDateTimeUtc(), false, false, 1});
+            mpPage->setOfflineModeForTesting(true);
+            mpPage->service().cancelAll();
+            mpPage->renderSeededForTesting();
+            settleTransition();
+            if (capture && !window.grab().save(screenshots.filePath("v1.2.0-marketplace-dark.png")))
+                return fail("could not capture Marketplace dark screenshot");
+            if (auto *firstView = mp->findChild<QPushButton *>()) {
+                for (auto *btn : mp->findChildren<QPushButton *>()) {
+                    if (btn->text() == "View Details") {
+                        btn->click();
+                        break;
+                    }
+                }
+                settleTransition();
+                if (capture && mpPage->inDetailView() && !window.grab().save(screenshots.filePath("v1.2.0-marketplace-detail.png")))
+                    return fail("could not capture Marketplace detail screenshot");
+                if (auto *back = mp->findChild<QPushButton *>("marketplaceDetailBack"))
+                    back->click();
+            }
+        }
+
         window.findChild<QToolButton *>("performanceNav")->click();
         settleTransition();
         auto *perfTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("performanceSectionTabs"));
@@ -257,6 +341,13 @@ int runPhase1SmokeTest(const QString &fixture)
             return fail("reduced motion still animates the sidebar");
         toggle->click();
 
+        if (capture) {
+            window.findChild<QToolButton *>("contentNav")->click();
+            contentTabs->setCurrentId("marketplace", true);
+            QApplication::processEvents();
+            if (!window.grab().save(screenshots.filePath("v1.2.0-marketplace-light.png")))
+                return fail("could not capture Marketplace light screenshot");
+        }
         window.findChild<QToolButton *>("dashboardNav")->click();
         if (capture && !window.grab().save(screenshots.filePath("dashboard-light.png")))
             return fail("light screenshot failed");
@@ -345,5 +436,20 @@ int runPhase1SmokeTest(const QString &fixture)
         return fail("RTL layout direction did not propagate to sidebar");
     if (capture && !reopened.grab().save(screenshots.filePath("v1.2.0-rtl-arabic.png")))
         return fail("RTL screenshot failed");
+    if (auto *rtlTabs = dynamic_cast<SectionTabs *>(reopened.findChild<QWidget *>("contentSectionTabs"))) {
+        rtlTabs->setCurrentId("marketplace", true);
+        if (auto *rtlMp = dynamic_cast<MarketplacePage *>(reopened.findChild<QWidget *>("marketplacePage"))) {
+            rtlMp->setOfflineModeForTesting(true);
+            waitFor([rtlMp] { return !rtlMp->busy(); });
+        }
+        {
+            QEventLoop loop;
+            QTimer::singleShot(60, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+        QApplication::processEvents();
+        if (capture && !reopened.grab().save(screenshots.filePath("v1.2.0-marketplace-rtl.png")))
+            return fail("Marketplace RTL screenshot failed");
+    }
     return 0;
 }
