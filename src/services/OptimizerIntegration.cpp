@@ -165,6 +165,24 @@ NetResult runOptimizerToolkit(const QStringList &arguments, int timeout)
 }
 }
 
+OptimizerToolkitReport compareOptimizerReports(const QString &baseline, const QString &current)
+{
+    const QFileInfo first(baseline), second(current);
+    for (const auto &file : {first, second}) {
+        if (!file.isFile() || file.isSymLink() || file.size() > 64 * 1024 * 1024)
+            return {{}, QObject::tr("Choose two local advisor JSON reports no larger than 64 MiB each.")};
+    }
+    if (first.canonicalFilePath() == second.canonicalFilePath())
+        return {{}, QObject::tr("Choose two distinct advisor reports.")};
+    const auto result = runOptimizerToolkit({"compare", first.absoluteFilePath(), second.absoluteFilePath()}, 30000);
+    if (!result.error.isEmpty()) return {{}, result.error};
+    const auto report = QJsonDocument::fromJson(result.bytes).object();
+    if (report.value("schema_version").toInt() != 1 || !report.value("metadata_match").isBool()
+        || !report.value("differences").isArray() || !report.value("metrics").isObject())
+        return {{}, QObject::tr("The Toolkit returned an unsupported comparison.")};
+    return {report, {}};
+}
+
 OptimizerToolkitReport inspectOptimizerPack(const QString &directory, const QString &profile)
 {
     const QFileInfo pack(directory);

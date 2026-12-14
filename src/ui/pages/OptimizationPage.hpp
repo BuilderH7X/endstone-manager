@@ -27,6 +27,7 @@ private:
     void render();
     void exportAdvisor();
     void checkExport();
+    void compareReports(ActionButton *button);
 #ifdef Q_OS_WIN
     void bakePacks(ActionButton *button);
 #endif

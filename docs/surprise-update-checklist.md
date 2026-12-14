@@ -83,7 +83,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | 46. World preparation and pregeneration UI | Pending |
 | 47. LeviOptimize integration | Pending |
 | 48. Native hook conflict detection | Pending |
-| 49. Benchmark Center | Pending |
+| 49. Benchmark Center | The Performance Center compares saved advisor exports through the pinned Toolkit. It identifies incompatible metadata and compares available MSPT, working set, private commit and callback measurements. Isolated workload orchestration and the full loader benchmark matrix remain pending. |
 
 ## Stage F SERVER MANAGEMENT AND USER EXPERIENCE
 

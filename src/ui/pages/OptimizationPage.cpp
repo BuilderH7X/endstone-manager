@@ -41,8 +41,11 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     export_ = new ActionButton(tr("Export new advisor report"), "files");
     actions->addWidget(refresh_);
     actions->addWidget(export_);
+    actions->addStretch();
+    layout->addLayout(actions);
+    auto *tools = new QHBoxLayout;
     auto *inspect = new ActionButton(tr("Inspect add-on source…"), "search");
-    actions->addWidget(inspect);
+    tools->addWidget(inspect);
     connect(inspect, &QPushButton::clicked, this, [this, inspect] {
         const auto path = QFileDialog::getExistingDirectory(this, tr("Select an authorized loose add-on"));
         if (path.isEmpty()) return;
@@ -116,11 +119,14 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     });
 #ifdef Q_OS_WIN
     auto *bake = new ActionButton(tr("Optimize loose packs…"), "files");
-    actions->addWidget(bake);
+    tools->addWidget(bake);
     connect(bake, &QPushButton::clicked, this, [this, bake] { bakePacks(bake); });
 #endif
-    actions->addStretch();
-    layout->addLayout(actions);
+    auto *compare = new ActionButton(tr("Compare advisor reports…"), "performance");
+    tools->addWidget(compare);
+    connect(compare, &QPushButton::clicked, this, [this, compare] { compareReports(compare); });
+    tools->addStretch();
+    layout->addLayout(tools);
     report_ = new QPlainTextEdit;
     report_->setObjectName("optimizationAdvisorReport");
     report_->setReadOnly(true);
@@ -168,6 +174,51 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     exportTimer_.setInterval(400);
     connect(&exportTimer_, &QTimer::timeout, this, &OptimizationPage::checkExport);
     render();
+}
+
+void OptimizationPage::compareReports(ActionButton *button)
+{
+    const auto format = tr("Advisor JSON report (*.json)");
+    const auto baseline = QFileDialog::getOpenFileName(this, tr("Select the baseline advisor report"), {}, format);
+    if (baseline.isEmpty()) return;
+    const auto current = QFileDialog::getOpenFileName(this, tr("Select the current advisor report"), {}, format);
+    if (current.isEmpty()) return;
+    button->setEnabled(false);
+    button->setText(tr("Comparing reports…"));
+    auto *worker = new QFutureWatcher<OptimizerToolkitReport>(this);
+    connect(worker, &QFutureWatcher<OptimizerToolkitReport>::finished, this, [this, worker, button] {
+        const auto result = worker->result();
+        worker->deleteLater();
+        button->setText(tr("Compare advisor reports…"));
+        button->setEnabled(true);
+        if (!isVisible()) return;
+        QStringList lines;
+        if (!result.error.isEmpty()) {
+            lines << result.error;
+        } else if (!result.data.value("metadata_match").toBool()) {
+            lines << tr("The Toolkit found different report conditions or insufficient observations.");
+            for (const auto &entry : result.data.value("differences").toArray())
+                lines << entry.toString().left(80).replace('_', ' ');
+        } else {
+            const auto metrics = result.data.value("metrics").toObject();
+            const QMap<QString, QString> names{{"sampled_mspt_mean", tr("Sampled MSPT")},
+                {"working_set_bytes", tr("Working set (bytes)")}, {"private_commit_bytes", tr("Private commit (bytes)")},
+                {"optimizer_callback_mean_us", tr("Mean Optimizer callback (µs)")}};
+            lines << tr("Compare equivalent workloads, worlds and pack versions before drawing a conclusion.");
+            for (auto it = names.constBegin(); it != names.constEnd(); ++it) {
+                const auto row = metrics.value(it.key()).toObject();
+                lines << tr("%1 · baseline %2 · current %3 · change %4")
+                    .arg(it.value(), reportValue(row.value("baseline"), 2), reportValue(row.value("current"), 2),
+                         reportValue(row.value("delta"), 2));
+                if (row.value("review").toBool()) lines << tr("Review this change against an equivalent workload.");
+            }
+        }
+        QMessageBox dialog(result.error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+            tr("Advisor report comparison"), lines.join('\n'), QMessageBox::Ok, this);
+        dialog.setTextFormat(Qt::PlainText);
+        dialog.exec();
+    });
+    worker->setFuture(QtConcurrent::run([baseline, current] { return compareOptimizerReports(baseline, current); }));
 }
 
 #ifdef Q_OS_WIN
