@@ -117,7 +117,7 @@ jobs:
               Get-Content -LiteralPath $report
               if ($test.ExitCode) { exit $test.ExitCode }
             }
-            if (!(Select-String -LiteralPath lip-remove.log -Pattern 'would uninstall FixtureBase')) { throw 'Removal missing from Lip dry run' }
+            if (!(Select-String -LiteralPath lip-remove.log -Pattern 'would uninstall github\.com/example/FixtureBase')) { throw 'Removal missing from Lip dry run' }
             if ($before -ne (Get-FileHash -LiteralPath '.lip/state.json').Hash -or !(Test-Path -LiteralPath 'fixture/test.txt')) {
               throw 'Lip preview changed the workspace'
             }
