@@ -32,6 +32,10 @@ on:
         description: Verify the pinned LeviLamina setup plan with official Lip
         type: boolean
         default: false
+      levi_runtime_accepted:
+        description: Run disposable LeviLamina installation only after the owner accepts Minecraft terms
+        type: boolean
+        default: false
       source_bridge_test:
         description: Verify the experimental source adapter inside real Endstone
         type: boolean
@@ -53,7 +57,7 @@ jobs:
   build:
     needs: companion
     runs-on: windows-2022
-    timeout-minutes: ${{ ((inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') || (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0')) && 270 || 20 }}
+    timeout-minutes: ${{ ((inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') || (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0')) && 270 || ((inputs.installer || inputs.levi_runtime_accepted) && 30 || 20) }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -130,6 +134,16 @@ jobs:
           $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList $args -Wait -PassThru -WindowStyle Hidden -RedirectStandardError runtime-test.log
           Get-Content runtime-test.log
           if ($test.ExitCode) { exit $test.ExitCode }
+      - name: Verify isolated LeviLamina install and launch
+        if: github.event_name == 'workflow_dispatch' && inputs.levi_runtime_accepted
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:PATH = "$env:QT_ROOT_DIR/bin;$env:PATH"
+          $arguments = @('--levilamina-runtime-fixture', ('"' + $env:RUNNER_TEMP + '"'), '--accept-minecraft-terms')
+          $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden -RedirectStandardError levi-runtime.log
+          Get-Content levi-runtime.log
+          exit $test.ExitCode
       - name: Verify official LeviLamina setup plan
         if: github.event_name == 'workflow_dispatch' && inputs.levi_setup_plan
         shell: pwsh

@@ -32,6 +32,7 @@ int runPhase9Polish();
 int runPhase9Audio();
 int runPhase9Interaction(const QString &fixture, int seconds);
 #ifdef Q_OS_WIN
+int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
 int runBackupManagerCrashTest(const QString &fixture);
 #endif
@@ -63,6 +64,10 @@ int main(int argc, char *argv[])
         const QDir fonts(qEnvironmentVariable("WINDIR", "C:/Windows") + "/Fonts");
         for (const auto &file : {"segoeui.ttf", "segoeuib.ttf", "consola.ttf"})
             QFontDatabase::addApplicationFont(fonts.filePath(QString::fromLatin1(file)));
+    }
+    if (arguments.value(1) == "--levilamina-runtime-fixture") {
+        if (arguments.value(3) != "--accept-minecraft-terms") return 1;
+        return runLeviLaminaRuntimeFixture(arguments.value(2));
     }
     if (arguments.value(1) == "--levilamina-plan-test") {
         if (arguments.value(2).isEmpty()) return 1;

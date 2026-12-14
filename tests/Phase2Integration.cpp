@@ -2,6 +2,8 @@
 #include "monitoring/MonitoringService.hpp"
 #include "TelemetryCadence.hpp"
 #include "services/ServerInstaller.hpp"
+#include "services/LeviLaminaPlan.hpp"
+#include "content/ImportReview.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "services/Downloads.hpp"
 #include "services/ConnectionPreflight.hpp"
@@ -227,6 +229,68 @@ int runPhase2Integration(const QString &fixture)
 }
 
 #ifdef Q_OS_WIN
+int runLeviLaminaRuntimeFixture(const QString &tempRoot)
+{
+    if (tempRoot.isEmpty() || !QFileInfo(tempRoot).isDir())
+        return failure("An existing fixture parent is required.");
+    QTemporaryDir temporary(QDir(tempRoot).filePath("manager-levi-runtime-XXXXXX"));
+    if (!temporary.isValid()) return failure("Could not create the disposable LeviLamina workspace.");
+    const auto directory = temporary.filePath("server");
+    const ServerProperties properties{{"server-name", "Manager LeviLamina fixture"}, {"level-name", "Fixture world"},
+        {"server-port", "43940"}, {"server-portv6", "43941"}, {"server-ip", "127.0.0.1"},
+        {"online-mode", "true"}, {"allow-list", "true"}, {"enable-lan-visibility", "false"}};
+    const auto error = installLeviLaminaSetup(temporary.filePath("cache"), directory, properties, true);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "%s\n", qPrintable(error));
+        return failure("Official Lip setup did not install the reviewed LeviLamina workspace.");
+    }
+    ServerDefinition definition;
+    definition.name = "LeviLamina fixture";
+    definition.directory = directory;
+    definition.executable = QDir(directory).filePath("bedrock_server_mod.exe");
+    definition.leviLamina = "26.60.14";
+    definition.minecraft = "1.26.60.6";
+    definition.port = 43940;
+    definition.ipv6Port = 43941;
+    definition.startupSeconds = 150;
+    definition.shutdownSeconds = 30;
+    if (ServerInstaller::leviLaminaVersion(directory) != definition.leviLamina)
+        return failure("The installation did not retain the verified loader manifest.");
+    ServerManager manager(temporary.filePath("registry"));
+    if (!manager.store(definition).isEmpty()) return failure("Could not register the verified fixture.");
+    auto *server = manager.active();
+    const auto failRuntime = [&](const char *message) {
+        for (const auto &entry : server->logs())
+            std::fprintf(stderr, "%s %s\n", qPrintable(entry->source), qPrintable(entry->raw));
+        if (server->running()) {
+            server->forceStop();
+            until([&] { return !server->running(); }, 15000);
+        }
+        return failure(message);
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+        server->start();
+        if (!until([&] { return server->state() == State::Online || !server->running(); }, 155000)
+            || server->state() != State::Online)
+            return failRuntime("Native LeviLamina did not report world readiness.");
+        const auto before = server->sequence();
+        if (!server->submitCommand("list") || !until([&] {
+            const auto &logs = server->logs();
+            return std::any_of(logs.crbegin(), logs.crend(), [before](const LogPtr &entry) {
+                return entry->sequence > before && entry->source == "OUT"
+                    && entry->message.contains("players online", Qt::CaseInsensitive);
+            });
+        }, 6500)) return failRuntime("The managed LeviLamina console did not answer list.");
+        server->stop();
+        if (!until([&] { return server->state() == State::Offline && !ServerManager::directoryInUse(directory); }, 35000)
+            || !content::isBedrockWorldDirectory(QDir(directory).filePath("worlds/Fixture world")))
+            return failRuntime("Native LeviLamina did not save and stop cleanly.");
+        std::fprintf(stderr, "Native LeviLamina %s pass %d: world ready, console answered, world saved, process stopped.\n",
+            qPrintable(definition.leviLamina), pass + 1);
+    }
+    return 0;
+}
+
 int runHeldSaveFixture(const QString &executable, const QString &directory)
 {
     const QDir root(directory);
@@ -968,9 +1032,16 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         QElapsedTimer transfer;
         transfer.start();
         if (content::discoverWorlds(definition).isEmpty() || !apply(World::Snapshot, original)
-            || !apply(World::Export, original, archive) || !apply(World::Import, imported, archive)
+            || !apply(World::Export, original, archive))
+            return failure("Real Bedrock world discovery, snapshot or export failed.");
+        const auto originalDigest = content::sha256File(archive);
+        const auto review = content::inspectImport(archive, definition);
+        if (originalDigest.isEmpty() || review.kind != content::ImportReview::Kind::World || !review.error.isEmpty()
+            || !content::applyImport(review, definition, imported).isEmpty()
+            || content::sha256File(archive) != originalDigest
+            || readServerProperties(definition.directory).value("level-name") != original
             || !apply(World::Activate, imported))
-            return failure("Real Bedrock world discovery, snapshot, transfer, or activation failed.");
+            return failure("The Import Center failed the verified world copy or changed its source.");
         std::fprintf(stderr, "Real Bedrock world snapshot and archive round trip: %lld ms\n",
             static_cast<long long>(transfer.elapsed()));
         server->start();
