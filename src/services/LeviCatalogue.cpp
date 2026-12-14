@@ -3,7 +3,11 @@
 #include "content/BedrockPacks.hpp"
 #include "content/ContentTransaction.hpp"
 
+#include <QBuffer>
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QFile>
+#include <QImageReader>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -19,6 +23,29 @@ constexpr auto provider = "https://levimc.org";
 QString tr(const char *message)
 {
     return QCoreApplication::translate("LeviCatalogue", message);
+}
+
+bool trustedThumbnail(const QUrl &url)
+{
+    return url.isValid() && url.scheme() == "https" && url.host() == "raw.githubusercontent.com"
+        && url.userInfo().isEmpty() && !url.hasQuery() && !url.hasFragment()
+        && (url.path().endsWith(".png", Qt::CaseInsensitive) || url.path().endsWith(".jpg", Qt::CaseInsensitive)
+            || url.path().endsWith(".jpeg", Qt::CaseInsensitive));
+}
+
+QImage readThumbnail(const QByteArray &bytes)
+{
+    QBuffer source;
+    source.setData(bytes);
+    if (!source.open(QIODevice::ReadOnly)) return {};
+    QImageReader reader(&source);
+    const auto format = reader.format();
+    if (format != "png" && format != "jpeg") return {};
+    const auto size = reader.size();
+    if (!size.isValid() || size.width() > 2048 || size.height() > 2048) return {};
+    const auto image = reader.read();
+    return image.width() > 128 || image.height() > 128
+        ? image.scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation) : image;
 }
 
 bool validId(const QString &id)
@@ -67,9 +94,11 @@ LeviCatalogueResult parseLeviCatalogue(QByteArrayView json)
         const auto name = item.value("name").toString().left(120);
         if (name.isEmpty()) continue;
         seen.insert(id.toCaseFolded());
+        const QUrl thumbnail(item.value("logo").toString().left(1000));
         result.entries.append({id, name, item.value("owner").toString().left(100), item.value("description").toString().left(1200),
             strings(item.value("tags").toArray()), strings(item.value("games").toObject().value("server").toArray()),
-            dependencies(item.value("deps").toObject()), QUrl(QString(provider) + "/mods/" + id + '/')});
+            dependencies(item.value("deps").toObject()), QUrl(QString(provider) + "/mods/" + id + '/'),
+            trustedThumbnail(thumbnail) ? thumbnail : QUrl{}});
     }
     return result;
 }
@@ -102,6 +131,52 @@ LeviCatalogueResult loadLeviCatalogue(const QString &cacheFile)
     }
     if (!response.error.isEmpty()) result.error = response.error;
     return result;
+}
+
+QImage loadLeviThumbnail(const QUrl &url, const QString &cacheDirectory, bool offline)
+{
+    if (!trustedThumbnail(url)) return {};
+    constexpr qint64 sizeLimit = 512 * 1024;
+    const QDir cache(cacheDirectory);
+    const auto name = QString::fromLatin1(QCryptographicHash::hash(url.toEncoded(), QCryptographicHash::Sha256).toHex()) + ".png";
+    const auto path = cache.filePath(name);
+    const bool cacheSafe = !cacheDirectory.isEmpty() && cache.isAbsolute() && !QFileInfo(cacheDirectory).isSymLink();
+    if (cacheSafe && content::pathWithoutLinks(cacheDirectory, name)) {
+        const auto modified = QFileInfo(path).lastModified();
+        const auto now = QDateTime::currentDateTimeUtc();
+        if (modified.isValid() && modified <= now && modified.addDays(cacheDays) >= now) {
+            const auto image = readThumbnail(content::boundedRead(path, sizeLimit));
+            if (!image.isNull()) return image;
+        }
+    }
+    if (offline) return {};
+    const auto downloaded = downloadHttps(url, sizeLimit);
+    if (!downloaded.error.isEmpty()) return {};
+    const auto image = readThumbnail(downloaded.bytes);
+    if (image.isNull()) return {};
+    if (cacheSafe && QDir().mkpath(cacheDirectory) && content::pathWithoutLinks(cacheDirectory, name)) {
+        const auto files = cache.entryInfoList({"*.png"}, QDir::Files | QDir::NoSymLinks, QDir::Time);
+        bool spaceAvailable = true;
+        for (qsizetype n = 15; n < files.size(); ++n) {
+            if (!QFile::remove(files.at(n).absoluteFilePath())) spaceAvailable = false;
+        }
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        if (spaceAvailable && buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG") && bytes.size() <= sizeLimit)
+            content::saveBytes(path, bytes);
+    }
+    return image;
+}
+
+bool clearLeviThumbnailCache(const QString &cacheDirectory)
+{
+    const QFileInfo root(cacheDirectory);
+    if (cacheDirectory.isEmpty() || !root.isAbsolute() || root.isSymLink()) return false;
+    const QDir dir(cacheDirectory);
+    bool complete = true;
+    for (const auto &image : dir.entryInfoList({"*.png"}, QDir::Files | QDir::NoSymLinks))
+        if (!QFile::remove(image.absoluteFilePath())) complete = false;
+    return complete;
 }
 
 QStringList leviCatalogueReleases(const QString &id, const QString &bedrock, QString &error)

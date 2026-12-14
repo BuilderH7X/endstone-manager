@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPixmap>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QVBoxLayout>
@@ -47,13 +48,21 @@ LeviCataloguePage::LeviCataloguePage(ServerManager &manager) : manager_(manager)
     detail_ = new QPlainTextEdit;
     detail_->setReadOnly(true);
     content->addWidget(list_, 2);
-    content->addWidget(detail_, 3);
+    auto *preview = new QVBoxLayout;
+    thumbnailPreview_ = new QLabel;
+    thumbnailPreview_->setAccessibleName(tr("Selected project thumbnail"));
+    thumbnailPreview_->hide();
+    preview->addWidget(thumbnailPreview_, 0, Qt::AlignLeft);
+    preview->addWidget(detail_, 1);
+    content->addLayout(preview, 3);
     layout->addLayout(content, 1);
     auto *actions = new QHBoxLayout;
     open_ = new ActionButton(tr("Open provider page"), "files");
     versions_ = new ActionButton(tr("Check release candidates"));
     actions->addWidget(open_);
     actions->addWidget(versions_);
+    thumbnail_ = new ActionButton(tr("Show thumbnail"));
+    actions->addWidget(thumbnail_);
     actions->addStretch();
     layout->addLayout(actions);
 
@@ -62,16 +71,20 @@ LeviCataloguePage::LeviCataloguePage(ServerManager &manager) : manager_(manager)
     connect(list_, &QListWidget::currentItemChanged, this, &LeviCataloguePage::select);
     connect(refresh_, &QPushButton::clicked, this, &LeviCataloguePage::refresh);
     connect(versions_, &QPushButton::clicked, this, &LeviCataloguePage::releases);
+    connect(thumbnail_, &QPushButton::clicked, this, &LeviCataloguePage::showThumbnail);
     connect(open_, &QPushButton::clicked, this, [this] {
         const auto index = selectedIndex();
         if (index >= 0) QDesktopServices::openUrl(catalogue_.entries[index].page);
     });
     connect(clear_, &QPushButton::clicked, this, [this] {
         const auto path = cachePath();
-        if (path.isEmpty() || (QFile::exists(path) && !QFile::remove(path))) {
+        if (path.isEmpty() || (QFile::exists(path) && !QFile::remove(path)) || !clearLeviThumbnailCache(thumbnailCachePath())) {
             status_->setText(tr("Could not clear the offline catalogue."));
             return;
         }
+        shownThumbnail_.clear();
+        thumbnailPreview_->clear();
+        thumbnailPreview_->hide();
         if (catalogue_.offline) { catalogue_ = {}; filter(); }
         status_->setText(tr("Offline catalogue cleared."));
     });
@@ -84,6 +97,12 @@ QString LeviCataloguePage::cachePath() const
 {
     const auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     return root.isEmpty() ? QString{} : QDir(root).filePath("levimc-catalogue.json");
+}
+
+QString LeviCataloguePage::thumbnailCachePath() const
+{
+    const auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    return root.isEmpty() ? QString{} : QDir(root).filePath("levimc-thumbnails");
 }
 
 void LeviCataloguePage::refresh()
@@ -180,6 +199,13 @@ void LeviCataloguePage::select()
     const auto index = selectedIndex();
     open_->setEnabled(index >= 0);
     versions_->setEnabled(index >= 0 && networkWork_ == 0);
+    const auto chosen = index >= 0 ? catalogue_.entries[index].thumbnail : QUrl{};
+    thumbnail_->setEnabled(!chosen.isEmpty() && networkWork_ == 0);
+    if (chosen.isEmpty() || shownThumbnail_ != chosen) {
+        shownThumbnail_.clear();
+        thumbnailPreview_->clear();
+        thumbnailPreview_->hide();
+    }
     if (index < 0) { detail_->clear(); return; }
     const auto &entry = catalogue_.entries[index];
     QStringList info{entry.name, tr("Creator: %1").arg(entry.owner), {}, entry.description};
@@ -188,6 +214,39 @@ void LeviCataloguePage::select()
     if (const auto installed = installed_.value(entry.id.toCaseFolded()); !installed.isEmpty())
         info << tr("Installed manifest version: %1").arg(installed);
     detail_->setPlainText(info.join('\n'));
+}
+
+void LeviCataloguePage::showThumbnail()
+{
+    const auto index = selectedIndex();
+    if (index < 0 || networkWork_) return;
+    const auto url = catalogue_.entries[index].thumbnail;
+    if (url.isEmpty()) return;
+    ++networkWork_;
+    clear_->setEnabled(false);
+    refresh_->setEnabled(false);
+    select();
+    auto *work = new QFutureWatcher<QImage>(this);
+    connect(work, &QFutureWatcher<QImage>::finished, this, [this, work, url] {
+        const auto image = work->result();
+        work->deleteLater();
+        --networkWork_;
+        clear_->setEnabled(true);
+        refresh_->setEnabled(true);
+        select();
+        const auto index = selectedIndex();
+        if (index < 0 || catalogue_.entries[index].thumbnail != url) return;
+        if (image.isNull()) {
+            detail_->appendPlainText(tr("Thumbnail unavailable."));
+            return;
+        }
+        shownThumbnail_ = url;
+        thumbnailPreview_->setPixmap(QPixmap::fromImage(image));
+        thumbnailPreview_->show();
+    });
+    work->setFuture(QtConcurrent::run([url, path = thumbnailCachePath(), offline = catalogue_.offline] {
+        return loadLeviThumbnail(url, path, offline);
+    }));
 }
 
 void LeviCataloguePage::releases()

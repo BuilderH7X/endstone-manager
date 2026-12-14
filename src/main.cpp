@@ -113,6 +113,22 @@ int main(int argc, char *argv[])
             std::fprintf(stderr, "%s\n", qPrintable(result.error + ' ' + error));
             return 1;
         }
+        QUrl image;
+        for (const auto &entry : result.entries) {
+            if (entry.id.compare("github.com/MagicStarMC/MagicStar", Qt::CaseInsensitive) == 0) {
+                image = entry.thumbnail;
+                break;
+            }
+        }
+        const auto thumbnailPath = cache.filePath("thumbnails");
+        if (image.isEmpty() || !loadLeviThumbnail(image, thumbnailPath, true).isNull()
+            || loadLeviThumbnail(image, thumbnailPath, false).isNull()
+            || loadLeviThumbnail(image, thumbnailPath, true).isNull()
+            || !clearLeviThumbnailCache(thumbnailPath) || !loadLeviThumbnail(image, thumbnailPath, true).isNull()) {
+            std::fprintf(stderr, "Official LeviMC thumbnail download, offline reuse, or clear failed.\n");
+            return 1;
+        }
+        std::fprintf(stderr, "Official LeviMC thumbnail downloaded, loaded offline, and cleared.\n");
         std::fprintf(stderr, "Official LeviMC catalogue: %lld Windows server entries; %lld matching LeviOptimize release rows.\n",
             static_cast<long long>(result.entries.size()), static_cast<long long>(releases.size()));
         return 0;

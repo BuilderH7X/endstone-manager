@@ -25,15 +25,18 @@ private:
     void filter();
     void select();
     void releases();
+    void showThumbnail();
+    QString thumbnailCachePath() const;
     int selectedIndex() const;
 
     ServerManager &manager_;
     LeviCatalogueResult catalogue_;
     QHash<QString, QString> installed_;
     int networkWork_ = 0, pendingInventory_ = 0;
-    ActionButton *refresh_, *clear_, *open_, *versions_;
+    ActionButton *refresh_, *clear_, *open_, *versions_, *thumbnail_;
     QComboBox *category_;
-    QLabel *status_;
+    QLabel *status_, *thumbnailPreview_;
+    QUrl shownThumbnail_;
     QLineEdit *search_;
     QListWidget *list_;
     QPlainTextEdit *detail_;

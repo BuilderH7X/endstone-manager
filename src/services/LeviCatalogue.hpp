@@ -2,6 +2,7 @@
 
 #include <QByteArrayView>
 #include <QDateTime>
+#include <QImage>
 #include <QUrl>
 #include <QStringList>
 #include <QList>
@@ -9,7 +10,7 @@
 struct LeviCatalogueEntry {
     QString id, name, owner, description;
     QStringList tags, bedrockVersions, dependencies;
-    QUrl page;
+    QUrl page, thumbnail;
 };
 struct LeviCatalogueResult {
     QList<LeviCatalogueEntry> entries;
@@ -20,4 +21,6 @@ struct LeviCatalogueResult {
 
 LeviCatalogueResult parseLeviCatalogue(QByteArrayView json);
 LeviCatalogueResult loadLeviCatalogue(const QString &cacheFile);
+QImage loadLeviThumbnail(const QUrl &image, const QString &cacheDirectory, bool offline);
+bool clearLeviThumbnailCache(const QString &cacheDirectory);
 QStringList leviCatalogueReleases(const QString &id, const QString &bedrock, QString &error);
