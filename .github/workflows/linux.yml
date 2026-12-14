@@ -15,6 +15,11 @@ on:
         description: Verify the optional public Optimizer release
         type: boolean
         default: false
+      runtime_soak_minutes:
+        description: Extend real Endstone runtime verification (requires runtime_test)
+        type: choice
+        options: ['0', '15', '30', '60', '120', '240']
+        default: '0'
       showcase_capture:
         description: Capture actual Manager pages from the offscreen smoke fixture
         type: boolean
@@ -35,7 +40,7 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') && 270 || 20 }}
+    timeout-minutes: ${{ ((inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') || (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0')) && 270 || 20 }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -90,6 +95,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           OPTIMIZER: ${{ inputs.optimizer }}
+          ENDSTONE_TEST_RUNTIME_SOAK_MINUTES: ${{ inputs.runtime_soak_minutes }}
         run: |
           args=()
           if [[ "$OPTIMIZER" == true ]]; then args+=(--optimizer); fi

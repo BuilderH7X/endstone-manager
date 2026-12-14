@@ -819,6 +819,58 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         }) || server->session() != sessionBeforeDisconnect || server->state() != State::Online)
             return failure("Disconnecting the companion interrupted the server console or lifecycle.");
     }
+    const auto runtimeSoak = qEnvironmentVariableIntValue("ENDSTONE_TEST_RUNTIME_SOAK_MINUTES");
+    if (runtimeSoak > 0) {
+        if (runtimeSoak != 15 && runtimeSoak != 30 && runtimeSoak != 60 && runtimeSoak != 120 && runtimeSoak != 240)
+            return failure("Invalid runtime soak duration.");
+        // The companion disconnect test above requires a fresh handshake before sampling the soak.
+        if (!bridgeDll.isEmpty()) {
+            const auto previous = server->session();
+            server->restart();
+            if (!until([&] { return server->state() == State::Online && server->session() > previous
+                && server->companion().supports("telemetry"); }, 75000))
+                return failure("The soak could not start with a freshly authenticated companion.");
+        }
+        const auto activeSession = server->session();
+        qint64 lastSample = -1;
+        QElapsedTimer elapsed;
+        elapsed.start();
+        for (int slice = 0; slice < runtimeSoak * 4; ++slice) {
+            const auto before = server->sequence();
+            if (!server->submitCommand("list") || !until([&] {
+                const auto &logs = server->logs();
+                return std::any_of(logs.crbegin(), logs.crend(), [&](const LogPtr &entry) {
+                    return entry->sequence > before && entry->session == activeSession && entry->source == "OUT"
+                        && entry->message.contains("players online");
+                });
+            }, 5000)) return failure("The real server did not answer a soak console check.");
+            const auto remaining = (slice + 1) * 15000LL - elapsed.elapsed();
+            if (remaining > 0 && until([&] {
+                return server->state() != State::Online || server->session() != activeSession;
+            }, int(remaining))) return failure("The real server left the active session during the soak.");
+            const auto *data = monitor.data(server->definition().id);
+            const auto *point = data ? data->latest() : nullptr;
+            if (!point || point->session != activeSession || point->monotonicMs <= lastSample
+                || !point->process.workingSet || server->captureDrops() || server->diskStatus().dropped)
+                return failure("The real server stopped producing telemetry or lost console output during the soak.");
+            lastSample = point->monotonicMs;
+            if ((slice + 1) % 4 == 0) {
+                const auto wire = server->companion().snapshot();
+                if (!bridgeDll.isEmpty() && (!server->companion().supports("telemetry")
+                    || !wire.value("tps").isDouble() || !wire.value("mspt").isDouble()))
+                    return failure("The Windows companion stopped reporting during the soak.");
+                const auto gameplay = wire.value("tps").isDouble()
+                    ? QString("%1 TPS, %2 MSPT").arg(wire.value("tps").toDouble(), 0, 'f', 2)
+                        .arg(wire.value("mspt").toDouble(), 0, 'f', 3)
+                    : QStringLiteral("gameplay readings unavailable");
+                std::fprintf(stderr, "Real Endstone soak, %d min: server %s, private commit %s, CPU %s, Manager %s, %s.\n",
+                    (slice + 1) / 4, qPrintable(formatBytes(point->process.workingSet)),
+                    qPrintable(formatBytes(point->process.privateCommit)), qPrintable(formatPercent(point->cpu)),
+                    qPrintable(formatBytes(readManagerResources().workingSet)), qPrintable(gameplay));
+            }
+        }
+        std::fprintf(stderr, "Real Endstone completed the %d-minute soak with console and telemetry checks.\n", runtimeSoak);
+    }
     const auto session = server->session();
     server->restart();
     if (!until([&] { return server->state() == State::Online || server->state() == State::Error; }, 60000)

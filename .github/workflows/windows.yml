@@ -10,6 +10,11 @@ on:
         description: Install and exercise real Endstone and Bedrock with the companion
         type: boolean
         default: false
+      runtime_soak_minutes:
+        description: Extend real Endstone runtime verification (requires runtime_test)
+        type: choice
+        options: ['0', '15', '30', '60', '120', '240']
+        default: '0'
       showcase_capture:
         description: Capture actual Manager pages from the offscreen smoke fixture
         type: boolean
@@ -48,7 +53,7 @@ jobs:
   build:
     needs: companion
     runs-on: windows-2022
-    timeout-minutes: ${{ (inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') && 270 || 20 }}
+    timeout-minutes: ${{ ((inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') || (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0')) && 270 || 20 }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -109,6 +114,8 @@ jobs:
       - name: Verify real Quick Setup, restart, telemetry, and backups
         if: github.event_name == 'workflow_dispatch' && (inputs.runtime_test || inputs.source_bridge_test)
         shell: pwsh
+        env:
+          ENDSTONE_TEST_RUNTIME_SOAK_MINUTES: ${{ inputs.runtime_soak_minutes }}
         run: |
           $env:QT_QPA_PLATFORM = 'offscreen'
           $env:PATH = "$env:QT_ROOT_DIR/bin;$env:PATH"
