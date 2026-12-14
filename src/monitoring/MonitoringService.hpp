@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <deque>
 #include <memory>
 
@@ -42,6 +43,8 @@ struct AlertLatch {
 class MonitoringService final : public QObject {
     Q_OBJECT
 public:
+    static constexpr std::size_t historySampleLimit = 7201;
+
     struct ServerData {
         std::deque<ResourceSample> history;
         std::deque<ResourceSample> gameplayHistory;

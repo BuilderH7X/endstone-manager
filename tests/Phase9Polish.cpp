@@ -40,6 +40,20 @@ int fail(const char *reason)
     std::fprintf(stderr, "Phase 9: %s\n", reason);
     return 1;
 }
+#ifdef Q_OS_LINUX
+std::optional<quint64> anonymousResidentBytes()
+{
+    QFile rollup("/proc/self/smaps_rollup");
+    if (!rollup.open(QIODevice::ReadOnly)) return {};
+    for (const auto &line : rollup.readAll().split('\n')) {
+        if (!line.startsWith("Anonymous:")) continue;
+        bool ok = false;
+        const auto kib = line.simplified().split(' ').value(1).toULongLong(&ok);
+        if (ok) return kib * 1024;
+    }
+    return {};
+}
+#endif
 }
 
 int runPhase9Polish()
@@ -273,9 +287,28 @@ int runPhase9Interaction(const QString &fixture, int seconds)
             })) return fail("A fixture stopped or lost console entries during the soak.");
             const auto resources = readManagerResources();
             const auto telemetry = window.monitoring_.diagnostics();
+            std::size_t maxSamples = 0;
+            qint64 maxHistoryAge = 0;
+            qsizetype consoleBytes = 0;
+            for (const auto *server : servers) {
+                consoleBytes += server->logBytes();
+                const auto *data = window.monitoring_.data(server->definition().id);
+                if (!data || data->history.empty()) continue;
+                if (data->history.size() > MonitoringService::historySampleLimit)
+                    return fail("Process telemetry history exceeded its per-server sample cap.");
+                maxSamples = qMax(maxSamples, data->history.size());
+                maxHistoryAge = qMax(maxHistoryAge,
+                    data->history.back().monotonicMs - data->history.front().monotonicMs);
+            }
             std::fprintf(stderr, "Soak checkpoint %lld s, %lld cycles, %s working set, %lld telemetry history bytes.\n",
                 static_cast<long long>(at / 1000), static_cast<long long>(iterations),
                 qPrintable(formatBytes(resources.workingSet)), static_cast<long long>(telemetry.historyBytes));
+            std::fprintf(stderr, "Soak retention: %zu samples and %lld ms max per server, %lld console bytes",
+                maxSamples, static_cast<long long>(maxHistoryAge), static_cast<long long>(consoleBytes));
+#ifdef Q_OS_LINUX
+            std::fprintf(stderr, ", %s anonymous resident", qPrintable(formatBytes(anonymousResidentBytes())));
+#endif
+            std::fputs(".\n", stderr);
             nextReport += 60000;
         }
         wait([] { return false; }, seconds >= 60 ? 240 : 50);

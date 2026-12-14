@@ -283,7 +283,7 @@ void MonitoringService::recordGameplay(ServerProcess &server)
     data.gameplayHistory.push_back(std::move(sample));
     const auto oldest = timestamp - preferences_.retentionMinutes * 60000LL;
     while (!data.gameplayHistory.empty() &&
-           (data.gameplayHistory.front().monotonicMs < oldest || data.gameplayHistory.size() > 7201))
+           (data.gameplayHistory.front().monotonicMs < oldest || data.gameplayHistory.size() > historySampleLimit))
         data.gameplayHistory.pop_front();
     const auto limits = limits_.value(id, preferences_.limits);
     if (limits.enabled) {
@@ -501,7 +501,7 @@ void MonitoringService::prune()
             limits_.remove(it.key());
             it = data_.erase(it);
         } else {
-            while (!it->history.empty() && (it->history.front().monotonicMs < floor || it->history.size() > 7201))
+            while (!it->history.empty() && (it->history.front().monotonicMs < floor || it->history.size() > historySampleLimit))
                 it->history.pop_front();
             while (!it->gameplayHistory.empty() && it->gameplayHistory.front().monotonicMs < floor)
                 it->gameplayHistory.pop_front();
