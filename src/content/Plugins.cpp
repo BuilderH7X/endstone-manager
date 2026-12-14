@@ -135,21 +135,6 @@ void inspectWheel(PluginInfo &info, const ServerDefinition &server)
     }
 }
 
-bool isWindowsX64Mod(const QString &path)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) return false;
-    const auto dos = file.read(64);
-    if (dos.size() != 64 || !dos.startsWith("MZ")) return false;
-    const auto offset = qFromLittleEndian<quint32>(dos.constData() + 60);
-    if (offset < 64 || offset > 1024 * 1024 || !file.seek(offset)) return false;
-    const auto pe = file.read(26);
-    return pe.size() == 26 && pe.startsWith(QByteArray("PE\0\0", 4))
-        && qFromLittleEndian<quint16>(pe.constData() + 4) == 0x8664
-        && (qFromLittleEndian<quint16>(pe.constData() + 22) & 0x2000)
-        && qFromLittleEndian<quint16>(pe.constData() + 24) == 0x20b;
-}
-
 QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
 {
     if (!pathWithoutLinks(server.directory, "mods")) return {};
@@ -215,7 +200,7 @@ QList<PluginInfo> installedLeviLaminaMods(const ServerDefinition &server)
             const auto entry = manifest.value("entry").toString();
             const auto binary = relative + '/' + entry;
             if (entry.isEmpty() || !entry.endsWith(".dll", Qt::CaseInsensitive)
-                || !pathWithoutLinks(server.directory, binary) || !isWindowsX64Mod(root.filePath(binary))) {
+                || !pathWithoutLinks(server.directory, binary) || !windowsX64Image(root.filePath(binary), true)) {
                 mod.error = QStringLiteral("The declared entry is missing or is not a Windows x64 DLL.");
             } else {
                 mod.status = QStringLiteral("Files present");

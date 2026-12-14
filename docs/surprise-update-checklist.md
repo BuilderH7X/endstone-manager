@@ -35,7 +35,7 @@ Evidence records confirmed behavior. Pending rows cover the remaining brief, inc
 | Brief item | Status |
 | --- | --- |
 | 15. Add LeviLamina as a fully supported server loader | The import wizard can identify and register the Windows x64 layout. Live launch and management verification pending. |
-| 16. Loader-aware Quick Setup | The Windows Quick Setup preview runs verified Lip in an empty workspace and recognizes the pinned dependency plan. Installation and live runtime verification pending. |
+| 16. Loader-aware Quick Setup | Windows Quick Setup previews a pinned Lip plan and stages installation after explicit terms acceptance. Real install and live runtime verification pending. |
 | 17. Optional Endstone Optimizer installation | Stable package selection and legacy report reading passed on Windows and Linux with and without Optimizer. The verified selection is on Manager main. Update and removal coverage remains pending. |
 | 18. Optional LeviOptimize installation | Windows server 0.18.0 archive and 26.60.* dependency verified. Runtime and module conflict checks pending. |
 | 19. Optional LeviAntiCheat installation | Windows server 0.18.0 archive and 26.60.* dependency verified. Runtime, configuration and updates pending. |

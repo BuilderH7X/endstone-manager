@@ -32,6 +32,7 @@ private:
     void save(ServerDefinition definition);
     void releaseNote();
     void previewLeviLamina();
+    void installLeviLamina();
     ServerProperties properties() const;
 
     ServerManager &manager_;
@@ -42,6 +43,7 @@ private:
     bool completing_ = false;
     bool quick_ = false;
     bool optionalInstallRunning_ = false;
+    bool leviPrepared_ = false;
     QString savedId_, suggestedExecutable_;
     QStringList installationOutput_;
     ServerInstaller installer_;
@@ -53,7 +55,7 @@ private:
     QComboBox *method_, *release_, *setupLoader_ = nullptr;
     QProgressBar *progress_;
     QCheckBox *quickCompanion_ = nullptr, *quickOptimizer_ = nullptr;
-    ActionButton *back_, *next_, *cancel_, *start_, *folder_, *quickInstall_;
+    ActionButton *back_, *next_, *cancel_, *start_, *folder_, *quickInstall_, *applyLeviPlan_;
     QMap<QString, QWidget *> properties_;
     QMap<QString, QWidget *> settings_;
 };

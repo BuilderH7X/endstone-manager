@@ -8,6 +8,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStringDecoder>
+#include <QtEndian>
 #include <miniz.h>
 
 #ifdef Q_OS_WIN
@@ -186,6 +187,21 @@ bool ordinaryFilePath(const QString &path)
         if (suffix == "so" || suffix == "pem" || suffix == "key" || suffix == "db" || suffix == "ldb") return false;
     }
     return true;
+}
+
+bool windowsX64Image(const QString &path, bool library)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const auto dos = file.read(64);
+    if (dos.size() != 64 || !dos.startsWith("MZ")) return false;
+    const auto offset = qFromLittleEndian<quint32>(dos.constData() + 60);
+    if (offset < 64 || offset > 1024 * 1024 || !file.seek(offset)) return false;
+    const auto pe = file.read(26);
+    return pe.size() == 26 && pe.startsWith(QByteArray("PE\0\0", 4))
+        && qFromLittleEndian<quint16>(pe.constData() + 4) == 0x8664
+        && bool(qFromLittleEndian<quint16>(pe.constData() + 22) & 0x2000) == library
+        && qFromLittleEndian<quint16>(pe.constData() + 24) == 0x20b;
 }
 
 bool pathWithoutLinks(const QString &root, const QString &relative)

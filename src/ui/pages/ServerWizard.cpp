@@ -18,6 +18,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QLockFile>
 #include <QProgressBar>
@@ -173,11 +174,11 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
         info->addRow(quickCompanion_);
         connect(setupLoader_, &QComboBox::currentIndexChanged, this, [this, notice, endstoneNotice](int index) {
             const bool levi = index == 1;
-            notice->setText(levi ? tr("Preview the official Lip dependency plan in an empty temporary folder.") : endstoneNotice);
+            notice->setText(levi ? tr("Configure a new Windows x64 server and review the official Lip installation plan.") : endstoneNotice);
             quickOptimizer_->setVisible(!levi);
             quickCompanion_->setVisible(!levi);
             next_->setVisible(!levi);
-            quickInstall_->setText(levi ? tr("Preview LeviLamina setup") : tr("Download and set up"));
+            quickInstall_->setText(levi ? tr("Configure LeviLamina") : tr("Download and set up"));
         });
 #endif
     }
@@ -295,6 +296,11 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     log_->setMaximumBlockCount(500);
     log_->setMinimumHeight(230);
     installPage->addRow(log_);
+    applyLeviPlan_ = new ActionButton(tr("Review terms and install…"), "start", true);
+    applyLeviPlan_->setAppearance(theme_, animated_);
+    applyLeviPlan_->hide();
+    installPage->addRow(applyLeviPlan_);
+    connect(applyLeviPlan_, &QPushButton::clicked, this, &ServerWizard::installLeviLamina);
     QFormLayout *done;
     formPage(steps_, &done);
     complete_ = label({}, "muted");
@@ -481,6 +487,7 @@ void ServerWizard::changeStep(int index)
     if (animated_ && isVisible() && before != index && pixels <= 4500000)
         outgoing = steps_->grab();
     steps_->setCurrentIndex(index);
+    if (index != 3) applyLeviPlan_->hide();
     stepLabel_->setText(tr("Step %1 of 5 · %2").arg(index + 1).arg(titles[index]));
     const bool create = mode_ == Mode::Create;
     if (create && (quick_ || index == 0))
@@ -489,7 +496,8 @@ void ServerWizard::changeStep(int index)
     back_->setVisible(index > 0 && index < 4);
     back_->setEnabled(index < 3);
     next_->setVisible(index != 3 && !(index == 0 && setupLoader_ && setupLoader_->currentIndex() == 1));
-    next_->setText(index == 4 ? tr("Return to servers") : (index == 2 ? tr("Apply")
+    const bool leviSetup = quick_ && setupLoader_ && setupLoader_->currentIndex() == 1;
+    next_->setText(index == 4 ? tr("Return to servers") : (index == 2 ? (leviSetup ? tr("Preview setup") : tr("Apply"))
         : (index == 0 && create ? tr("Advanced setup") : tr("Next"))));
     quickInstall_->setVisible(create && index == 0);
     if (create && index == 0) quickInstall_->setDefault(true);
@@ -539,11 +547,11 @@ void ServerWizard::advance()
         if (executable_->text().isEmpty())
             executable_->setText(ServerInstaller::endstoneCandidates(path).value(0));
         if (quick_) {
-            changeStep(3);
             if (setupLoader_ && setupLoader_->currentIndex() == 1) {
-                previewLeviLamina();
+                changeStep(2);
                 return;
             }
+            changeStep(3);
             install();
             return;
         }
@@ -585,7 +593,8 @@ void ServerWizard::advance()
         definition_.restartLimit = qobject_cast<QSpinBox *>(settings_["limit"])->value();
         definition_.autoRestart = qobject_cast<QCheckBox *>(settings_["auto"])->isChecked();
         changeStep(3);
-        install();
+        if (quick_ && setupLoader_ && setupLoader_->currentIndex() == 1) previewLeviLamina();
+        else install();
         return;
     } else if (step == 4) {
         accept();
@@ -610,8 +619,55 @@ void ServerWizard::previewLeviLamina()
         message_->setText(plan.error.isEmpty()
             ? tr("Plan verified. The selected server folder is untouched.") : plan.error);
         back_->setEnabled(true);
+        applyLeviPlan_->setVisible(plan.error.isEmpty());
     });
     worker->setFuture(QtConcurrent::run([cache] { return previewLeviLaminaSetup(cache); }));
+}
+
+void ServerWizard::installLeviLamina()
+{
+    QMessageBox terms(QMessageBox::Question, tr("Minecraft server terms"), {}, QMessageBox::Cancel, this);
+    terms.setTextFormat(Qt::RichText);
+    terms.setText(tr("Lip will install Bedrock Dedicated Server 1.26.60.6 and LeviLamina 26.60.14. "
+                     "To proceed, accept the <a href=\"https://www.minecraft.net/eula\">Minecraft EULA</a> "
+                     "and <a href=\"https://go.microsoft.com/fwlink/?LinkId=521839\">Microsoft Privacy Policy</a>."));
+    terms.setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    const auto *approve = terms.addButton(tr("Accept and install"), QMessageBox::AcceptRole);
+    terms.setDefaultButton(QMessageBox::Cancel);
+    terms.exec();
+    if (terms.clickedButton() != approve) return;
+    optionalInstallRunning_ = true;
+    applyLeviPlan_->hide();
+    back_->setEnabled(false);
+    cancel_->setEnabled(false);
+    progress_->setRange(0, 0);
+    message_->setText(tr("Installing and verifying the reviewed Windows server in a temporary folder…"));
+    const auto cache = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("runtimes");
+    const auto folder = definition_.directory;
+    const auto configuration = properties();
+    auto *worker = new QFutureWatcher<QString>(this);
+    connect(worker, &QFutureWatcher<QString>::finished, this, [this, worker] {
+        const auto error = worker->result();
+        worker->deleteLater();
+        optionalInstallRunning_ = false;
+        cancel_->setEnabled(true);
+        progress_->setRange(0, 100);
+        if (!error.isEmpty()) {
+            message_->setText(error);
+            back_->setEnabled(true);
+            return;
+        }
+        progress_->setValue(100);
+        definition_.endstone.clear();
+        definition_.leviLamina = "26.60.14";
+        definition_.minecraft = "1.26.60.6";
+        definition_.executable = QDir(definition_.directory).filePath("bedrock_server_mod.exe");
+        leviPrepared_ = true;
+        save(definition_);
+    });
+    worker->setFuture(QtConcurrent::run([cache, folder, configuration] {
+        return installLeviLaminaSetup(cache, folder, configuration, true);
+    }));
 }
 
 void ServerWizard::install()
@@ -677,7 +733,7 @@ void ServerWizard::save(ServerDefinition definition)
         message_->setText(error);
         back_->setEnabled(true);
     };
-    const bool writesProperties = mode_ != Mode::Import && mode_ != Mode::Update;
+    const bool writesProperties = mode_ != Mode::Import && mode_ != Mode::Update && !leviPrepared_;
     if (ServerManager::directoryInUse(definition.directory) && writesProperties)
         return fail(tr("Stop the existing Bedrock process before writing server configuration."));
     if (writesProperties) {
@@ -708,7 +764,7 @@ void ServerWizard::save(ServerDefinition definition)
     definition_ = std::move(definition);
     complete_->setText(tr("%1\n%2\n%3\n%4").arg(definition_.name, versionSummary(definition_),
         definition_.addressWithPort(), QDir::toNativeSeparators(definition_.directory)));
-    if (quick_) {
+    if (quick_ && !leviPrepared_) {
         complete_->setText(complete_->text() + "\n\n" + tr("Finish setup and start. Endstone will offer to download Bedrock Dedicated Server when needed."));
         start_->setText(tr("Finish setup and start"));
         if (quickOptimizer_ && quickOptimizer_->isChecked()) {
@@ -727,6 +783,7 @@ void ServerWizard::save(ServerDefinition definition)
             }
         }
     }
+    if (leviPrepared_) start_->setText(tr("Start LeviLamina server"));
     completing_ = true;
     changeStep(4);
 }

@@ -125,6 +125,9 @@ int runPhase7Workspace()
     const auto migration = loaderMigrationReport(migrationSource);
     if (!migration.contains("Blocked: the target is older") || !migration.contains("LeviLamina 26.60.14"))
         return fail("Loader migration accepted a Bedrock downgrade.");
+    if (installLeviLaminaSetup(temp.filePath("unused-cache"), root.path(), {}, false).isEmpty()
+        || QFileInfo::exists(temp.filePath("unused-cache")))
+        return fail("LeviLamina setup touched disk before terms acceptance.");
     const QByteArray reviewedPlan(
         "Dry run: would install bds 1.26.60 (3382 files)\n"
         "Dry run: would install bedrock-runtime-data 26.60.6-server.21 (1 file)\n"
