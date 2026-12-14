@@ -16,7 +16,7 @@
 #include <QtConcurrentRun>
 
 namespace {
-QString metric(const QJsonValue &value, int decimals = 0)
+QString reportValue(const QJsonValue &value, int decimals = 0)
 {
     return value.isDouble() ? QString::number(value.toDouble(), 'f', decimals) : QObject::tr("Unavailable");
 }
@@ -127,18 +127,18 @@ void OptimizationPage::refresh()
             const auto topology = evidence.value("topology").toObject();
             details << tr("Optimizer %1 · profile %2 · %3").arg(advisor_.data.value("plugin").toString().left(32),
                 advisor_.data.value("profile").toString().left(32), advisor.value("state").toString().left(48));
-            details << tr("Sampled TPS %1 · sampled MSPT %2").arg(metric(evidence.value("sampled_tps_mean"), 2),
-                metric(evidence.value("sampled_mspt_mean"), 3));
+            details << tr("Sampled TPS %1 · sampled MSPT %2").arg(reportValue(evidence.value("sampled_tps_mean"), 2),
+                reportValue(evidence.value("sampled_mspt_mean"), 3));
             details << tr("Observed bottleneck: %1").arg(advisor.value("bottleneck").toString(tr("Unavailable")).left(64));
             details << tr("Main-thread CPU: %1 · stock BDS worker activity: %2")
-                .arg(metric(evidence.value("main_thread_cpu"), 2), metric(evidence.value("worker_activity"), 2));
+                .arg(reportValue(evidence.value("main_thread_cpu"), 2), reportValue(evidence.value("worker_activity"), 2));
             details << tr("Physical cores %1 · logical processors %2 · startup affinity %3")
-                .arg(metric(topology.value("os_physical")), metric(topology.value("os_online_logical")),
-                     metric(topology.value("startup_affinity_logical")));
+                .arg(reportValue(topology.value("os_physical")), reportValue(topology.value("os_online_logical")),
+                     reportValue(topology.value("startup_affinity_logical")));
             details << tr("Reported working-set bytes %1 · private commit bytes %2")
-                .arg(metric(evidence.value("working_set_bytes")), metric(evidence.value("private_commit_bytes")));
+                .arg(reportValue(evidence.value("working_set_bytes")), reportValue(evidence.value("private_commit_bytes")));
             details << tr("Active engine modules %1 · Optimizer-created workers %2")
-                .arg(metric(optimization.value("active_engine_modules")), metric(parallel.value("optimizer_workers")));
+                .arg(reportValue(optimization.value("active_engine_modules")), reportValue(parallel.value("optimizer_workers")));
             const auto findings = advisor.value("findings").toArray();
             for (qsizetype i = 0; i < qMin<qsizetype>(8, findings.size()); ++i) {
                 const auto item = findings.at(i).toObject();
@@ -149,7 +149,7 @@ void OptimizationPage::refresh()
             for (qsizetype i = 0; i < qMin<qsizetype>(changes.size(), 3); ++i) {
                 const auto item = changes.at(i).toObject();
                 details << tr("\n%1 · %2 → %3").arg(item.value("property").toString().left(60),
-                    metric(item.value("original")), metric(item.value("proposed")))
+                    reportValue(item.value("original")), reportValue(item.value("proposed")))
                     << item.value("reason").toString().left(280) << item.value("tradeoff").toString().left(280);
             }
         } else {
