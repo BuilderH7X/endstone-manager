@@ -115,7 +115,7 @@ int main(int argc, char *argv[])
         }
         QUrl image;
         for (const auto &entry : result.entries) {
-            if (entry.id.compare("github.com/MagicStarMC/MagicStar", Qt::CaseInsensitive) == 0) {
+            if (entry.id.compare("github.com/CoralFans-Dev/CoralFans", Qt::CaseInsensitive) == 0) {
                 image = entry.thumbnail;
                 break;
             }
