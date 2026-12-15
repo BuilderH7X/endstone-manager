@@ -2,12 +2,14 @@
 #include "content/ContentTransaction.hpp"
 #include "content/Worlds.hpp"
 #include "server/ServerManager.hpp"
+#include "services/NetworkDoctor.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/SoundManager.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/ConfigurationPage.hpp"
 #include "ui/pages/GamerulesPage.hpp"
+#include "ui/pages/NetworkDoctorDialog.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -695,7 +697,30 @@ QWidget *ConfigurationWorkspace::buildSchemaSection(const QString &sectionId,
         mainCard->addAction(probeBtn);
         sectionButtons_.append(probeBtn);
 
-        auto *fwNote = label(tr("Note: editing server.properties does not configure your router port forwarding or Windows/Linux firewall rules."), "caption");
+        auto *doctorBtn = new ActionButton(tr("Open Network Doctor…"), "search");
+        doctorBtn->setObjectName("configOpenNetworkDoctorButton");
+        connect(doctorBtn, &QPushButton::clicked, this, [this] {
+            auto *srv = manager_.active();
+            auto *d = activeDraft();
+            if (!srv || !d) return;
+            auto *dialog = new NetworkDoctorDialog(manager_, srv->definition(), content::properties(d->rawBytes()), theme_, animated_, this);
+            dialog->notify = notify;
+            dialog->applyPropertiesOverride = [this](const ServerProperties &updated) {
+                if (auto *draft = activeDraft()) {
+                    draft->setProperties(updated);
+                    syncControlsFromDraft();
+                    syncRawEditorFromDraft();
+                    updateDirtyBanner();
+                    updateNetworkConflictNotice(false);
+                }
+            };
+            dialog->exec();
+            dialog->deleteLater();
+        });
+        mainCard->addAction(doctorBtn);
+        sectionButtons_.append(doctorBtn);
+
+        auto *fwNote = label(tr("Note: editing server.properties does not configure your router port forwarding or Windows/Linux firewall rules. Use Network Doctor for guided setup."), "caption");
         fwNote->setWordWrap(true);
         cardLayout->insertWidget(insertPos++, fwNote);
     }

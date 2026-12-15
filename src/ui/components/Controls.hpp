@@ -17,6 +17,7 @@ class ActionButton final : public QPushButton {
 public:
     ActionButton(const QString &text, const QString &icon = {}, bool primary = false);
     void setAppearance(const Theme &theme, bool animated);
+    void setPrimary(bool primary);
     QSize sizeHint() const override;
 
 protected:

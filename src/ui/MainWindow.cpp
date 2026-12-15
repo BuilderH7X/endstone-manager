@@ -14,6 +14,7 @@
 #include "ui/pages/DiagnosticsCenter.hpp"
 #include "ui/pages/Files.hpp"
 #include "ui/pages/MonitoringSettings.hpp"
+#include "ui/pages/NetworkDoctorDialog.hpp"
 #include "ui/pages/PerformanceWorkspace.hpp"
 #include "ui/pages/Players.hpp"
 #include "ui/pages/ReleaseInfo.hpp"
@@ -438,6 +439,14 @@ QWidget *MainWindow::makePage(Page page)
             if (!editCompanionSettings(this)) return;
             monitoring_.reload();
             showToast(tr("Companion settings saved"));
+        };
+        dashboard_->networkDoctorRequested = [this] {
+            auto *srv = manager_.active();
+            if (!srv) { showToast(tr("Select a server first to run Network Doctor.")); return; }
+            auto *dialog = new NetworkDoctorDialog(manager_, srv->definition(), {}, theme_, animationsEnabled(), this);
+            dialog->notify = [this](const QString &msg) { showToast(msg); };
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->open();
         };
         dashboard_->setServer(manager_.active());
         scroll->setWidget(dashboard_);

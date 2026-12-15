@@ -55,7 +55,14 @@
                "Gameplay":  "طريقة اللعب",
                "Network":  "الشبكة",
                "Read live values":  "قراءة القيم الحية",
-               "General":  "عام"
+               "General":  "عام",
+               "Quick presets":  "إعدادات سريعة",
+               "Copy localhost":  "نسخ localhost",
+               "Hosting mode":  "وضع الاستضافة",
+               "Run Network Doctor":  "تشغيل فاحص الشبكة",
+               "Network Doctor":  "فاحص الشبكة",
+               "Copy LAN address":  "نسخ عنوان LAN",
+               "Detect public IP":  "اكتشاف IP العام"
            },
     "fr":  {
                "Dashboard":  "Tableau de bord",
@@ -109,7 +116,14 @@
                "Save \u0026 Restart…":  "Enregistrer et redémarrer…",
                "Review \u0026 Save…":  "Examiner et enregistrer…",
                "Read live values":  "Lire les valeurs en direct",
-               "Discard":  "Annuler"
+               "Discard":  "Annuler",
+               "Quick presets":  "Préréglages rapides",
+               "Copy localhost":  "Copier localhost",
+               "Hosting mode":  "Mode d\u0027hébergement",
+               "Run Network Doctor":  "Lancer le diagnostic",
+               "Network Doctor":  "Diagnostic réseau",
+               "Copy LAN address":  "Copier l\u0027adresse LAN",
+               "Detect public IP":  "Détecter l\u0027IP publique"
            },
     "de":  {
                "Dashboard":  "Übersicht",
@@ -163,7 +177,14 @@
                "Save \u0026 Restart…":  "Speichern \u0026 neu starten…",
                "Review \u0026 Save…":  "Prüfen \u0026 speichern…",
                "Read live values":  "Live-Werte lesen",
-               "Discard":  "Verwerfen"
+               "Discard":  "Verwerfen",
+               "Quick presets":  "Schnellvorlagen",
+               "Copy localhost":  "Localhost kopieren",
+               "Hosting mode":  "Hosting-Modus",
+               "Run Network Doctor":  "Netzwerk prüfen",
+               "Network Doctor":  "Netzwerk-Doktor",
+               "Copy LAN address":  "LAN-Adresse kopieren",
+               "Detect public IP":  "Öffentliche IP erkennen"
            },
     "es":  {
                "Dashboard":  "Panel",
@@ -217,7 +238,14 @@
                "Save \u0026 Restart…":  "Guardar y reiniciar…",
                "Review \u0026 Save…":  "Revisar y guardar…",
                "Read live values":  "Leer valores en vivo",
-               "Discard":  "Descartar"
+               "Discard":  "Descartar",
+               "Quick presets":  "Preajustes rápidos",
+               "Copy localhost":  "Copiar localhost",
+               "Hosting mode":  "Modo de alojamiento",
+               "Run Network Doctor":  "Ejecutar diagnóstico",
+               "Network Doctor":  "Diagnóstico de red",
+               "Copy LAN address":  "Copiar dirección LAN",
+               "Detect public IP":  "Detectar IP pública"
            },
     "it":  {
                "Dashboard":  "Panoramica",
@@ -271,7 +299,14 @@
                "Save \u0026 Restart…":  "Salva e riavvia…",
                "Review \u0026 Save…":  "Rivedi e salva…",
                "Read live values":  "Leggi valori live",
-               "Discard":  "Scarta"
+               "Discard":  "Scarta",
+               "Quick presets":  "Preimpostazioni rapide",
+               "Copy localhost":  "Copia localhost",
+               "Hosting mode":  "Modalità hosting",
+               "Run Network Doctor":  "Esegui diagnostica",
+               "Network Doctor":  "Diagnostica rete",
+               "Copy LAN address":  "Copia indirizzo LAN",
+               "Detect public IP":  "Rileva IP pubblico"
            },
     "pt_BR":  {
                   "Dashboard":  "Painel",
@@ -325,7 +360,14 @@
                   "Save \u0026 Restart…":  "Salvar e reiniciar…",
                   "Review \u0026 Save…":  "Revisar e salvar…",
                   "Read live values":  "Ler valores ao vivo",
-                  "Discard":  "Descartar"
+                  "Discard":  "Descartar",
+                  "Quick presets":  "Predefinições rápidas",
+                  "Copy localhost":  "Copiar localhost",
+                  "Hosting mode":  "Modo de hospedagem",
+                  "Run Network Doctor":  "Executar diagnóstico",
+                  "Network Doctor":  "Diagnóstico de rede",
+                  "Copy LAN address":  "Copiar endereço LAN",
+                  "Detect public IP":  "Detectar IP público"
               },
     "ru":  {
                "Dashboard":  "Панель управления",
@@ -379,7 +421,14 @@
                "Save \u0026 Restart…":  "Сохранить и перезапустить…",
                "Review \u0026 Save…":  "Проверить и сохранить…",
                "Read live values":  "Прочитать текущие значения",
-               "Discard":  "Отменить"
+               "Discard":  "Отменить",
+               "Quick presets":  "Быстрые профили",
+               "Copy localhost":  "Копировать localhost",
+               "Hosting mode":  "Режим хостинга",
+               "Run Network Doctor":  "Запустить диагностику",
+               "Network Doctor":  "Диагностика сети",
+               "Copy LAN address":  "Копировать LAN-адрес",
+               "Detect public IP":  "Определить внешний IP"
            },
     "ja":  {
                "Dashboard":  "ダッシュボード",
@@ -433,7 +482,14 @@
                "Save \u0026 Restart…":  "保存して再起動…",
                "Review \u0026 Save…":  "確認して保存…",
                "Read live values":  "ライブ値を読み取る",
-               "Discard":  "破棄"
+               "Discard":  "破棄",
+               "Quick presets":  "クイックプリセット",
+               "Copy localhost":  "localhostをコピー",
+               "Hosting mode":  "ホスティングモード",
+               "Run Network Doctor":  "ネットワーク診断を実行",
+               "Network Doctor":  "ネットワーク診断",
+               "Copy LAN address":  "LANアドレスをコピー",
+               "Detect public IP":  "グローバルIPを検出"
            },
     "ko":  {
                "Dashboard":  "대시보드",
@@ -487,7 +543,14 @@
                "Save \u0026 Restart…":  "저장 후 재시작…",
                "Review \u0026 Save…":  "검토 및 저장…",
                "Read live values":  "실시간 값 읽기",
-               "Discard":  "취소"
+               "Discard":  "취소",
+               "Quick presets":  "빠른 프리셋",
+               "Copy localhost":  "localhost 복사",
+               "Hosting mode":  "호스팅 모드",
+               "Run Network Doctor":  "네트워크 진단 실행",
+               "Network Doctor":  "네트워크 진단",
+               "Copy LAN address":  "LAN 주소 복사",
+               "Detect public IP":  "공인 IP 감지"
            },
     "zh_CN":  {
                   "Dashboard":  "概览",
@@ -541,7 +604,14 @@
                   "Save \u0026 Restart…":  "保存并重启…",
                   "Review \u0026 Save…":  "检查并保存…",
                   "Read live values":  "读取实时值",
-                  "Discard":  "放弃"
+                  "Discard":  "放弃",
+                  "Quick presets":  "快速预设",
+                  "Copy localhost":  "复制 localhost",
+                  "Hosting mode":  "托管模式",
+                  "Run Network Doctor":  "运行网络诊断",
+                  "Network Doctor":  "网络诊断",
+                  "Copy LAN address":  "复制局域网地址",
+                  "Detect public IP":  "检测公网 IP"
               },
     "zh_TW":  {
                   "Dashboard":  "總覽",
@@ -595,6 +665,13 @@
                   "Save \u0026 Restart…":  "儲存並重啟…",
                   "Review \u0026 Save…":  "檢查並儲存…",
                   "Read live values":  "讀取即時值",
-                  "Discard":  "捨棄"
+                  "Discard":  "捨棄",
+                  "Quick presets":  "快速預設",
+                  "Copy localhost":  "複製 localhost",
+                  "Hosting mode":  "託管模式",
+                  "Run Network Doctor":  "執行網路診斷",
+                  "Network Doctor":  "網路診斷",
+                  "Copy LAN address":  "複製區網位址",
+                  "Detect public IP":  "偵測公網 IP"
               }
 }

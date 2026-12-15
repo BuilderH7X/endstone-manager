@@ -134,6 +134,9 @@ int runPhase1SmokeTest(const QString &fixture)
                 QApplication::processEvents();
                 if (!dialog->grab().save(screenshots.filePath(QString::fromLatin1(action) + ".png")))
                     return false;
+                if (QString::fromLatin1(action) == "createServer"
+                    && !dialog->grab().save(screenshots.filePath("v1.2.0-wizard-dark.png")))
+                    return false;
             }
             auto *next = dialog->findChild<QPushButton *>("wizardNext");
             dialog->findChild<QLineEdit *>("wizardName")->setText(QFileInfo(path).fileName());
@@ -338,6 +341,17 @@ int runPhase1SmokeTest(const QString &fixture)
         settleTransition();
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-config-network-dark.png")))
             return fail("could not capture Configuration Network dark screenshot");
+        if (capture) {
+            if (auto *docBtn = window.findChild<QPushButton *>("configOpenNetworkDoctorButton")) {
+                QTimer::singleShot(120, &window, [&] {
+                    if (auto *nd = window.findChild<QDialog *>("networkDoctorDialog")) {
+                        nd->grab().save(screenshots.filePath("v1.2.0-network-doctor-dark.png"));
+                        nd->reject();
+                    }
+                });
+                docBtn->click();
+            }
+        }
         configTabs->setCurrentId("advanced", true);
         settleTransition();
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-config-advanced-dark.png")))
@@ -391,6 +405,20 @@ int runPhase1SmokeTest(const QString &fixture)
             QApplication::processEvents();
             if (!window.grab().save(screenshots.filePath("v1.2.0-config-general-light.png")))
                 return fail("could not capture Configuration General light screenshot");
+            if (auto *cfgTabsLight = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("configurationSectionTabs"))) {
+                cfgTabsLight->setCurrentId("network", true);
+                QApplication::processEvents();
+                if (auto *docBtn = window.findChild<QPushButton *>("configOpenNetworkDoctorButton")) {
+                    QTimer::singleShot(120, &window, [&] {
+                        if (auto *nd = window.findChild<QDialog *>("networkDoctorDialog")) {
+                            nd->grab().save(screenshots.filePath("v1.2.0-network-doctor-light.png"));
+                            nd->reject();
+                        }
+                    });
+                    docBtn->click();
+                }
+                cfgTabsLight->setCurrentId("general", true);
+            }
             window.findChild<QToolButton *>("contentNav")->click();
             contentTabs->setCurrentId("addons", true);
             QApplication::processEvents();

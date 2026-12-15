@@ -351,6 +351,9 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     moreMenu->addAction(tr("Companion settings…"), this, [this] {
         if (companionRequested) companionRequested();
     });
+    moreMenu->addAction(tr("Network Doctor…"), this, [this] {
+        if (networkDoctorRequested) networkDoctorRequested();
+    });
     moreMenu->addAction(tr("Alert thresholds…"), this, [this] {
         if (server_ && configureAlerts) configureAlerts(server_->definition().id);
     });

@@ -84,6 +84,13 @@ void ActionButton::setAppearance(const Theme &theme, bool animated)
     update();
 }
 
+void ActionButton::setPrimary(bool primary)
+{
+    if (primary_ == primary) return;
+    primary_ = primary;
+    update();
+}
+
 QSize ActionButton::sizeHint() const
 {
     return {fontMetrics().horizontalAdvance(text()) + (iconName_.isEmpty() ? 28 : 50), 35};
@@ -93,8 +100,9 @@ void ActionButton::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
+    const QColor primaryText = theme_.accent.lightnessF() < 0.45 ? QColor{"#ffffff"} : QColor{"#081810"};
     const QColor foreground = !isEnabled() ? theme_.muted
-        : (primary_ ? QColor{"#081810"} : theme_.text);
+        : (primary_ ? primaryText : theme_.text);
     QColor fill = theme_.inset;
     if (isEnabled()) {
         fill = primary_ ? blend(theme_.accent, theme_.hoverAccent, hoverAmount_)

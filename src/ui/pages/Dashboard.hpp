@@ -39,6 +39,7 @@ public:
     std::function<void()> serversRequested;
     std::function<void()> filesRequested;
     std::function<void()> companionRequested;
+    std::function<void()> networkDoctorRequested;
     std::function<void(const QString &)> notify;
     std::function<void(const QString &)> configureAlerts;
 
