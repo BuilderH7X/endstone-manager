@@ -488,6 +488,10 @@ QWidget *MainWindow::makePage(Page page)
         configWorkspace_ = new ConfigurationWorkspace(manager_);
         configWorkspace_->setAppearance(theme_, animationsEnabled());
         configWorkspace_->openAdvancedFiles = [this] { openFilesDialog(); };
+        configWorkspace_->openWorlds = [this] { navigate(Page::Worlds, QStringLiteral("worlds")); };
+        configWorkspace_->openPlayers = [this] { navigate(Page::Players); };
+        configWorkspace_->openOptimization = [this] { navigate(Page::Performance, QStringLiteral("optimization")); };
+        configWorkspace_->notify = [this](const QString &text) { showToast(text); };
         return configWorkspace_;
     }
     if (page == Page::Worlds) {
@@ -866,6 +870,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
     if (serversPage_ && serversPage_->operationInProgress()) {
         event->ignore();
         showToast(tr("Finish or cancel the server operation before closing."));
+        return;
+    }
+    if (configWorkspace_ && !configWorkspace_->confirmBeforeClose(this)) {
+        event->ignore();
         return;
     }
     if (!manager_.busy()) {

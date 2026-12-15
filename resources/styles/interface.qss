@@ -63,6 +63,16 @@ QToolButton#closeButton:hover { background: @ERROR@; }
 QComboBox { background: @INSET@; border: 1px solid @BORDER@; border-radius: 6px; padding: 6px 10px; min-width: 105px; }
 QComboBox:hover, QComboBox:focus { border-color: @ACCENT@; }
 QComboBox QAbstractItemView { background: @CARD@; border: 1px solid @BORDER@; selection-background-color: @SELECTION@; selection-color: @TEXT@; }
+QSpinBox { background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 6px; padding: 5px 8px; }
+QSpinBox:hover, QSpinBox:focus { border-color: @ACCENT@; }
+QFrame#card QLineEdit, QFrame#card QSpinBox {
+    background: @INSET@;
+    color: @TEXT@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    padding: 5px 9px;
+}
+QFrame#card QLineEdit:focus, QFrame#card QSpinBox:focus { border-color: @ACCENT@; }
 QLineEdit, QPlainTextEdit { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12px; background: transparent; border: 0; }
 QLineEdit:focus { border-bottom: 1px solid @ACCENT@; }
 QScrollArea { background: transparent; border: 0; }
@@ -181,10 +191,22 @@ QFrame#marketplaceCard {
 QFrame#marketplaceCard:hover {
     border-color: @ACCENT@;
 }
-QLineEdit#marketplaceSearchEdit, QLineEdit#pluginsSearchInput, QLineEdit#addonsSearchInput {
+QLineEdit#marketplaceSearchEdit, QLineEdit#pluginsSearchInput, QLineEdit#addonsSearchInput, QLineEdit#configSearchInput, QLineEdit#gamerulesSearchInput, QLineEdit#configRawFindInput {
     background: @INSET@;
     border: 1px solid @BORDER@;
     border-radius: 7px;
     padding: 6px 10px;
 }
-QLineEdit#marketplaceSearchEdit:focus, QLineEdit#pluginsSearchInput:focus, QLineEdit#addonsSearchInput:focus { border-color: @ACCENT@; }
+QLineEdit#marketplaceSearchEdit:focus, QLineEdit#pluginsSearchInput:focus, QLineEdit#addonsSearchInput:focus, QLineEdit#configSearchInput:focus, QLineEdit#gamerulesSearchInput:focus, QLineEdit#configRawFindInput:focus { border-color: @ACCENT@; }
+QFrame#configDirtyBar {
+    background: @CARD@;
+    border: 1px solid @ACCENT@;
+    border-radius: 9px;
+}
+QPlainTextEdit#configRawEditor {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 8px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 13px;
+}

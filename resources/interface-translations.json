@@ -4,7 +4,6 @@
                "Console":  "وحدة التحكم",
                "Servers":  "الخوادم",
                "Players":  "اللاعبون",
-               "Performance":  "الأداء",
                "Content":  "المحتوى",
                "Plugins":  "المكونات الإضافية",
                "Plugins \u0026 Mods":  "المكونات والتعديلات",
@@ -46,7 +45,17 @@
                "Back to content":  "العودة إلى المحتوى",
                "Select multiple":  "تحديد متعدد",
                "Built-in Minecraft BDS":  "حزمة Minecraft BDS مدمجة",
-               "Compact table":  "جدول مضغوط"
+               "Compact table":  "جدول مضغوط",
+               "Save \u0026 Restart…":  "حفظ وإعادة تشغيل…",
+               "Advanced":  "متقدم",
+               "Performance":  "الأداء",
+               "Discard":  "تجاهل",
+               "Review \u0026 Save…":  "مراجعة وحفظ…",
+               "History":  "السجل",
+               "Gameplay":  "طريقة اللعب",
+               "Network":  "الشبكة",
+               "Read live values":  "قراءة القيم الحية",
+               "General":  "عام"
            },
     "fr":  {
                "Dashboard":  "Tableau de bord",
@@ -95,7 +104,12 @@
                "Back to content":  "Retour au contenu",
                "Select multiple":  "Sélection multiple",
                "Built-in Minecraft BDS":  "Minecraft BDS intégré",
-               "Compact table":  "Tableau compact"
+               "Compact table":  "Tableau compact",
+               "History":  "Historique",
+               "Save \u0026 Restart…":  "Enregistrer et redémarrer…",
+               "Review \u0026 Save…":  "Examiner et enregistrer…",
+               "Read live values":  "Lire les valeurs en direct",
+               "Discard":  "Annuler"
            },
     "de":  {
                "Dashboard":  "Übersicht",
@@ -144,7 +158,12 @@
                "Back to content":  "Zurück zu den Inhalten",
                "Select multiple":  "Mehrfachauswahl",
                "Built-in Minecraft BDS":  "Integriertes Minecraft BDS",
-               "Compact table":  "Kompakte Tabelle"
+               "Compact table":  "Kompakte Tabelle",
+               "History":  "Verlauf",
+               "Save \u0026 Restart…":  "Speichern \u0026 neu starten…",
+               "Review \u0026 Save…":  "Prüfen \u0026 speichern…",
+               "Read live values":  "Live-Werte lesen",
+               "Discard":  "Verwerfen"
            },
     "es":  {
                "Dashboard":  "Panel",
@@ -193,7 +212,12 @@
                "Back to content":  "Volver al contenido",
                "Select multiple":  "Selección múltiple",
                "Built-in Minecraft BDS":  "Minecraft BDS integrado",
-               "Compact table":  "Tabla compacta"
+               "Compact table":  "Tabla compacta",
+               "History":  "Historial",
+               "Save \u0026 Restart…":  "Guardar y reiniciar…",
+               "Review \u0026 Save…":  "Revisar y guardar…",
+               "Read live values":  "Leer valores en vivo",
+               "Discard":  "Descartar"
            },
     "it":  {
                "Dashboard":  "Panoramica",
@@ -242,7 +266,12 @@
                "Back to content":  "Torna ai contenuti",
                "Select multiple":  "Selezione multipla",
                "Built-in Minecraft BDS":  "Minecraft BDS integrato",
-               "Compact table":  "Tabella compatta"
+               "Compact table":  "Tabella compatta",
+               "History":  "Cronologia",
+               "Save \u0026 Restart…":  "Salva e riavvia…",
+               "Review \u0026 Save…":  "Rivedi e salva…",
+               "Read live values":  "Leggi valori live",
+               "Discard":  "Scarta"
            },
     "pt_BR":  {
                   "Dashboard":  "Painel",
@@ -291,7 +320,12 @@
                   "Back to content":  "Voltar ao conteúdo",
                   "Select multiple":  "Seleção múltipla",
                   "Built-in Minecraft BDS":  "Minecraft BDS integrado",
-                  "Compact table":  "Tabela compacta"
+                  "Compact table":  "Tabela compacta",
+                  "History":  "Histórico",
+                  "Save \u0026 Restart…":  "Salvar e reiniciar…",
+                  "Review \u0026 Save…":  "Revisar e salvar…",
+                  "Read live values":  "Ler valores ao vivo",
+                  "Discard":  "Descartar"
               },
     "ru":  {
                "Dashboard":  "Панель управления",
@@ -340,7 +374,12 @@
                "Back to content":  "Назад к контенту",
                "Select multiple":  "Выбрать несколько",
                "Built-in Minecraft BDS":  "Встроенный Minecraft BDS",
-               "Compact table":  "Компактная таблица"
+               "Compact table":  "Компактная таблица",
+               "History":  "История",
+               "Save \u0026 Restart…":  "Сохранить и перезапустить…",
+               "Review \u0026 Save…":  "Проверить и сохранить…",
+               "Read live values":  "Прочитать текущие значения",
+               "Discard":  "Отменить"
            },
     "ja":  {
                "Dashboard":  "ダッシュボード",
@@ -389,7 +428,12 @@
                "Back to content":  "コンテンツに戻る",
                "Select multiple":  "複数選択",
                "Built-in Minecraft BDS":  "組み込み Minecraft BDS",
-               "Compact table":  "コンパクト表"
+               "Compact table":  "コンパクト表",
+               "History":  "履歴",
+               "Save \u0026 Restart…":  "保存して再起動…",
+               "Review \u0026 Save…":  "確認して保存…",
+               "Read live values":  "ライブ値を読み取る",
+               "Discard":  "破棄"
            },
     "ko":  {
                "Dashboard":  "대시보드",
@@ -438,7 +482,12 @@
                "Back to content":  "콘텐츠로 돌아가기",
                "Select multiple":  "다중 선택",
                "Built-in Minecraft BDS":  "내장 Minecraft BDS",
-               "Compact table":  "간단한 표"
+               "Compact table":  "간단한 표",
+               "History":  "기록",
+               "Save \u0026 Restart…":  "저장 후 재시작…",
+               "Review \u0026 Save…":  "검토 및 저장…",
+               "Read live values":  "실시간 값 읽기",
+               "Discard":  "취소"
            },
     "zh_CN":  {
                   "Dashboard":  "概览",
@@ -487,7 +536,12 @@
                   "Back to content":  "返回内容",
                   "Select multiple":  "多选",
                   "Built-in Minecraft BDS":  "内置 Minecraft BDS",
-                  "Compact table":  "紧凑表格"
+                  "Compact table":  "紧凑表格",
+                  "History":  "历史记录",
+                  "Save \u0026 Restart…":  "保存并重启…",
+                  "Review \u0026 Save…":  "检查并保存…",
+                  "Read live values":  "读取实时值",
+                  "Discard":  "放弃"
               },
     "zh_TW":  {
                   "Dashboard":  "總覽",
@@ -536,6 +590,11 @@
                   "Back to content":  "返回內容",
                   "Select multiple":  "多選",
                   "Built-in Minecraft BDS":  "內建 Minecraft BDS",
-                  "Compact table":  "精簡表格"
+                  "Compact table":  "精簡表格",
+                  "History":  "歷史紀錄",
+                  "Save \u0026 Restart…":  "儲存並重啟…",
+                  "Review \u0026 Save…":  "檢查並儲存…",
+                  "Read live values":  "讀取即時值",
+                  "Discard":  "捨棄"
               }
 }

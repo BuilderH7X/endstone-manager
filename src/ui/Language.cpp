@@ -38,7 +38,8 @@ QString InterfaceTranslator::translate(const char *context, const char *sourceTe
     if (scope != "Navigation" && scope != "QWidget" && scope != "GamerulesPage"
         && scope != "DiagnosticsCenter" && scope != "Marketplace"
         && scope != "MarketplaceSecurity" && scope != "MarketplaceProviders"
-        && scope != "ContentProvenance" && scope != "DependencyGraph" && scope != "ContentPage")
+        && scope != "ContentProvenance" && scope != "DependencyGraph" && scope != "ContentPage"
+        && scope != "ConfigSchema" && scope != "ConfigurationWorkspace" && scope != "ConfigurationPage")
         return {};
     return messages_.value(QString::fromUtf8(sourceText));
 }

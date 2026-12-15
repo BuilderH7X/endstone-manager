@@ -326,10 +326,24 @@ int runPhase1SmokeTest(const QString &fixture)
 
         window.findChild<QToolButton *>("configurationNav")->click();
         settleTransition();
+        auto *configTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("configurationSectionTabs"));
+        if (!configTabs) return fail("Configuration section tabs missing");
         auto *advFilesBtn = window.findChild<QPushButton *>("openAdvancedFilesButton");
         if (!advFilesBtn) return fail("Contextual advanced file browser button is missing");
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-configuration-workspace.png")))
             return fail("could not capture Configuration workspace");
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-config-general-dark.png")))
+            return fail("could not capture Configuration General dark screenshot");
+        configTabs->setCurrentId("network", true);
+        settleTransition();
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-config-network-dark.png")))
+            return fail("could not capture Configuration Network dark screenshot");
+        configTabs->setCurrentId("advanced", true);
+        settleTransition();
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-config-advanced-dark.png")))
+            return fail("could not capture Configuration Advanced dark screenshot");
+        configTabs->setCurrentId("general", true);
+        settleTransition();
         advFilesBtn->click();
         auto *filesDialog = window.findChild<QDialog *>("advancedFilesDialog");
         if (!filesDialog || !waitFor([=] { return filesDialog->isVisible(); }))
@@ -373,6 +387,10 @@ int runPhase1SmokeTest(const QString &fixture)
         toggle->click();
 
         if (capture) {
+            window.findChild<QToolButton *>("configurationNav")->click();
+            QApplication::processEvents();
+            if (!window.grab().save(screenshots.filePath("v1.2.0-config-general-light.png")))
+                return fail("could not capture Configuration General light screenshot");
             window.findChild<QToolButton *>("contentNav")->click();
             contentTabs->setCurrentId("addons", true);
             QApplication::processEvents();
@@ -496,5 +514,9 @@ int runPhase1SmokeTest(const QString &fixture)
         if (capture && !reopened.grab().save(screenshots.filePath("v1.2.0-marketplace-rtl.png")))
             return fail("Marketplace RTL screenshot failed");
     }
+    reopened.findChild<QToolButton *>("configurationNav")->click();
+    QApplication::processEvents();
+    if (capture && !reopened.grab().save(screenshots.filePath("v1.2.0-config-general-rtl.png")))
+        return fail("Configuration General RTL screenshot failed");
     return 0;
 }

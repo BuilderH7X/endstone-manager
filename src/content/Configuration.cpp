@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSet>
@@ -31,8 +32,45 @@ bool editable(const QString &relative)
     if (relative == serverFile) return true;
     const auto extension = QFileInfo(relative).suffix().toLower();
     static const QSet<QString> supported{"json", "yaml", "yml", "toml", "ini", "properties", "txt", "conf", "cfg"};
-    return relative.startsWith("plugins/") && !relative.startsWith("plugins/.local/") && supported.contains(extension);
+    if (!supported.contains(extension)) return false;
+    if (relative.startsWith("plugins/.local/") || relative.startsWith("config/.local/") || relative.startsWith("mods/.local/"))
+        return false;
+    return relative.startsWith("plugins/") || relative.startsWith("config/") || relative.startsWith("mods/");
 }
+}
+
+bool isValidLiteralIp(const QString &value)
+{
+    const QString trimmed = value.trimmed();
+    if (trimmed.isEmpty()) return true;
+    QHostAddress address;
+    return address.setAddress(trimmed);
+}
+
+bool isValidUdpPortSpec(const QString &spec)
+{
+    const QString trimmed = spec.trimmed();
+    if (trimmed.isEmpty()) return true;
+    const QStringList parts = trimmed.split(',');
+    for (const QString &rawPart : parts) {
+        const QString part = rawPart.trimmed();
+        if (part.isEmpty()) return false;
+        const int dash = part.indexOf('-');
+        if (dash >= 0) {
+            if (part.indexOf('-', dash + 1) >= 0) return false;
+            bool okStart = false, okEnd = false;
+            const int start = part.left(dash).trimmed().toInt(&okStart);
+            const int end = part.mid(dash + 1).trimmed().toInt(&okEnd);
+            if (!okStart || !okEnd || start < 1 || end > 65535 || start > end)
+                return false;
+        } else {
+            bool ok = false;
+            const int port = part.toInt(&ok);
+            if (!ok || port < 1 || port > 65535)
+                return false;
+        }
+    }
+    return true;
 }
 
 ConfigFile readConfig(const QString &root, const QString &relative, bool allowMissing)
@@ -65,12 +103,81 @@ ServerProperties properties(const QByteArray &bytes)
     return values;
 }
 
+QList<DuplicateKeyFinding> findDuplicateKeys(const QByteArray &data)
+{
+    QMap<QString, DuplicateKeyFinding> seen;
+    QStringList order;
+    auto text = QString::fromUtf8(data);
+    if (text.startsWith(QChar::ByteOrderMark)) text.remove(0, 1);
+    const auto lines = text.split('\n');
+    for (int i = 0; i < lines.size(); ++i) {
+        const auto &line = lines.at(i);
+        const auto property = key(line);
+        if (property.isEmpty()) continue;
+        if (!seen.contains(property)) {
+            seen.insert(property, DuplicateKeyFinding{property, {}, {}});
+            order.append(property);
+        }
+        auto &entry = seen[property];
+        entry.lineNumbers.append(i + 1);
+        entry.values.append(line.sliced(line.indexOf('=') + 1).trimmed());
+    }
+    QList<DuplicateKeyFinding> duplicates;
+    for (const auto &name : order) {
+        const auto &entry = seen.value(name);
+        if (entry.lineNumbers.size() > 1)
+            duplicates.append(entry);
+    }
+    return duplicates;
+}
+
+QByteArray deduplicateKeys(const QByteArray &data, const QMap<QString, QString> &resolvedValues)
+{
+    static const QByteArray utf8Bom("\xEF\xBB\xBF", 3);
+    const bool hasBom = data.startsWith(utf8Bom);
+    auto text = QString::fromUtf8(hasBom ? data.mid(3) : data);
+    if (text.startsWith(QChar::ByteOrderMark)) text.remove(0, 1);
+    auto lines = text.split('\n');
+    const auto duplicates = findDuplicateKeys(data);
+    QSet<QString> targetKeys;
+    for (const auto &dup : duplicates) {
+        if (resolvedValues.contains(dup.key))
+            targetKeys.insert(dup.key);
+    }
+    if (targetKeys.isEmpty()) return data;
+
+    QSet<QString> keptFirst;
+    QStringList rebuilt;
+    rebuilt.reserve(lines.size());
+    for (const auto &line : lines) {
+        const auto property = key(line);
+        if (property.isEmpty() || !targetKeys.contains(property)) {
+            rebuilt.append(line);
+            continue;
+        }
+        if (!keptFirst.contains(property)) {
+            keptFirst.insert(property);
+            const auto offset = line.indexOf('=') + 1;
+            const auto remainingText = line.sliced(offset);
+            int spacing = 0;
+            while (spacing < remainingText.size() && (remainingText[spacing] == ' ' || remainingText[spacing] == '\t'))
+                ++spacing;
+            const auto chosen = resolvedValues.value(property);
+            rebuilt.append(line.left(offset + spacing) + chosen + (line.endsWith('\r') ? QStringLiteral("\r") : QString{}));
+        }
+    }
+    QByteArray out = rebuilt.join('\n').toUtf8();
+    if (hasBom) out.prepend(utf8Bom);
+    return out;
+}
+
 QByteArray patchProperties(const QByteArray &bytes, const ServerProperties &changes)
 {
+    static const QByteArray utf8Bom("\xEF\xBB\xBF", 3);
     auto remaining = changes;
-    auto text = QString::fromUtf8(bytes);
-    const bool hasBom = text.startsWith(QChar::ByteOrderMark);
-    if (hasBom) text.remove(0, 1);
+    const bool hasBom = bytes.startsWith(utf8Bom);
+    auto text = QString::fromUtf8(hasBom ? bytes.mid(3) : bytes);
+    if (text.startsWith(QChar::ByteOrderMark)) text.remove(0, 1);
     const bool crlf = text.contains("\r\n");
     auto lines = text.split('\n');
     for (auto &line : lines) {
@@ -94,9 +201,9 @@ QByteArray patchProperties(const QByteArray &bytes, const ServerProperties &chan
             lines.append(it.key() + '=' + it.value() + (crlf ? "\r" : ""));
         lines.append(QString{});
     }
-    text = lines.join('\n');
-    if (hasBom) text.prepend(QChar::ByteOrderMark);
-    return text.toUtf8();
+    QByteArray out = lines.join('\n').toUtf8();
+    if (hasBom) out.prepend(utf8Bom);
+    return out;
 }
 
 QString validateConfig(const QString &relative, const QByteArray &data)
@@ -120,7 +227,7 @@ QString validateConfig(const QString &relative, const QByteArray &data)
     }
     if (format == "toml") {
         try {
-            toml::parse(std::string_view(data.constData(), size_t(data.size())));
+            (void)toml::parse(std::string_view(data.constData(), size_t(data.size())));
         } catch (const toml::parse_error &error) {
             return QStringLiteral("TOML syntax error at line %1, column %2.").arg(error.source().begin.line).arg(error.source().begin.column);
         }
@@ -158,9 +265,15 @@ QString validateConfig(const QString &relative, const QByteArray &data)
     if (const auto error = range("tick-distance", 4, 12); !error.isEmpty()) return error;
     if (const auto error = range("max-threads", 0, 1024); !error.isEmpty()) return error;
     if (const auto error = range("player-idle-timeout", 0, 1440); !error.isEmpty()) return error;
-    for (const auto &name : {"allow-cheats", "online-mode", "allow-list", "enable-lan-visibility", "texturepack-required"})
+    if (const auto error = range("compression-threshold", 0, 65535); !error.isEmpty()) return error;
+    for (const auto &name : {"allow-cheats", "force-gamemode", "online-mode", "allow-list",
+                             "enable-lan-visibility", "texturepack-required", "correct-player-movement",
+                             "server-authoritative-block-breaking", "content-log-file-enabled",
+                             "content-log-console-output-enabled", "emit-server-telemetry",
+                             "disable-player-interaction"}) {
         if (values.contains(name) && values.value(name) != "true" && values.value(name) != "false")
             return QStringLiteral("%1 must be true or false.").arg(name);
+    }
     const auto enumeration = [&](const QString &name, const QStringList &choices) {
         return values.contains(name) && !choices.contains(values.value(name));
     };
@@ -168,6 +281,20 @@ QString validateConfig(const QString &relative, const QByteArray &data)
         || enumeration("difficulty", {"peaceful","easy","normal","hard"})
         || enumeration("default-player-permission-level", {"visitor","member","operator"}))
         return QStringLiteral("Game mode, difficulty, or player permission level has an invalid value.");
+    if (enumeration("transport", {"raknet", "nethernet"}))
+        return QStringLiteral("transport must be raknet or nethernet.");
+    if (enumeration("compression-algorithm", {"zlib", "snappy"}))
+        return QStringLiteral("compression-algorithm must be zlib or snappy.");
+    if (enumeration("server-authoritative-movement", {"client-auth", "server-auth", "server-auth-with-rewind"}))
+        return QStringLiteral("server-authoritative-movement must be client-auth, server-auth, or server-auth-with-rewind.");
+    if (enumeration("chat-restriction", {"None", "Dropped", "Disabled"}))
+        return QStringLiteral("chat-restriction must be None, Dropped, or Disabled.");
+    if (values.contains("server-ip") && !isValidLiteralIp(values.value("server-ip")))
+        return QStringLiteral("server-ip must be blank or a valid literal IPv4/IPv6 address.");
+    if (values.contains("server-public-ip") && !isValidLiteralIp(values.value("server-public-ip")))
+        return QStringLiteral("server-public-ip must be blank or a literal IP address (do not enter a hostname or DuckDNS domain).");
+    if (values.contains("server-udp-ports") && !isValidUdpPortSpec(values.value("server-udp-ports")))
+        return QStringLiteral("server-udp-ports must contain valid ports or port ranges between 1 and 65535 (e.g. 19132 or 19132-19134).");
     return {};
 }
 
