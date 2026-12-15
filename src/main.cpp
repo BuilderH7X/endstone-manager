@@ -37,6 +37,7 @@ int runPhase12Configuration();
 int runPhase13SetupNetwork();
 int runPhase14Performance();
 int runPhase15CompanionLip();
+int runPhase16CompatibilityBridge();
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -193,6 +194,8 @@ int main(int argc, char *argv[])
         return runPhase14Performance();
     if (arguments.value(1) == "--companion-lip-test")
         return runPhase15CompanionLip();
+    if (arguments.value(1) == "--compatibility-bridge-test")
+        return runPhase16CompatibilityBridge();
 #endif
 
     const QSettings settings;

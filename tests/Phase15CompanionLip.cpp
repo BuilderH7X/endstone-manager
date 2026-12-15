@@ -53,7 +53,8 @@ int runPhase15CompanionLip()
         || !validateLipPackageSpec("github.com/EndstoneMC/LeviStone#win-x64", &err)) {
         return failPhase7("Valid Lip package spec rejected: " + err);
     }
-    for (const QString &bad : {"--dry-run", "github.com/foo/../bar", "github.com/foo/bar;calc", "arbitrary-pkg", ""}) {
+    for (const char *raw : {"--dry-run", "github.com/foo/../bar", "github.com/foo/bar;calc", "arbitrary-pkg", ""}) {
+        const QString bad = QString::fromLatin1(raw);
         if (validateLipPackageSpec(bad, &err))
             return failPhase7("Unsafe Lip spec accepted: " + bad);
     }

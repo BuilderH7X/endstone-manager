@@ -3,6 +3,7 @@
 #include "content/PackageArchive.hpp"
 #include "marketplace/MarketplaceModels.hpp"
 #include "services/CompanionInstaller.hpp"
+#include "services/CompatibilityBridge.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -285,6 +286,11 @@ void inspectDll(PluginInfo &info)
             }
     }
     if (!found) {
+        const auto pe = bridge_research::inspectPe64Bytes(bytes);
+        if (pe.looksLikeLeviLaminaMod()) {
+            info.compatibility = QStringLiteral("Blocked (LeviLamina Native Binary)");
+            info.warnings.append(QStringLiteral("Unmodified LeviLamina native DLLs remain disabled on Endstone until runtime, allocator, and hook ABI gates pass."));
+        }
         info.error = QStringLiteral("The DLL has no exported Endstone plugin entry point.");
         return;
     }
