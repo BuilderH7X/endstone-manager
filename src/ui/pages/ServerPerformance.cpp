@@ -82,6 +82,18 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     pause->setCheckable(true);
     pause->setToolTip(tr("Pause the display while measurements continue."));
     selections->addWidget(pause);
+    auto *cadence = new QComboBox;
+    cadence->setObjectName("performanceRenderCadence");
+    cadence->setAccessibleName(tr("Chart render cadence"));
+    cadence->addItem(tr("Render: 250 ms"), 250);
+    cadence->addItem(tr("Render: 500 ms"), 500);
+    cadence->addItem(tr("Render: 1,000 ms"), 1000);
+    selections->addWidget(cadence);
+    auto *exportCsv = new ActionButton(tr("Export CSV…"), "files");
+    exportCsv->setObjectName("performanceExportCsv");
+    selections->addWidget(exportCsv);
+    auto *resetZoomBtn = new ActionButton(tr("Reset zoom"), "search");
+    selections->addWidget(resetZoomBtn);
     connect(pause, &QPushButton::toggled, this, [this, pause](bool paused) {
         displayPaused_ = paused;
         renderTimer_.stop();
@@ -89,6 +101,20 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
         range_->setEnabled(!paused);
         metric_->setEnabled(!paused);
         if (!paused && isVisible()) refresh();
+    });
+    connect(cadence, &QComboBox::currentIndexChanged, this, [this, cadence] {
+        renderTimer_.setInterval(cadence->currentData().toInt());
+    });
+    connect(resetZoomBtn, &QPushButton::clicked, this, [this] {
+        tps_->resetZoom();
+        mspt_->resetZoom();
+    });
+    connect(exportCsv, &QPushButton::clicked, this, [this] {
+        const auto path = QFileDialog::getSaveFileName(this, tr("Export graph telemetry CSV"), "telemetry.csv", tr("CSV (*.csv)"));
+        if (path.isEmpty()) return;
+        QString err;
+        if (!tps_->exportCsv(path, &err))
+            QMessageBox::warning(this, tr("Export failed"), err);
     });
     selections->addStretch();
     layout->addLayout(selections);
@@ -232,6 +258,14 @@ void ServerPerformance::refresh()
     tps_->setSamples(gameplay ? history : (data ? data->history : empty), now, seconds, gameplay ? 5000 : preferences.interval,
                      chosen, preferences.coreCpu, preferences.privateMemory);
     mspt_->setSamples(history, now, seconds, 5000, PerformanceGraph::Metric::Mspt, false, false);
+    QList<qint64> markers;
+    if (data) {
+        markers.reserve(int(data->incidents.size()));
+        for (const auto &inc : data->incidents)
+            markers.append(inc.monotonicMs);
+    }
+    tps_->setLagMarkers(markers);
+    mspt_->setLagMarkers(markers);
     if (!server) { summary_->setText(tr("Select a managed server.")); return; }
     const auto *latest = history.empty() ? nullptr : &history.back();
     const bool fresh = latest && latest->gameplay && latest->session == server->session()

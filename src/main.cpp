@@ -35,6 +35,7 @@ int runPhase10Marketplace(bool live);
 int runPhase11ContentManagement();
 int runPhase12Configuration();
 int runPhase13SetupNetwork();
+int runPhase14Performance();
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -187,6 +188,8 @@ int main(int argc, char *argv[])
         return runPhase12Configuration();
     if (arguments.value(1) == "--setup-network-test")
         return runPhase13SetupNetwork();
+    if (arguments.value(1) == "--performance-test")
+        return runPhase14Performance();
 #endif
 
     const QSettings settings;

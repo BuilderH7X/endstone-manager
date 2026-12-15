@@ -4,6 +4,7 @@
 #include "server/ServerProcess.hpp"
 #include "services/OptimizerIntegration.hpp"
 
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -18,6 +19,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QTimer>
 
 namespace {
@@ -49,7 +51,18 @@ void showOfflinePlan(QWidget *parent, ServerProcess &server)
     auto *worldLabel = new QLabel(world);
     worldLabel->setTextFormat(Qt::PlainText);
     form->addRow(tr("Active world"), worldLabel);
-    form->addRow(tr("Dimension"), new QLabel(tr("Overworld")));
+    auto *dimCombo = new QComboBox;
+    dimCombo->addItem(tr("Overworld (Supported)"), "overworld");
+    dimCombo->addItem(tr("Nether (Unavailable — pending reopen verification)"), "nether");
+    dimCombo->addItem(tr("The End (Unavailable — pending reopen verification)"), "the_end");
+    if (auto *model = qobject_cast<QStandardItemModel *>(dimCombo->model())) {
+        if (auto *nether = model->item(1)) nether->setEnabled(false);
+        if (auto *end = model->item(2)) end->setEnabled(false);
+    }
+    form->addRow(tr("Dimension"), dimCombo);
+    auto *durableNote = new QLabel(tr("Durable terrain pregeneration requires world shutdown + reopen verification; temporary loaded chunks alone are insufficient."));
+    durableNote->setWordWrap(true);
+    form->addRow(durableNote);
     auto *seed = new QLineEdit;
     seed->setMaxLength(20);
     if (prior.value("seed").isDouble()) seed->setText(QString::number(prior.value("seed").toInteger()));

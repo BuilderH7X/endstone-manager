@@ -1,20 +1,67 @@
 #pragma once
 
+#include "platform/MulticoreMonitor.hpp"
+#include "services/BenchmarkCenter.hpp"
 #include "ui/themes/Theme.hpp"
 
+#include <QFrame>
+#include <QLabel>
+#include <QTimer>
+#include <QVBoxLayout>
 #include <QWidget>
+#include <optional>
 
 class ActionButton;
 class ContentCard;
+class CoreUtilizationGrid;
 class InlineNotice;
 class MonitoringService;
 class OptimizationPage;
 class PageHeader;
-class QLabel;
+class QCheckBox;
+class QComboBox;
+class QLineEdit;
+class QPlainTextEdit;
+class QSpinBox;
 class QStackedWidget;
+class QTableWidget;
 class SectionTabs;
 class ServerManager;
 class ServerPerformance;
+
+class CompactMetricTile final : public QFrame {
+public:
+    CompactMetricTile(const QString &title, const QString &value, const QString &subtitle = {}, QWidget *parent = nullptr)
+        : QFrame(parent)
+    {
+        setObjectName("card");
+        auto *lay = new QVBoxLayout(this);
+        lay->setContentsMargins(12, 10, 12, 10);
+        lay->setSpacing(3);
+        titleLabel_ = new QLabel(title);
+        titleLabel_->setObjectName("caption");
+        valueLabel_ = new QLabel(value);
+        valueLabel_->setObjectName("serverName");
+        subLabel_ = new QLabel(subtitle);
+        subLabel_->setObjectName("caption");
+        subLabel_->setWordWrap(true);
+        lay->addWidget(titleLabel_);
+        lay->addWidget(valueLabel_);
+        lay->addWidget(subLabel_);
+    }
+
+    void setValue(const QString &value, const QString &subtitle = {})
+    {
+        valueLabel_->setText(value);
+        if (!subtitle.isEmpty())
+            subLabel_->setText(subtitle);
+    }
+
+    void setAppearance(const Theme &) {}
+
+private:
+    QLabel *titleLabel_ = nullptr, *valueLabel_ = nullptr, *subLabel_ = nullptr;
+};
 
 class PerformanceWorkspace final : public QWidget {
 public:
@@ -25,6 +72,7 @@ public:
     void recordMaintenance(const QString &id, const QString &text);
     void setAppearance(const Theme &theme, bool animated);
     bool applying() const;
+    bool multicoreTimerActiveForTesting() const { return multicoreTimer_.isActive(); }
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -33,7 +81,16 @@ protected:
 private:
     void switchTab(const QString &id);
     void ensureSection(const QString &id);
+    void syncMulticoreTimer();
     void refreshOverview();
+    void refreshMulticore();
+    void applyMulticoreSettings();
+    void captureBenchmark(bool baseline);
+    void saveBenchmarkJson();
+    void compareBenchmarkFiles();
+    void exportBenchmarkMarkdown();
+    void updateBenchmarkOutput();
+
     QWidget *buildOverview();
     QWidget *buildMulticore();
     QWidget *buildBenchmarks();
@@ -47,15 +104,41 @@ private:
     SectionTabs *tabs_ = nullptr;
     QStackedWidget *stack_ = nullptr;
 
+    // Overview
     QWidget *overview_ = nullptr;
-    InlineNotice *telemetryNotice_ = nullptr;
+    InlineNotice *telemetryNotice_ = nullptr, *healthNotice_ = nullptr;
+    CompactMetricTile *tileTps_ = nullptr, *tileMspt_ = nullptr, *tilePlayers_ = nullptr;
+    CompactMetricTile *tileCpu_ = nullptr, *tileRam_ = nullptr, *tileUptimePing_ = nullptr, *tileStorage_ = nullptr;
     QLabel *overviewMetrics_ = nullptr, *overviewOptimizer_ = nullptr;
-    ContentCard *overviewCard_ = nullptr, *optimizerCard_ = nullptr;
+    ContentCard *overviewCard_ = nullptr, *optimizerCard_ = nullptr, *stagesCard_ = nullptr, *incidentsCard_ = nullptr;
+    QTableWidget *stagesTable_ = nullptr, *incidentsTable_ = nullptr;
 
+    // Multicore
     QWidget *multicore_ = nullptr;
-    QLabel *multicoreSummary_ = nullptr;
+    ContentCard *multicoreCard_ = nullptr, *multicoreControlsCard_ = nullptr;
+    InlineNotice *multicoreScopeNotice_ = nullptr;
+    CoreUtilizationGrid *coreGrid_ = nullptr;
+    QLabel *multicoreSummary_ = nullptr, *multicoreRecommendation_ = nullptr, *multicoreApplyStatus_ = nullptr;
+    QLineEdit *affinityCoresEdit_ = nullptr;
+    QComboBox *priorityCombo_ = nullptr;
+    ActionButton *applyAffinityBtn_ = nullptr;
+    QTimer multicoreTimer_;
+    platform::HostTopology topology_;
+    platform::CoreTickSnapshot prevTicks_;
+    platform::CoreUtilizationSample latestCoreSample_;
+
+    // Benchmarks
     QWidget *benchmarks_ = nullptr;
+    ContentCard *benchmarkCard_ = nullptr;
+    InlineNotice *benchmarkAttributionNotice_ = nullptr;
+    QLineEdit *benchmarkWorkloadEdit_ = nullptr;
+    QSpinBox *benchmarkWindowSpin_ = nullptr, *benchmarkTrialsSpin_ = nullptr;
+    QCheckBox *benchmarkDisposableCheck_ = nullptr;
+    QPlainTextEdit *benchmarkReportEdit_ = nullptr;
     QLabel *benchmarkSummary_ = nullptr;
+    ActionButton *benchBaselineBtn_ = nullptr, *benchCandidateBtn_ = nullptr;
+    ActionButton *benchSaveBtn_ = nullptr, *benchCompareBtn_ = nullptr, *benchMarkdownBtn_ = nullptr;
+    std::optional<benchmark::BenchmarkRunReport> benchmarkBaseline_, benchmarkCandidate_;
 
     ServerPerformance *liveMetrics_ = nullptr;
     OptimizationPage *optimization_ = nullptr;

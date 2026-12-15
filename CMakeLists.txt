@@ -39,10 +39,12 @@ qt_add_executable(EndstoneManager WIN32
     src/console/LogWriter.cpp
     src/ipc/CompanionConnection.cpp
     src/monitoring/MonitoringService.cpp
+    src/monitoring/LagIncidents.cpp
     src/monitoring/ResourceSample.cpp
     src/players/PlayerRecords.cpp
     src/platform/ProcessTree.cpp
     src/platform/WindowsResources.cpp
+    src/platform/MulticoreMonitor.cpp
     src/server/ServerDefinition.cpp
     src/server/ServerManager.cpp
     src/server/ServerManager.hpp
@@ -65,6 +67,7 @@ qt_add_executable(EndstoneManager WIN32
     src/content/DependencyGraph.cpp
     src/content/Plugins.cpp
     src/services/Downloads.cpp
+    src/services/BenchmarkCenter.cpp
     src/services/OptimizerIntegration.cpp
     src/content/Configuration.cpp
     src/content/ConfigSchema.cpp
@@ -173,7 +176,8 @@ if(BUILD_TESTING)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
         tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp
         tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp tests/Phase10Marketplace.cpp
-        tests/Phase11ContentManagement.cpp tests/Phase12Configuration.cpp tests/Phase13SetupNetwork.cpp)
+        tests/Phase11ContentManagement.cpp tests/Phase12Configuration.cpp tests/Phase13SetupNetwork.cpp
+        tests/Phase14Performance.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -199,7 +203,8 @@ if(BUILD_TESTING)
     add_test(NAME phase11-content-management COMMAND EndstoneManager --content-management-test)
     add_test(NAME phase12-configuration COMMAND EndstoneManager --configuration-test)
     add_test(NAME phase13-setup-network COMMAND EndstoneManager --setup-network-test)
-    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase14-performance COMMAND EndstoneManager --performance-test)
+    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

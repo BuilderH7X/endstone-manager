@@ -288,11 +288,34 @@ void MonitoringService::recordGameplay(ServerProcess &server)
     const auto limits = limits_.value(id, preferences_.limits);
     if (limits.enabled) {
         const auto &[low, high, criticalTps, criticalMspt, pingLimit] = gameplayThresholds_;
-        const auto update = [&](AlertLatch &latch, bool alarm, bool clear, const QString &raised, const QString &recovered) {
+        const auto update = [&](AlertLatch &latch, bool alarm, bool clear, const QString &raised, const QString &recovered,
+                                monitoring::IncidentSeverity sev, const QString &category, const QString &suggestion) {
             const auto change = latch.update(timestamp, alarm, clear, limits.seconds * 1000LL,
                                             limits.cooldown * 1000LL);
-            if (change == AlertLatch::Change::Raised || change == AlertLatch::Change::Recovered)
-                emit advisory(tr("%1 · %2").arg(server.definition().name, change == AlertLatch::Change::Raised ? raised : recovered));
+            if (change == AlertLatch::Change::Raised) {
+                emit advisory(tr("%1 · %2").arg(server.definition().name, raised));
+                monitoring::LagIncident inc;
+                inc.timestamp = time;
+                inc.monotonicMs = timestamp;
+                inc.serverId = id;
+                inc.session = server.session();
+                inc.severity = sev;
+                inc.category = category;
+                inc.summary = raised;
+                inc.metricsSnapshot = tr("TPS %1 · MSPT %2 ms · Players %3")
+                    .arg(values->tps ? QString::number(*values->tps, 'f', 2) : QStringLiteral("—"))
+                    .arg(values->mspt ? QString::number(*values->mspt, 'f', 2) : QStringLiteral("—"))
+                    .arg(values->players ? QString::number(*values->players, 'f', 0) : QStringLiteral("—"));
+                QStringList corr;
+                if (values->players) corr << tr("Observed players: %1").arg(*values->players, 0, 'f', 0);
+                if (const auto *osLatest = data.latest(); osLatest && osLatest->cpu)
+                    corr << tr("Observed host CPU: %1% (co-occurring, not proof of causation)").arg(*osLatest->cpu, 0, 'f', 1);
+                inc.correlatedEvents = corr;
+                inc.suggestion = suggestion;
+                monitoring::appendBoundedIncident(data.incidents, std::move(inc));
+            } else if (change == AlertLatch::Change::Recovered) {
+                emit advisory(tr("%1 · %2").arg(server.definition().name, recovered));
+            }
         };
         const auto lagged = [&](double tps, double mspt) {
             return (values->tps && *values->tps < tps) || (values->mspt && *values->mspt > mspt);
@@ -300,12 +323,22 @@ void MonitoringService::recordGameplay(ServerProcess &server)
         const auto recovered = [&](double tps, double mspt) {
             return values->tps && values->mspt && *values->tps >= qMin(20.0, tps + 0.5) && *values->mspt <= mspt * 0.9;
         };
-        update(data.lag, lagged(low, high), recovered(low, high), tr("Sustained server tick lag"), tr("Server tick performance recovered"));
+        update(data.lag, lagged(low, high), recovered(low, high), tr("Sustained server tick lag"), tr("Server tick performance recovered"),
+               monitoring::IncidentSeverity::Warning, tr("Tick lag"),
+               tr("Check recent player exploration, view/simulation distance, or export an Optimizer add-on profile."));
         update(data.criticalLag, lagged(criticalTps, criticalMspt), recovered(criticalTps, criticalMspt),
-               tr("Critical tick lag or tick budget exceeded"), tr("Critical tick lag cleared"));
+               tr("Critical tick lag or tick budget exceeded"), tr("Critical tick lag cleared"),
+               monitoring::IncidentSeverity::Critical, tr("Critical MSPT"),
+               tr("Main tick exceeded 50 ms budget; reduce active chunk/entity load or inspect heavy add-ons."));
         update(data.highPing, pingLimit > 0 && values->ping && *values->ping > pingLimit,
-               !values->ping || *values->ping <= pingLimit * 0.9, tr("High average player ping"), tr("Average player ping recovered"));
-        update(data.staleGameplay, false, true, {}, tr("Gameplay telemetry recovered"));
+               !values->ping || *values->ping <= pingLimit * 0.9, tr("High average player ping"), tr("Average player ping recovered"),
+               monitoring::IncidentSeverity::Warning, tr("Network latency"),
+               tr("Run Network Doctor and inspect upstream ISP/Wi-Fi packet loss separately from server MSPT."));
+        {
+            const auto staleChange = data.staleGameplay.update(timestamp, false, true, limits.seconds * 1000LL, limits.cooldown * 1000LL);
+            if (staleChange == AlertLatch::Change::Recovered)
+                emit advisory(tr("%1 · %2").arg(server.definition().name, tr("Gameplay telemetry recovered")));
+        }
     } else {
         data.lag = {};
         data.criticalLag = {};
@@ -456,7 +489,26 @@ void MonitoringService::evaluateAlerts(ServerProcess &server, ServerData &state)
         state.recentAlerts.prepend(sample.time.toString("HH:mm:ss ") + caption);
         if (state.recentAlerts.size() > 20) state.recentAlerts.removeLast();
         if (change != AlertLatch::Change::Recovered) ++state.stats.alerts;
-        if (change == AlertLatch::Change::Raised) emit advisory(tr("%1 · %2").arg(server.definition().name, caption));
+        if (change == AlertLatch::Change::Raised) {
+            emit advisory(tr("%1 · %2").arg(server.definition().name, caption));
+            if (i <= 2) {
+                monitoring::LagIncident inc;
+                inc.timestamp = sample.time;
+                inc.monotonicMs = sample.monotonicMs;
+                inc.serverId = server.definition().id;
+                inc.session = server.session();
+                inc.severity = (i == 2) ? monitoring::IncidentSeverity::Critical : monitoring::IncidentSeverity::Warning;
+                inc.category = (i == 0) ? tr("CPU saturation") : tr("Memory pressure");
+                inc.summary = caption;
+                inc.metricsSnapshot = tr("CPU %1% · Working Set %2")
+                    .arg(sample.cpu ? QString::number(*sample.cpu, 'f', 1) : QStringLiteral("—"),
+                         formatBytes(sample.process.workingSet));
+                inc.suggestion = (i == 0)
+                    ? tr("Review active background workers, host CPU contention in Multicore, or compression thresholds.")
+                    : tr("Verify host free memory and server working set growth; avoid running excessive concurrent worlds.");
+                monitoring::appendBoundedIncident(state.incidents, std::move(inc));
+            }
+        }
     }
 }
 

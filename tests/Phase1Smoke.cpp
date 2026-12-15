@@ -317,7 +317,22 @@ int runPhase1SmokeTest(const QString &fixture)
         settleTransition();
         auto *perfTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("performanceSectionTabs"));
         if (!perfTabs) return fail("Performance section tabs missing");
+        if (capture) {
+            perfTabs->setCurrentId("overview", true);
+            settleTransition();
+            if (!window.grab().save(screenshots.filePath("v1.2.0-perf-overview-dark.png")))
+                return fail("could not capture Performance Overview dark screenshot");
+            perfTabs->setCurrentId("multicore", true);
+            settleTransition();
+            if (!window.grab().save(screenshots.filePath("v1.2.0-perf-multicore-dark.png")))
+                return fail("could not capture Performance Multicore dark screenshot");
+            perfTabs->setCurrentId("benchmarks", true);
+            settleTransition();
+            if (!window.grab().save(screenshots.filePath("v1.2.0-perf-benchmarks-dark.png")))
+                return fail("could not capture Performance Benchmarks dark screenshot");
+        }
         perfTabs->setCurrentId("metrics", true);
+        settleTransition();
         auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
         if (!optimization) return fail("Optimization Center entry is missing");
         optimization->click();
@@ -428,6 +443,15 @@ int runPhase1SmokeTest(const QString &fixture)
             QApplication::processEvents();
             if (!window.grab().save(screenshots.filePath("v1.2.0-marketplace-light.png")))
                 return fail("could not capture Marketplace light screenshot");
+            window.findChild<QToolButton *>("performanceNav")->click();
+            QApplication::processEvents();
+            if (auto *perfTabsLight = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("performanceSectionTabs"))) {
+                perfTabsLight->setCurrentId("overview", true);
+                QApplication::processEvents();
+                if (!window.grab().save(screenshots.filePath("v1.2.0-perf-overview-light.png")))
+                    return fail("could not capture Performance Overview light screenshot");
+                perfTabsLight->setCurrentId("metrics", true);
+            }
         }
         window.findChild<QToolButton *>("dashboardNav")->click();
         if (capture && !window.grab().save(screenshots.filePath("dashboard-light.png")))

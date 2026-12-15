@@ -15,12 +15,18 @@ public:
     void setAppearance(const Theme &theme, bool animated);
     void setSamples(const std::deque<ResourceSample> &history, qint64 now, int seconds, int interval,
                     Metric metric, bool perCore, bool privateMemory, bool transition = false);
+    void setLagMarkers(const QList<qint64> &monotonicTimestamps);
+    double zoomFactor() const { return zoomFactor_; }
+    void resetZoom();
+    bool exportCsv(const QString &filePath, QString *error = nullptr) const;
     double memoryScale() const { return scale_[1]; }
     quint64 paintCount() const { return paints_; }
 
 protected:
     void paintEvent(QPaintEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
     void leaveEvent(QEvent *) override;
     void hideEvent(QHideEvent *) override;
 
@@ -43,6 +49,8 @@ private:
     QVariantAnimation animation_;
     bool animated_ = true, privateMemory_ = false;
     int range_ = 60, hover_ = -1;
+    double zoomFactor_ = 1.0;
+    QList<qint64> lagMarkers_;
     qint64 now_ = 0, previousNow_ = 0;
     quint64 paints_ = 0;
     Metric metric_ = Metric::Combined;
