@@ -44,14 +44,18 @@ public:
     void respond(const Request &request, bool success, std::string code = {});
 
 private:
-    void run(std::stop_token stop);
+    void run();
     Launch launch_;
     std::atomic_uint64_t generation_ = 0;
+    std::atomic_bool stop_{false};
     std::mutex mutex_;
     std::deque<Request> requests_;
     std::deque<Json> responses_, events_;
     std::optional<Json> latest_;
     bool overflow_ = false;
-    std::jthread worker_;
+#ifdef _WIN32
+    void *cancelEvent_ = nullptr;
+#endif
+    std::thread worker_;
 };
 }

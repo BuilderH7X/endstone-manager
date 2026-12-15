@@ -1,0 +1,92 @@
+#pragma once
+
+#include "ui/themes/Theme.hpp"
+
+#include <QWidget>
+#include <functional>
+
+class ActionButton;
+class ContentCard;
+class ContentPage;
+class EmptyState;
+class ImportPage;
+class InlineNotice;
+class LeviCataloguePage;
+class MarketplacePage;
+class PageHeader;
+class QLabel;
+class QStackedWidget;
+class QWidget;
+class SectionTabs;
+class ServerManager;
+class StatusBadge;
+
+class ContentWorkspace final : public QWidget {
+public:
+    explicit ContentWorkspace(ServerManager &manager, QWidget *parent = nullptr);
+
+    void openSection(const QString &section);
+    QString currentSection() const;
+    void selectWorld(const QString &world);
+    void setAppearance(const Theme &theme, bool animated);
+
+    bool busy() const;
+    ImportPage *importPage() const { return import_; }
+    LeviCataloguePage *cataloguePage() const { return catalogue_; }
+    MarketplacePage *marketplacePage() const { return marketplace_; }
+    void refreshExtensionStates();
+
+    std::function<void()> openPerformance;
+    std::function<void()> openOptimization;
+    std::function<void()> retryCompanion;
+    std::function<void()> editPluginConfig;
+    std::function<void(const QString &)> notify;
+
+protected:
+    void showEvent(QShowEvent *event) override;
+
+private:
+    void switchTab(const QString &id);
+    void updateContext();
+    void ensureSection(const QString &id);
+    void applyExtensionState(const QString &key, const QString &value);
+    QWidget *buildExtensionsView();
+    QWidget *buildMarketplaceHost();
+    QWidget *buildImportHost();
+
+    ServerManager &manager_;
+    Theme theme_ = Theme::make(false);
+    bool animated_ = true;
+
+    PageHeader *header_ = nullptr;
+    SectionTabs *tabs_ = nullptr;
+    ActionButton *importButton_ = nullptr, *backFromImport_ = nullptr;
+    QWidget *importBar_ = nullptr;
+    InlineNotice *loaderNotice_ = nullptr;
+    QStackedWidget *stack_ = nullptr;
+
+    QWidget *marketplaceHost_ = nullptr;
+    QWidget *marketplaceNoticeHost_ = nullptr;
+    EmptyState *marketplaceDisabled_ = nullptr;
+    LeviCataloguePage *catalogue_ = nullptr;
+    MarketplacePage *marketplace_ = nullptr;
+
+    ContentPage *plugins_ = nullptr;
+    ContentPage *addons_ = nullptr;
+    QWidget *extensions_ = nullptr;
+
+    QWidget *importHost_ = nullptr;
+    EmptyState *importDisabled_ = nullptr;
+    ImportPage *import_ = nullptr;
+
+    struct ExtensionWidgets {
+        QString key;
+        QString sectionId;
+        StatusBadge *badge = nullptr;
+        QLabel *status = nullptr;
+        ActionButton *change = nullptr;
+        ActionButton *remove = nullptr;
+        ActionButton *open = nullptr;
+    };
+    QList<ExtensionWidgets> extWidgets_;
+};

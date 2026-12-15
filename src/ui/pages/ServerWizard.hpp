@@ -1,21 +1,26 @@
 #pragma once
 
 #include "server/ServerManager.hpp"
+#include "services/NetworkDoctor.hpp"
 #include "services/ServerInstaller.hpp"
 #include "ui/themes/Theme.hpp"
 
 #include <QDialog>
 
-class QComboBox;
+class ActionButton;
+class ContentCard;
+class ExpandableSection;
+class InlineNotice;
+class PageTransition;
 class QCheckBox;
+class QComboBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QProgressBar;
 class QStackedWidget;
-class ActionButton;
-class PageTransition;
+class SectionTabs;
 
 class ServerWizard final : public QDialog {
 public:
@@ -24,13 +29,21 @@ public:
                  const Theme &theme, bool animated, QWidget *parent);
     void reject() override;
 
+    // Deterministic test helper for preset & Quick Join inspection
+    void applyPresetForTesting(const QString &presetId);
+    ServerProperties collectedPropertiesForTesting() const { return properties(); }
+
 private:
     void advance();
     void changeStep(int index);
     void inspectDirectory();
+    void updateStorageNote();
     void install();
     void save(ServerDefinition definition);
     void releaseNote();
+    void applyPreset(const QString &presetId);
+    void updateNetworkReview();
+    void openNetworkDoctor();
     void previewLeviLamina();
     void installLeviLamina();
     ServerProperties properties() const;
@@ -47,15 +60,29 @@ private:
     QString savedId_, suggestedExecutable_;
     QStringList installationOutput_;
     ServerInstaller installer_;
-    QStackedWidget *steps_;
-    PageTransition *transition_;
-    QLabel *stepLabel_, *message_, *detected_, *releaseNote_, *complete_;
-    QLineEdit *name_, *description_, *icon_, *directory_, *python_, *executable_;
-    QPlainTextEdit *arguments_, *environment_, *log_;
-    QComboBox *method_, *release_, *setupLoader_ = nullptr;
-    QProgressBar *progress_;
+
+    QStackedWidget *steps_ = nullptr;
+    PageTransition *transition_ = nullptr;
+    QLabel *stepLabel_ = nullptr, *message_ = nullptr, *detected_ = nullptr, *diskSpaceLabel_ = nullptr;
+    QLabel *releaseNote_ = nullptr, *complete_ = nullptr, *reviewSummary_ = nullptr, *quickJoinLabel_ = nullptr;
+    InlineNotice *networkNotice_ = nullptr;
+
+    QLineEdit *name_ = nullptr, *description_ = nullptr, *icon_ = nullptr, *directory_ = nullptr;
+    QLineEdit *python_ = nullptr, *executable_ = nullptr;
+    QPlainTextEdit *arguments_ = nullptr, *environment_ = nullptr, *log_ = nullptr;
+    QComboBox *method_ = nullptr, *release_ = nullptr, *setupLoader_ = nullptr, *hostingModeCombo_ = nullptr;
+    QProgressBar *progress_ = nullptr;
     QCheckBox *quickCompanion_ = nullptr, *quickOptimizer_ = nullptr;
-    ActionButton *back_, *next_, *cancel_, *start_, *folder_, *quickInstall_, *applyLeviPlan_;
+    QCheckBox *optLeviOptimize_ = nullptr, *optLeviAntiCheat_ = nullptr;
+    ActionButton *back_ = nullptr, *next_ = nullptr, *cancel_ = nullptr, *start_ = nullptr;
+    ActionButton *folder_ = nullptr, *quickInstall_ = nullptr, *applyLeviPlan_ = nullptr;
+    ActionButton *doctorBtn_ = nullptr, *readyDoctorBtn_ = nullptr, *copyLocalBtn_ = nullptr, *copyLanBtn_ = nullptr;
+
+    SectionTabs *configSubTabs_ = nullptr;
+    QStackedWidget *configSubStack_ = nullptr;
+    ContentCard *endstoneCard_ = nullptr, *leviCard_ = nullptr, *customCard_ = nullptr;
+    ExpandableSection *identityAdvanced_ = nullptr;
+
     QMap<QString, QWidget *> properties_;
     QMap<QString, QWidget *> settings_;
 };

@@ -7,6 +7,8 @@
 
 namespace bridge {
 inline constexpr int version = 1;
+inline constexpr int maxProtocolVersion = 2;
+inline constexpr bool isSupportedProtocol(int v) { return v == version || v == maxProtocolVersion; }
 inline constexpr std::size_t maxMessage = 256 * 1024;
 inline constexpr std::size_t maxQueued = 32;
 inline constexpr char endpointVar[] = "ENDSTONE_MANAGER_BRIDGE_PIPE";
@@ -17,6 +19,8 @@ inline constexpr char intervalVar[] = "ENDSTONE_MANAGER_BRIDGE_INTERVAL";
 inline constexpr char worldVar[] = "ENDSTONE_MANAGER_BRIDGE_WORLD";
 inline constexpr char locationVar[] = "ENDSTONE_MANAGER_BRIDGE_LOCATION";
 inline constexpr char chatVar[] = "ENDSTONE_MANAGER_BRIDGE_CHAT";
+inline constexpr char loaderVar[] = "ENDSTONE_MANAGER_BRIDGE_LOADER";
+inline constexpr char companionProtocolBuild[] = "1.2.0";
 
 inline std::string frame(std::string_view payload)
 {
@@ -76,9 +80,9 @@ inline bool hex(std::string_view value, std::size_t size)
 }
 
 inline std::string transcript(std::string_view role, std::string_view server, std::string_view session,
-                              std::string_view clientNonce, std::string_view serverNonce)
+                              std::string_view clientNonce, std::string_view serverNonce, int protocolVersion = version)
 {
-    std::string result("endstone-manager/v1");
+    std::string result(protocolVersion == maxProtocolVersion ? "endstone-manager/v2" : "endstone-manager/v1");
     for (auto field : {role, server, session, clientNonce, serverNonce}) {
         result += '\0';
         result += field;

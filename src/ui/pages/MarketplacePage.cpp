@@ -1,0 +1,1155 @@
+#include "ui/pages/MarketplacePage.hpp"
+#include "content/BedrockPacks.hpp"
+#include "content/ImportReview.hpp"
+#include "content/PackageArchive.hpp"
+#include "content/Plugins.hpp"
+#include "monitoring/ResourceSample.hpp"
+#include "server/ServerManager.hpp"
+#include "services/Diagnostics.hpp"
+#include "services/LeviLaminaPlan.hpp"
+#include "ui/components/Controls.hpp"
+#include "ui/components/WorkspaceKit.hpp"
+#include "ui/pages/DownloadQueue.hpp"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QFrame>
+#include <QFutureWatcher>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QVBoxLayout>
+#include <QtConcurrentRun>
+#include <algorithm>
+
+using namespace marketplace;
+
+namespace {
+QString defaultCacheRoot()
+{
+    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    return QDir(appData.isEmpty() ? QDir::tempPath() : appData).filePath("marketplace-cache");
+}
+
+NoticeTone compatibilityTone(CompatibilityStatus status)
+{
+    switch (status) {
+    case CompatibilityStatus::Compatible: return NoticeTone::Accent;
+    case CompatibilityStatus::Incompatible: return NoticeTone::Error;
+    case CompatibilityStatus::DependencyRequired:
+    case CompatibilityStatus::ManualReviewRequired: return NoticeTone::Warning;
+    case CompatibilityStatus::UnknownCompatibility:
+    default: return NoticeTone::Info;
+    }
+}
+
+QString formatDownloads(qint64 count)
+{
+    if (count < 0) return {};
+    if (count >= 1000000) return QStringLiteral("%1M").arg(count / 1000000.0, 0, 'f', 1);
+    if (count >= 1000) return QStringLiteral("%1k").arg(count / 1000.0, 0, 'f', 1);
+    return QString::number(count);
+}
+} // namespace
+
+MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDirectory, QWidget *parent)
+    : QWidget(parent)
+    , manager_(manager)
+    , service_(cacheDirectory.isEmpty() ? defaultCacheRoot() : cacheDirectory, this)
+{
+    setObjectName("marketplacePage");
+
+    auto *outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+
+    stack_ = new QStackedWidget(this);
+    stack_->setObjectName("marketplaceStack");
+    catalogView_ = buildCatalogView();
+    detailView_ = buildDetailView();
+    stack_->addWidget(catalogView_);
+    stack_->addWidget(detailView_);
+    outer->addWidget(stack_, 1);
+
+    searchDebounce_.setSingleShot(true);
+    searchDebounce_.setInterval(220);
+    connect(&searchDebounce_, &QTimer::timeout, this, [this] {
+        currentPage_ = 0;
+        applyFiltersAndRender();
+    });
+
+    connect(&service_, &MarketplaceService::searchFinished, this, [this](quint64) {
+        searching_ = false;
+        refreshBtn_->setEnabled(true);
+        refreshInstalledSnapshot();
+        applyFiltersAndRender();
+        updateProviderBanner();
+    });
+
+    connect(&service_, &MarketplaceService::detailsLoaded, this, [this](const MarketplaceListing &detailed, const QString &err) {
+        if (detailed.id != activeDetail_.id || detailed.provider != activeDetail_.provider)
+            return;
+        activeDetail_ = detailed;
+        renderDetails();
+        if (!err.isEmpty() && detailNotice_) {
+            detailNotice_->setNotice(NoticeTone::Warning, tr("Release details note"), err);
+            detailNotice_->show();
+        }
+    });
+
+    connect(&manager_, &ServerManager::activeChanged, this, [this] {
+        refreshInstalledSnapshot();
+        applyFiltersAndRender();
+        if (stack_->currentWidget() == detailView_)
+            renderDetails();
+    });
+
+    setAppearance(theme_, animated_);
+    updateProviderBanner();
+}
+
+QWidget *MarketplacePage::buildCatalogView()
+{
+    auto *page = new QWidget;
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 4, 0, 0);
+    layout->setSpacing(8);
+
+    // Search + primary actions bar
+    auto *topBar = new QHBoxLayout;
+    topBar->setSpacing(8);
+    searchEdit_ = new QLineEdit;
+    searchEdit_->setObjectName("marketplaceSearchEdit");
+    searchEdit_->setPlaceholderText(tr("Search plugins, mods, add-ons, worlds and authors…"));
+    searchEdit_->setAccessibleName(tr("Search marketplace"));
+    searchEdit_->setClearButtonEnabled(true);
+    topBar->addWidget(searchEdit_, 1);
+
+    refreshBtn_ = new ActionButton(tr("Refresh"), "restart");
+    refreshBtn_->setObjectName("marketplaceRefreshBtn");
+    addRepoBtn_ = new ActionButton(tr("Add GitHub Repo…"), "plugins");
+    addRepoBtn_->setObjectName("marketplaceAddRepoBtn");
+    downloadsBtn_ = new ActionButton(tr("Downloads…"), "download");
+    downloadsBtn_->setObjectName("marketplaceDownloadsBtn");
+    settingsBtn_ = new ActionButton(tr("Settings…"), "settings");
+    settingsBtn_->setObjectName("marketplaceSettingsBtn");
+    topBar->addWidget(refreshBtn_);
+    topBar->addWidget(addRepoBtn_);
+    topBar->addWidget(downloadsBtn_);
+    topBar->addWidget(settingsBtn_);
+    layout->addLayout(topBar);
+
+    // Filters + Sort bar
+    auto *filterBar = new QHBoxLayout;
+    filterBar->setSpacing(8);
+    providerFilter_ = new QComboBox;
+    providerFilter_->setObjectName("marketplaceProviderFilter");
+    providerFilter_->setAccessibleName(tr("Provider filter"));
+    providerFilter_->addItem(tr("All providers"), QString{});
+    for (const auto &cap : service_.allCapabilities())
+        providerFilter_->addItem(cap.displayName, cap.key);
+
+    kindFilter_ = new QComboBox;
+    kindFilter_->setObjectName("marketplaceKindFilter");
+    kindFilter_->setAccessibleName(tr("Content type filter"));
+    for (int k = 0; k <= static_cast<int>(ContentKind::UtilityTool); ++k) {
+        const auto kind = static_cast<ContentKind>(k);
+        kindFilter_->addItem(contentKindLabel(kind), k);
+    }
+
+    categoryFilter_ = new QComboBox;
+    categoryFilter_->setObjectName("marketplaceCategoryFilter");
+    categoryFilter_->setAccessibleName(tr("Category filter"));
+    for (int c = 0; c <= static_cast<int>(ContentCategory::DevelopmentTools); ++c) {
+        const auto cat = static_cast<ContentCategory>(c);
+        categoryFilter_->addItem(categoryLabel(cat), c);
+    }
+
+    sortCombo_ = new QComboBox;
+    sortCombo_->setObjectName("marketplaceSortCombo");
+    sortCombo_->setAccessibleName(tr("Sort order"));
+    sortCombo_->addItem(tr("Sort: Relevance"), static_cast<int>(SortOrder::Relevance));
+    sortCombo_->addItem(tr("Sort: Name"), static_cast<int>(SortOrder::Name));
+    sortCombo_->addItem(tr("Sort: Recently updated"), static_cast<int>(SortOrder::Updated));
+    sortCombo_->addItem(tr("Sort: Downloads"), static_cast<int>(SortOrder::Downloads));
+
+    compatibleOnly_ = new QCheckBox(tr("Compatible only"));
+    compatibleOnly_->setObjectName("marketplaceCompatibleOnly");
+    installedOnly_ = new QCheckBox(tr("Installed"));
+    installedOnly_->setObjectName("marketplaceInstalledOnly");
+
+    filterBar->addWidget(providerFilter_);
+    filterBar->addWidget(kindFilter_);
+    filterBar->addWidget(categoryFilter_);
+    filterBar->addWidget(sortCombo_);
+    filterBar->addWidget(compatibleOnly_);
+    filterBar->addWidget(installedOnly_);
+    filterBar->addStretch();
+    layout->addLayout(filterBar);
+
+    providerNotice_ = new InlineNotice(NoticeTone::Info);
+    providerNotice_->setObjectName("marketplaceProviderNotice");
+    providerNotice_->hide();
+    layout->addWidget(providerNotice_);
+
+    summaryLabel_ = label(tr("Ready to browse Endstone plugins, LeviLamina mods, Bedrock packs and GitHub releases."), "caption");
+    summaryLabel_->setWordWrap(true);
+    layout->addWidget(summaryLabel_);
+
+    cardsScroll_ = new QScrollArea;
+    cardsScroll_->setObjectName("marketplaceCardsScroll");
+    cardsScroll_->setWidgetResizable(true);
+    cardsScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    cardsScroll_->viewport()->setAutoFillBackground(false);
+
+    cardsHost_ = new QWidget;
+    cardsHost_->setObjectName("pageRoot");
+    cardsHost_->setAttribute(Qt::WA_StyledBackground);
+    cardsHost_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::MinimumExpanding);
+    auto *hostLayout = new QVBoxLayout(cardsHost_);
+    hostLayout->setContentsMargins(0, 2, 4, 8);
+    hostLayout->setSpacing(10);
+
+    emptyState_ = new EmptyState("search", tr("No listings match your filters"),
+        tr("Try clearing filters, enabling additional providers in Settings, or refreshing online sources."));
+    emptyState_->setPrimaryAction(tr("Refresh Marketplace"), "restart", [this] { refresh(true); });
+    hostLayout->addWidget(emptyState_);
+
+    cardsGrid_ = new QGridLayout;
+    cardsGrid_->setContentsMargins(0, 0, 0, 0);
+    cardsGrid_->setSpacing(10);
+    cardsGrid_->setAlignment(Qt::AlignTop);
+    hostLayout->addLayout(cardsGrid_);
+    hostLayout->addStretch(1);
+    cardsScroll_->setWidget(cardsHost_);
+    layout->addWidget(cardsScroll_, 1);
+
+    // Pagination footer
+    auto *pager = new QHBoxLayout;
+    pager->setSpacing(8);
+    prevPageBtn_ = new QPushButton(tr("Previous"));
+    prevPageBtn_->setObjectName("marketplacePrevPage");
+    nextPageBtn_ = new QPushButton(tr("Next"));
+    nextPageBtn_->setObjectName("marketplaceNextPage");
+    pageLabel_ = label({}, "caption");
+    pager->addWidget(pageLabel_);
+    pager->addStretch();
+    pager->addWidget(prevPageBtn_);
+    pager->addWidget(nextPageBtn_);
+    layout->addLayout(pager);
+
+    connect(searchEdit_, &QLineEdit::textChanged, this, [this] { searchDebounce_.start(); });
+    connect(providerFilter_, &QComboBox::currentIndexChanged, this, [this] {
+        currentPage_ = 0;
+        applyFiltersAndRender();
+        updateProviderBanner();
+    });
+    connect(kindFilter_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(categoryFilter_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(sortCombo_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(compatibleOnly_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(installedOnly_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(refreshBtn_, &QPushButton::clicked, this, [this] { refresh(true); });
+    connect(addRepoBtn_, &QPushButton::clicked, this, &MarketplacePage::promptAddGitHubRepo);
+    connect(downloadsBtn_, &QPushButton::clicked, this, [this] { showDownloadQueue(window()); });
+    connect(settingsBtn_, &QPushButton::clicked, this, &MarketplacePage::openSettingsDialog);
+    connect(prevPageBtn_, &QPushButton::clicked, this, [this] {
+        if (currentPage_ > 0) {
+            --currentPage_;
+            rebuildCards();
+        }
+    });
+    connect(nextPageBtn_, &QPushButton::clicked, this, [this] {
+        if ((currentPage_ + 1) * 24 < filtered_.size()) {
+            ++currentPage_;
+            rebuildCards();
+        }
+    });
+
+    return page;
+}
+
+QWidget *MarketplacePage::buildDetailView()
+{
+    auto *page = new QWidget;
+    auto *outer = new QVBoxLayout(page);
+    outer->setContentsMargins(0, 4, 0, 0);
+    outer->setSpacing(10);
+
+    auto *navBar = new QHBoxLayout;
+    backBtn_ = new ActionButton(tr("Back to results"), "chevron");
+    backBtn_->setObjectName("marketplaceDetailBack");
+    connect(backBtn_, &QPushButton::clicked, this, [this] { stack_->setCurrentWidget(catalogView_); });
+    navBar->addWidget(backBtn_);
+    navBar->addStretch();
+    outer->addLayout(navBar);
+
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+
+    auto *body = new QWidget;
+    body->setObjectName("pageRoot");
+    body->setAttribute(Qt::WA_StyledBackground);
+    auto *layout = new QVBoxLayout(body);
+    layout->setContentsMargins(2, 4, 4, 14);
+    layout->setSpacing(10);
+
+    auto *headerCard = panel("card");
+    auto *hdrLayout = new QHBoxLayout(headerCard);
+    hdrLayout->setContentsMargins(16, 14, 16, 14);
+    hdrLayout->setSpacing(14);
+    detailThumb_ = label({});
+    detailThumb_->setFixedSize(72, 72);
+    detailThumb_->setAlignment(Qt::AlignCenter);
+    hdrLayout->addWidget(detailThumb_, 0, Qt::AlignTop);
+
+    auto *titleCol = new QVBoxLayout;
+    titleCol->setSpacing(4);
+    detailTitle_ = label({}, "heading");
+    detailTitle_->setWordWrap(true);
+    titleCol->addWidget(detailTitle_);
+    detailMeta_ = label({}, "caption");
+    detailMeta_->setWordWrap(true);
+    titleCol->addWidget(detailMeta_);
+    auto *badges = new QHBoxLayout;
+    badges->setSpacing(6);
+    detailProviderBadge_ = new StatusBadge;
+    detailCompatBadge_ = new StatusBadge;
+    detailInstallBadge_ = new StatusBadge;
+    badges->addWidget(detailProviderBadge_);
+    badges->addWidget(detailCompatBadge_);
+    badges->addWidget(detailInstallBadge_);
+    badges->addStretch();
+    titleCol->addLayout(badges);
+    hdrLayout->addLayout(titleCol, 1);
+    layout->addWidget(headerCard);
+
+    detailNotice_ = new InlineNotice(NoticeTone::Info);
+    detailNotice_->setObjectName("marketplaceDetailNotice");
+    layout->addWidget(detailNotice_);
+
+    auto *installCard = panel("card");
+    auto *installLayout = new QVBoxLayout(installCard);
+    installLayout->setContentsMargins(16, 12, 16, 12);
+    installLayout->setSpacing(8);
+    installLayout->addWidget(label(tr("Release & Installation"), "section"));
+
+    auto *relRow = new QHBoxLayout;
+    releaseCombo_ = new QComboBox;
+    releaseCombo_->setObjectName("marketplaceReleaseCombo");
+    relRow->addWidget(releaseCombo_, 1);
+    primaryInstallBtn_ = new ActionButton(tr("Install"), "download", true);
+    primaryInstallBtn_->setObjectName("marketplaceDetailInstallBtn");
+    openProviderBtn_ = new ActionButton(tr("Open Provider"), "search");
+    importFallbackBtn_ = new ActionButton(tr("Import File…"), "files");
+    relRow->addWidget(primaryInstallBtn_);
+    relRow->addWidget(openProviderBtn_);
+    relRow->addWidget(importFallbackBtn_);
+    installLayout->addLayout(relRow);
+
+    releaseInfo_ = label({}, "caption");
+    releaseInfo_->setWordWrap(true);
+    installLayout->addWidget(releaseInfo_);
+    layout->addWidget(installCard);
+
+    screenshotsContainer_ = new QWidget;
+    screenshotsLayout_ = new QHBoxLayout(screenshotsContainer_);
+    screenshotsLayout_->setContentsMargins(0, 0, 0, 0);
+    screenshotsLayout_->setSpacing(8);
+    screenshotsLayout_->addStretch();
+    screenshotsContainer_->hide();
+    layout->addWidget(screenshotsContainer_);
+
+    auto *depsCard = panel("card");
+    auto *depsCardLayout = new QVBoxLayout(depsCard);
+    depsCardLayout->setContentsMargins(16, 12, 16, 12);
+    depsCardLayout->setSpacing(6);
+    depsCardLayout->addWidget(label(tr("Dependencies & Requirements"), "section"));
+    depsContainer_ = new QWidget;
+    depsLayout_ = new QVBoxLayout(depsContainer_);
+    depsLayout_->setContentsMargins(0, 0, 0, 0);
+    depsLayout_->setSpacing(4);
+    depsCardLayout->addWidget(depsContainer_);
+    layout->addWidget(depsCard);
+
+    auto *descCard = panel("card");
+    auto *descLayout = new QVBoxLayout(descCard);
+    descLayout->setContentsMargins(16, 12, 16, 12);
+    descLayout->setSpacing(6);
+    descLayout->addWidget(label(tr("Description"), "section"));
+    detailDescription_ = new QPlainTextEdit;
+    detailDescription_->setReadOnly(true);
+    detailDescription_->setMinimumHeight(110);
+    descLayout->addWidget(detailDescription_);
+    descLayout->addWidget(label(tr("Release Changelog"), "section"));
+    detailChangelog_ = new QPlainTextEdit;
+    detailChangelog_->setReadOnly(true);
+    detailChangelog_->setMinimumHeight(90);
+    descLayout->addWidget(detailChangelog_);
+    layout->addWidget(descCard);
+
+    scroll->setWidget(body);
+    outer->addWidget(scroll, 1);
+
+    connect(releaseCombo_, &QComboBox::currentIndexChanged, this, [this] {
+        const auto *server = manager_.active();
+        const int rIdx = releaseCombo_->currentIndex();
+        const MarketplaceRelease *rel = (rIdx >= 0 && rIdx < activeDetail_.releases.size())
+            ? &activeDetail_.releases.at(rIdx) : nullptr;
+        const auto compat = evaluateCompatibility(activeDetail_, rel, server ? &server->definition() : nullptr, installedPackageIds_);
+        detailCompatBadge_->setBadge(compat.badgeText, compatibilityTone(compat.status));
+        detailCompatBadge_->setAppearance(theme_);
+        if (rel) {
+            const QString shaText = rel->publisherSha256.isEmpty()
+                ? tr("Publisher SHA-256 not provided (local archive inspection runs before install)")
+                : tr("Publisher SHA-256 provided (%1…)").arg(QString::fromLatin1(rel->publisherSha256.toHex()).left(12));
+            const QString sizeText = rel->fileSizeBytes > 0 ? formatBytes(quint64(rel->fileSizeBytes)) : tr("Unknown size");
+            releaseInfo_->setText(tr("Version: %1 · File: %2 · %3 · %4")
+                .arg(rel->version, rel->fileName.isEmpty() ? tr("Package") : rel->fileName, sizeText, shaText));
+            detailChangelog_->setPlainText(rel->changelog.isEmpty() ? tr("No release changelog provided by author.") : rel->changelog);
+        }
+    });
+    connect(primaryInstallBtn_, &QPushButton::clicked, this, [this] {
+        const int rIdx = releaseCombo_->currentIndex();
+        const MarketplaceRelease *rel = (rIdx >= 0 && rIdx < activeDetail_.releases.size())
+            ? &activeDetail_.releases.at(rIdx) : nullptr;
+        if (rel && rel->downloadMode == DownloadMode::LipPlanOnly)
+            reviewLipPlan();
+        else if (rel && rel->downloadMode == DownloadMode::ExternalBrowserOnly) {
+            if (isSafeProviderUrl(rel->externalPageUrl.isValid() ? rel->externalPageUrl : activeDetail_.projectUrl))
+                QDesktopServices::openUrl(rel->externalPageUrl.isValid() ? rel->externalPageUrl : activeDetail_.projectUrl);
+        } else {
+            installSelectedRelease();
+        }
+    });
+    connect(openProviderBtn_, &QPushButton::clicked, this, [this] {
+        if (isSafeProviderUrl(activeDetail_.projectUrl))
+            QDesktopServices::openUrl(activeDetail_.projectUrl);
+    });
+    connect(importFallbackBtn_, &QPushButton::clicked, this, [this] {
+        if (openImportCenter) openImportCenter();
+    });
+
+    return page;
+}
+
+MarketplaceQuery MarketplacePage::currentQuery() const
+{
+    MarketplaceQuery q;
+    q.searchText = searchEdit_->text();
+    q.providerKey = providerFilter_->currentData().toString();
+    q.kindFilter = static_cast<ContentKind>(kindFilter_->currentData().toInt());
+    q.category = static_cast<ContentCategory>(categoryFilter_->currentData().toInt());
+    q.sort = static_cast<SortOrder>(sortCombo_->currentData().toInt());
+    q.compatibleOnly = compatibleOnly_->isChecked();
+    q.installedOnly = installedOnly_->isChecked();
+    q.offlineMode = service_.loadConfig().offlineMode;
+    return q;
+}
+
+void MarketplacePage::refresh(bool forceRemote)
+{
+    if (searching_ && !forceRemote) return;
+    searching_ = true;
+    refreshBtn_->setEnabled(false);
+    refreshInstalledSnapshot();
+    const auto q = currentQuery();
+    const auto *server = manager_.active();
+    service_.search(q, server ? &server->definition() : nullptr,
+                    installedPackageIds_, pluginVersions_, packVersions_, lipVersions_);
+}
+
+void MarketplacePage::setOfflineModeForTesting(bool offline)
+{
+    auto cfg = service_.loadConfig();
+    cfg.offlineMode = offline;
+    service_.saveConfig(cfg);
+}
+
+void MarketplacePage::renderSeededForTesting()
+{
+    searching_ = false;
+    refreshBtn_->setEnabled(true);
+    refreshInstalledSnapshot();
+    applyFiltersAndRender();
+}
+
+void MarketplacePage::refreshInstalledSnapshot()
+{
+    installedPackageIds_.clear();
+    pluginVersions_.clear();
+    packVersions_.clear();
+    lipVersions_.clear();
+    receipts_.clear();
+
+    auto *server = manager_.active();
+    if (!server) return;
+    const auto &def = server->definition();
+    receipts_ = loadProvenanceReceipts(def.directory);
+    for (const auto &r : receipts_) {
+        if (!r.listingId.isEmpty()) installedPackageIds_.append(r.listingId);
+        if (!r.manifestUuid.isEmpty()) installedPackageIds_.append(r.manifestUuid);
+        if (!r.packageId.isEmpty()) installedPackageIds_.append(r.packageId);
+    }
+
+    const auto plugins = content::installedPlugins(def, server->companion().plugins());
+    for (const auto &p : plugins) {
+        const QString idKey = (p.packageId.isEmpty() ? p.name : p.packageId).toCaseFolded();
+        if (!idKey.isEmpty()) {
+            pluginVersions_.insert(idKey, p.version);
+            lipVersions_.insert(idKey, p.version);
+            installedPackageIds_.append(p.packageId.isEmpty() ? p.name : p.packageId);
+        }
+    }
+    const auto packs = content::installedPacks(def);
+    for (const auto &pk : packs) {
+        if (!pk.uuid.isEmpty()) {
+            packVersions_.insert(pk.uuid.toCaseFolded(), pk.version);
+            installedPackageIds_.append(pk.uuid);
+        }
+    }
+}
+
+void MarketplacePage::applyFiltersAndRender()
+{
+    const auto *server = manager_.active();
+    const auto q = currentQuery();
+    filtered_ = service_.filterAndSort(q, server ? &server->definition() : nullptr,
+                                       installedPackageIds_, pluginVersions_, packVersions_, lipVersions_, receipts_);
+    catalogIndex_.clear();
+    for (const auto &item : filtered_)
+        catalogIndex_.insert(item.id.toCaseFolded(), item);
+
+    const int maxPage = qMax(0, (filtered_.size() - 1) / 24);
+    if (currentPage_ > maxPage)
+        currentPage_ = maxPage;
+
+    rebuildCards();
+}
+
+void MarketplacePage::updateProviderBanner()
+{
+    const QString selProvider = providerFilter_->currentData().toString();
+    QStringList alerts;
+    NoticeTone worst = NoticeTone::Info;
+
+    for (const auto &st : service_.providerStates()) {
+        if (!selProvider.isEmpty() && st.key != selProvider)
+            continue;
+        if (st.status == ProviderStatus::AuthRequired || st.status == ProviderStatus::InvalidAuth) {
+            alerts << tr("%1: %2").arg(st.displayName, st.message);
+            worst = NoticeTone::Warning;
+        } else if (st.status == ProviderStatus::RateLimited || st.status == ProviderStatus::NetworkUnavailable
+                   || st.status == ProviderStatus::InvalidResponse || st.status == ProviderStatus::Error) {
+            alerts << tr("%1: %2%3").arg(st.displayName, st.message,
+                st.fromCache ? tr(" (showing offline cache)") : QString{});
+            worst = NoticeTone::Warning;
+        } else if (st.status == ProviderStatus::Offline && st.fromCache) {
+            alerts << tr("%1: Offline cache (%2 items)").arg(st.displayName).arg(st.totalCount);
+        } else if (st.status == ProviderStatus::UnsupportedApi && !selProvider.isEmpty()) {
+            alerts << tr("%1: %2").arg(st.displayName, st.message);
+        }
+    }
+
+    if (alerts.isEmpty()) {
+        providerNotice_->hide();
+    } else {
+        providerNotice_->setNotice(worst, tr("Provider status"), alerts.join(QStringLiteral("  ·  ")));
+        providerNotice_->setActions(tr("Marketplace Settings"), [this] { openSettingsDialog(); });
+        providerNotice_->setAppearance(theme_, animated_);
+        providerNotice_->show();
+    }
+}
+
+int MarketplacePage::responsiveColumns() const
+{
+    const int w = width();
+    if (w >= 1120) return 3;
+    if (w >= 760) return 2;
+    return 1;
+}
+
+int MarketplacePage::visibleCardCount() const
+{
+    return cardsGrid_ ? cardsGrid_->count() : 0;
+}
+
+bool MarketplacePage::inDetailView() const
+{
+    return stack_ && stack_->currentWidget() == detailView_;
+}
+
+void MarketplacePage::rebuildCards()
+{
+    while (QLayoutItem *child = cardsGrid_->takeAt(0)) {
+        if (auto *w = child->widget())
+            w->deleteLater();
+        delete child;
+    }
+
+    const int total = filtered_.size();
+    const int totalPages = qMax(1, (total + 23) / 24);
+    const int start = currentPage_ * 24;
+    const int end = qMin(total, start + 24);
+
+    summaryLabel_->setText(searching_
+        ? tr("Searching enabled providers…")
+        : tr("Showing %1–%2 of %3 listings (%4 total across enabled providers).")
+            .arg(total == 0 ? 0 : start + 1).arg(end).arg(total).arg(service_.totalUnfilteredListings()));
+
+    pageLabel_->setText(tr("Page %1 of %2").arg(currentPage_ + 1).arg(totalPages));
+    prevPageBtn_->setEnabled(currentPage_ > 0);
+    nextPageBtn_->setEnabled(end < total);
+
+    emptyState_->setVisible(total == 0);
+    if (total == 0) {
+        cardsHost_->setMinimumHeight(0);
+        cardsHost_->updateGeometry();
+        return;
+    }
+
+    columns_ = responsiveColumns();
+    const auto *server = manager_.active();
+    const ServerDefinition *def = server ? &server->definition() : nullptr;
+    const bool offline = service_.loadConfig().offlineMode;
+
+    for (int i = start; i < end; ++i) {
+        const auto &item = filtered_.at(i);
+        const MarketplaceRelease *firstRel = item.releases.isEmpty() ? nullptr : &item.releases.first();
+        const auto compat = evaluateCompatibility(item, firstRel, def, installedPackageIds_);
+        const auto inst = matchInstalledContent(item, def, receipts_, pluginVersions_, packVersions_, lipVersions_);
+
+        auto *card = new QFrame;
+        card->setObjectName("marketplaceCard");
+        card->setProperty("marketplaceCard", true);
+        card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+        card->setMinimumHeight(188);
+        auto *cardLayout = new QVBoxLayout(card);
+        cardLayout->setContentsMargins(14, 12, 14, 12);
+        cardLayout->setSpacing(8);
+
+        auto *head = new QHBoxLayout;
+        head->setSpacing(10);
+        auto *thumb = label({});
+        thumb->setFixedSize(44, 44);
+        thumb->setAlignment(Qt::AlignCenter);
+        const QPixmap fallbackPix = interfaceIcon("plugins", theme_.accent).pixmap(QSize(28, 28), devicePixelRatioF());
+        thumb->setPixmap(fallbackPix);
+        if (item.thumbnailUrl.isValid()) {
+            const QPointer<QLabel> thumbGuard(thumb);
+            service_.thumbnailCache().fetch(item.thumbnailUrl, offline, [thumbGuard](const QPixmap &pix) {
+                if (thumbGuard && !pix.isNull())
+                    thumbGuard->setPixmap(pix.scaled(44, 44, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            });
+        }
+        head->addWidget(thumb, 0, Qt::AlignTop);
+
+        auto *metaCol = new QVBoxLayout;
+        metaCol->setSpacing(2);
+        auto *titleLbl = label(item.title, "section");
+        titleLbl->setWordWrap(true);
+        metaCol->addWidget(titleLbl);
+        const QString authorText = item.author.isEmpty() ? providerDisplayName(item.provider)
+            : QString("%1 · %2").arg(item.author, providerDisplayName(item.provider));
+        metaCol->addWidget(label(authorText, "caption"));
+        head->addLayout(metaCol, 1);
+        cardLayout->addLayout(head);
+
+        auto *descLbl = label(item.summary.left(180), "caption");
+        descLbl->setWordWrap(true);
+        cardLayout->addWidget(descLbl);
+
+        auto *badgeRow = new QHBoxLayout;
+        badgeRow->setSpacing(5);
+        auto *kindBadge = new StatusBadge(contentKindLabel(item.kind), NoticeTone::Muted);
+        auto *compatBadge = new StatusBadge(compat.badgeText, compatibilityTone(compat.status));
+        kindBadge->setAppearance(theme_);
+        compatBadge->setAppearance(theme_);
+        badgeRow->addWidget(kindBadge);
+        badgeRow->addWidget(compatBadge);
+        if (inst.installed) {
+            auto *instBadge = new StatusBadge(inst.updateAvailable ? tr("Update %1").arg(inst.availableVersion)
+                                                                   : tr("Installed"),
+                                              inst.updateAvailable ? NoticeTone::Warning : NoticeTone::Accent);
+            instBadge->setAppearance(theme_);
+            badgeRow->addWidget(instBadge);
+        }
+        badgeRow->addStretch();
+        cardLayout->addLayout(badgeRow);
+
+        QStringList stats;
+        if (firstRel && !firstRel->version.isEmpty()) stats << firstRel->version;
+        if (!item.supportedBedrockVersions.isEmpty()) stats << tr("Bedrock %1").arg(item.supportedBedrockVersions.first());
+        if (item.downloadCount >= 0) stats << tr("%1 downloads").arg(formatDownloads(item.downloadCount));
+        if (firstRel && firstRel->fileSizeBytes > 0) stats << formatBytes(quint64(firstRel->fileSizeBytes));
+        if (!stats.isEmpty())
+            cardLayout->addWidget(label(stats.join(QStringLiteral(" · ")), "muted"));
+
+        auto *actions = new QHBoxLayout;
+        actions->setSpacing(6);
+        auto *detailsBtn = new ActionButton(tr("View Details"), "search");
+        detailsBtn->setAppearance(theme_, animated_);
+        connect(detailsBtn, &QPushButton::clicked, this, [this, item] { openDetails(item); });
+
+        QString ctaText = tr("Review");
+        if (inst.installed && inst.updateAvailable) ctaText = tr("Update");
+        else if (inst.installed) ctaText = tr("Installed");
+        else if (firstRel && firstRel->downloadMode == DownloadMode::DirectDownload && compat.installable) ctaText = tr("Install");
+        else if (firstRel && firstRel->downloadMode == DownloadMode::LipPlanOnly) ctaText = tr("Lip Plan");
+        else if (item.requiresManualVisit || (firstRel && firstRel->downloadMode == DownloadMode::ExternalBrowserOnly)) ctaText = tr("Open Provider");
+
+        auto *ctaBtn = new ActionButton(ctaText, "download", compat.installable && !inst.installed);
+        ctaBtn->setAppearance(theme_, animated_);
+        connect(ctaBtn, &QPushButton::clicked, this, [this, item, firstRel] {
+            if (firstRel && firstRel->downloadMode == DownloadMode::ExternalBrowserOnly && item.requiresManualVisit) {
+                const QUrl target = firstRel->externalPageUrl.isValid() ? firstRel->externalPageUrl : item.projectUrl;
+                if (isSafeProviderUrl(target)) QDesktopServices::openUrl(target);
+                return;
+            }
+            openDetails(item);
+        });
+
+        actions->addStretch();
+        actions->addWidget(detailsBtn);
+        actions->addWidget(ctaBtn);
+        cardLayout->addLayout(actions);
+
+        const int localIdx = i - start;
+        cardsGrid_->addWidget(card, localIdx / columns_, localIdx % columns_);
+    }
+    for (int c = 0; c < columns_; ++c)
+        cardsGrid_->setColumnStretch(c, 1);
+    cardsGrid_->invalidate();
+    if (auto *hostLayout = cardsHost_->layout()) {
+        hostLayout->invalidate();
+        const int vpW = cardsScroll_->viewport() ? cardsScroll_->viewport()->width() : cardsHost_->width();
+        const int targetW = qMax(320, vpW > 0 ? vpW : 900);
+        const int minH = hostLayout->hasHeightForWidth()
+            ? hostLayout->totalHeightForWidth(targetW)
+            : hostLayout->totalMinimumSize().height();
+        cardsHost_->setMinimumHeight(minH);
+        if (cardsScroll_->viewport())
+            cardsHost_->resize(targetW, qMax(cardsScroll_->viewport()->height(), minH));
+        hostLayout->activate();
+    }
+    cardsHost_->updateGeometry();
+}
+
+void MarketplacePage::openDetails(const MarketplaceListing &listing)
+{
+    activeDetail_ = listing;
+    stack_->setCurrentWidget(detailView_);
+    renderDetails();
+    if (listing.provider == ProviderId::LeviMc || listing.provider == ProviderId::Bedrinth)
+        service_.loadDetails(listing);
+}
+
+void MarketplacePage::renderDetails()
+{
+    const auto &l = activeDetail_;
+    const auto *server = manager_.active();
+    const ServerDefinition *def = server ? &server->definition() : nullptr;
+
+    detailTitle_->setText(l.title);
+    QStringList metaParts;
+    if (!l.author.isEmpty()) metaParts << tr("By %1").arg(l.author);
+    metaParts << providerDisplayName(l.provider);
+    if (!l.license.isEmpty()) metaParts << tr("License: %1").arg(l.license);
+    if (l.downloadCount >= 0) metaParts << tr("%1 downloads").arg(formatDownloads(l.downloadCount));
+    detailMeta_->setText(metaParts.join(QStringLiteral("  ·  ")));
+
+    const QPixmap fallback = interfaceIcon("plugins", theme_.accent).pixmap(QSize(56, 56), devicePixelRatioF());
+    detailThumb_->setPixmap(fallback);
+    if (l.thumbnailUrl.isValid()) {
+        const QPointer<QLabel> guard(detailThumb_);
+        service_.thumbnailCache().fetch(l.thumbnailUrl, service_.loadConfig().offlineMode, [guard](const QPixmap &pix) {
+            if (guard && !pix.isNull())
+                guard->setPixmap(pix.scaled(72, 72, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        });
+    }
+
+    detailProviderBadge_->setBadge(providerDisplayName(l.provider), NoticeTone::Info);
+    detailProviderBadge_->setAppearance(theme_);
+
+    {
+        const QSignalBlocker block(releaseCombo_);
+        releaseCombo_->clear();
+        for (const auto &rel : l.releases) {
+            QString labelText = rel.version;
+            if (!rel.fileName.isEmpty() && rel.fileName != rel.version)
+                labelText += QStringLiteral(" — ") + rel.fileName;
+            if (rel.prerelease)
+                labelText += tr(" (prerelease)");
+            releaseCombo_->addItem(labelText, rel.id);
+        }
+    }
+
+    const MarketplaceRelease *rel = l.releases.isEmpty() ? nullptr : &l.releases.first();
+    const auto compat = evaluateCompatibility(l, rel, def, installedPackageIds_);
+    detailCompatBadge_->setBadge(compat.badgeText, compatibilityTone(compat.status));
+    detailCompatBadge_->setAppearance(theme_);
+
+    const auto inst = matchInstalledContent(l, def, receipts_, pluginVersions_, packVersions_, lipVersions_);
+    if (inst.installed) {
+        detailInstallBadge_->setBadge(inst.updateAvailable
+            ? tr("Installed %1 → Update %2").arg(inst.installedVersion, inst.availableVersion)
+            : tr("Installed (%1)").arg(inst.installedVersion),
+            inst.updateAvailable ? NoticeTone::Warning : NoticeTone::Accent);
+    } else {
+        detailInstallBadge_->setBadge({}, NoticeTone::Muted);
+    }
+    detailInstallBadge_->setAppearance(theme_);
+
+    detailNotice_->setNotice(compatibilityTone(compat.status), compat.badgeText, compat.reason);
+    detailNotice_->setAppearance(theme_, animated_);
+    detailNotice_->show();
+
+    detailDescription_->setPlainText(l.fullDescription.isEmpty() ? l.summary : l.fullDescription);
+    if (rel) {
+        const QString shaText = rel->publisherSha256.isEmpty()
+            ? tr("Publisher SHA-256 not provided")
+            : tr("Publisher SHA-256: %1").arg(QString::fromLatin1(rel->publisherSha256.toHex()).left(16));
+        const QString sizeText = rel->fileSizeBytes > 0 ? formatBytes(quint64(rel->fileSizeBytes)) : tr("Size unknown");
+        releaseInfo_->setText(tr("Version: %1 · File: %2 · %3 · %4")
+            .arg(rel->version, rel->fileName.isEmpty() ? tr("Package") : rel->fileName, sizeText, shaText));
+        detailChangelog_->setPlainText(rel->changelog.isEmpty() ? tr("No release changelog provided by author.") : rel->changelog);
+    } else {
+        releaseInfo_->setText(tr("No downloadable release files listed."));
+        detailChangelog_->clear();
+    }
+
+    // Dependencies
+    while (QLayoutItem *child = depsLayout_->takeAt(0)) {
+        if (auto *w = child->widget()) w->deleteLater();
+        delete child;
+    }
+    const auto deps = resolveDependencies(l, rel, installedPackageIds_, catalogIndex_, pluginVersions_);
+    if (deps.isEmpty()) {
+        depsLayout_->addWidget(label(tr("No external dependencies declared."), "caption"));
+    } else {
+        for (const auto &d : deps) {
+            NoticeTone dTone = NoticeTone::Muted;
+            if (d.state == DependencyState::Installed) dTone = NoticeTone::Accent;
+            else if (d.state == DependencyState::Missing || d.state == DependencyState::OptionalMissing) dTone = NoticeTone::Warning;
+            else dTone = NoticeTone::Error;
+
+            auto *row = new QWidget;
+            auto *hl = new QHBoxLayout(row);
+            hl->setContentsMargins(0, 2, 0, 2);
+            auto *badge = new StatusBadge(d.name, dTone);
+            badge->setAppearance(theme_);
+            hl->addWidget(badge);
+            hl->addWidget(label(QString("%1 %2").arg(d.requiredVersion, d.note).trimmed(), "caption"), 1);
+            depsLayout_->addWidget(row);
+        }
+    }
+
+    // Primary CTA
+    const bool directOk = rel && rel->downloadMode == DownloadMode::DirectDownload && compat.installable;
+    const bool lipOk = rel && rel->downloadMode == DownloadMode::LipPlanOnly;
+    primaryInstallBtn_->setVisible(directOk || lipOk || (rel && rel->downloadMode == DownloadMode::ExternalBrowserOnly));
+    primaryInstallBtn_->setEnabled(directOk || lipOk || (rel && isSafeProviderUrl(rel->externalPageUrl.isValid() ? rel->externalPageUrl : l.projectUrl)));
+    if (lipOk) primaryInstallBtn_->setText(tr("Review Lip Plan…"));
+    else if (rel && rel->downloadMode == DownloadMode::ExternalBrowserOnly) primaryInstallBtn_->setText(tr("Open Provider Page"));
+    else if (inst.installed && inst.updateAvailable) primaryInstallBtn_->setText(tr("Download & Update"));
+    else primaryInstallBtn_->setText(tr("Download & Install"));
+
+    openProviderBtn_->setEnabled(isSafeProviderUrl(l.projectUrl));
+}
+
+void MarketplacePage::reviewLipPlan()
+{
+    const auto *server = manager_.active();
+    const QString root = defaultCacheRoot();
+    QString previewText;
+    if (server && !server->definition().leviLamina.isEmpty()) {
+        const auto plan = previewLeviLaminaChanges(root, server->definition().directory);
+        if (!plan.error.isEmpty())
+            previewText = plan.error;
+        else {
+            previewText = QString::fromUtf8(plan.bytes).trimmed();
+            if (previewText.isEmpty())
+                previewText = tr("No pending Lip package changes returned for this workspace.");
+        }
+    } else {
+        previewText = tr("Select a Windows LeviLamina server to run official Lip package installation, "
+                         "or review %1 on LeviMC. Full Manager-driven in-UI Lip execution arrives in Phase 7.")
+            .arg(activeDetail_.lipPackageId);
+    }
+    QMessageBox box(QMessageBox::Information, tr("Lip Package Plan"), previewText, QMessageBox::Ok, this);
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
+}
+
+void MarketplacePage::installSelectedRelease()
+{
+    auto *server = manager_.active();
+    if (!server) {
+        QMessageBox::information(this, tr("Select a server"), tr("Select a target managed server before installing content."));
+        return;
+    }
+    const int rIdx = releaseCombo_->currentIndex();
+    if (rIdx < 0 || rIdx >= activeDetail_.releases.size())
+        return;
+
+    const MarketplaceListing listingCopy = activeDetail_;
+    const MarketplaceRelease rel = activeDetail_.releases.at(rIdx);
+    const ServerDefinition targetDef = server->definition();
+    const QString targetServerId = targetDef.id;
+
+    const auto compat = evaluateCompatibility(listingCopy, &rel, &targetDef, installedPackageIds_);
+    if (!compat.installable || !isSafeProviderUrl(rel.downloadUrl)) {
+        QMessageBox::warning(this, tr("Cannot install directly"), compat.reason);
+        return;
+    }
+
+    if (server->running()) {
+        QMessageBox::information(this, tr("Stop server first"),
+            tr("Stop %1 before downloading and installing packages so file transactions stay safe.").arg(targetDef.name));
+        return;
+    }
+
+    const QString shaNotice = rel.publisherSha256.isEmpty()
+        ? tr("No publisher SHA-256 provided — local archive inspection & SHA-256 calculation will run after download.")
+        : tr("Publisher SHA-256 %1 will be verified on download.").arg(QString::fromLatin1(rel.publisherSha256.toHex()).left(16));
+
+    const auto confirmBtn = QMessageBox::question(this, tr("Confirm Marketplace Installation"),
+        tr("Target server: %1\nPackage: %2 %3\nFile: %4\n\n%5\n\nProceed with download and reviewed installation?")
+            .arg(targetDef.name, listingCopy.title, rel.version, rel.fileName, shaNotice),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (confirmBtn != QMessageBox::Yes)
+        return;
+
+    auto stagingDir = std::make_shared<QTemporaryDir>();
+    if (!stagingDir->isValid()) {
+        QMessageBox::warning(this, tr("Staging unavailable"), tr("Could not create temporary staging directory."));
+        return;
+    }
+    const QString safeFileName = QFileInfo(rel.fileName.isEmpty() ? QStringLiteral("package.zip") : rel.fileName).fileName();
+    const QString stagedPath = stagingDir->filePath(safeFileName);
+    const QByteArray expectedHex = rel.publisherSha256.isEmpty() ? QByteArray{} : rel.publisherSha256.toHex().toLower();
+
+    ++activeDownloads_;
+    const QString queueErr = queuePluginDownload(window(), rel.downloadUrl, expectedHex, stagedPath, this,
+        [this, listingCopy, rel, targetServerId, stagedPath, stagingDir](const QString &dlError) {
+            --activeDownloads_;
+            if (!dlError.isEmpty()) {
+                if (notify) notify(tr("Download failed: %1").arg(dlError));
+                return;
+            }
+            // Bind strictly to original target server even if active selection changed during download!
+            auto *destServer = manager_.find(targetServerId);
+            if (!destServer || destServer->running()) {
+                if (notify) notify(tr("Target server is missing or running; downloaded package remains staged for manual import."));
+                return;
+            }
+            const ServerDefinition destDef = destServer->definition();
+            const QByteArray actualSha = content::sha256File(stagedPath);
+            if (!rel.publisherSha256.isEmpty() && actualSha != rel.publisherSha256) {
+                QMessageBox::warning(this, tr("Checksum mismatch"), tr("Downloaded file SHA-256 did not match publisher digest."));
+                return;
+            }
+
+            const auto review = content::inspectImport(stagedPath, destDef);
+            QString installError;
+            if (!review.error.isEmpty()) {
+                // Allow updating existing plugin if inspectImport reported duplicate filename
+                const QString existingPlugin = QDir(destDef.directory).filePath("plugins/" + QFileInfo(stagedPath).fileName());
+                if (review.kind == content::ImportReview::Kind::Plugin && QFileInfo::exists(existingPlugin)) {
+                    installError = content::installPlugin(destDef, review.plugin, existingPlugin, providerKey(listingCopy.provider));
+                } else {
+                    QMessageBox::warning(this, tr("Package rejected by security review"), review.error);
+                    return;
+                }
+            } else {
+                installError = content::applyImport(review, destDef, review.worldName);
+            }
+
+            if (!installError.isEmpty()) {
+                QMessageBox::warning(this, tr("Installation failed"), installError);
+                return;
+            }
+
+            ProvenanceReceipt receipt;
+            receipt.providerKey = providerKey(listingCopy.provider);
+            receipt.listingId = listingCopy.id;
+            receipt.title = listingCopy.title;
+            receipt.version = !review.plugin.version.isEmpty() ? review.plugin.version : rel.version;
+            receipt.manifestUuid = !review.packs.packs.isEmpty() ? review.packs.packs.first().uuid : listingCopy.manifestUuid;
+            receipt.packageId = !review.plugin.packageId.isEmpty() ? review.plugin.packageId : listingCopy.canonicalSlug;
+            receipt.lipPackageId = listingCopy.lipPackageId;
+            receipt.installedPath = QFileInfo(stagedPath).fileName();
+            receipt.downloadUrl = rel.downloadUrl.toString();
+            receipt.publisherSha256 = rel.publisherSha256;
+            receipt.installedSha256 = actualSha;
+            receipt.publisherHashVerified = !rel.publisherSha256.isEmpty();
+            receipt.installedAt = QDateTime::currentDateTimeUtc();
+            recordProvenanceReceipt(destDef.directory, receipt);
+
+            refreshInstalledSnapshot();
+            applyFiltersAndRender();
+            if (stack_->currentWidget() == detailView_)
+                renderDetails();
+            if (notify)
+                notify(tr("Installed %1 %2 onto %3. Restart the server when ready.").arg(listingCopy.title, rel.version, destDef.name));
+        });
+
+    if (!queueErr.isEmpty()) {
+        --activeDownloads_;
+        QMessageBox::warning(this, tr("Download queue error"), queueErr);
+    }
+}
+
+void MarketplacePage::promptAddGitHubRepo()
+{
+    bool ok = false;
+    const QString input = QInputDialog::getText(this, tr("Add GitHub Plugin / Pack Repository"),
+        tr("Enter a public GitHub repository (owner/repo or https://github.com/owner/repo):"),
+        QLineEdit::Normal, {}, &ok);
+    if (!ok || input.trimmed().isEmpty()) return;
+    const QString normalized = MarketplaceService::normalizeGitHubSlug(input);
+    if (normalized.isEmpty()) {
+        QMessageBox::warning(this, tr("Invalid repository"), tr("Enter a valid GitHub owner/repository identifier."));
+        return;
+    }
+    service_.addGitHubRepository(normalized);
+    refresh(true);
+}
+
+void MarketplacePage::openSettingsDialog()
+{
+    QDialog dlg(this);
+    dlg.setObjectName("marketplaceSettingsDialog");
+    dlg.setWindowTitle(tr("Marketplace Settings"));
+    dlg.resize(580, 520);
+
+    auto *layout = new QVBoxLayout(&dlg);
+    auto *form = new QFormLayout;
+
+    auto cfg = service_.loadConfig();
+    QList<QPair<ProviderId, QCheckBox *>> providerBoxes;
+    for (const auto &cap : service_.allCapabilities()) {
+        auto *box = new QCheckBox(cap.displayName);
+        box->setChecked(service_.isProviderEnabled(cap.id));
+        providerBoxes.append({cap.id, box});
+        form->addRow(tr("Enabled provider"), box);
+    }
+
+    auto *offlineBox = new QCheckBox(tr("Offline cache browsing only (no remote HTTP requests)"));
+    offlineBox->setChecked(cfg.offlineMode);
+    form->addRow(tr("Offline mode"), offlineBox);
+
+    auto *cfKey = new QLineEdit(cfg.curseForgeApiKey);
+    cfKey->setEchoMode(QLineEdit::Password);
+    cfKey->setPlaceholderText(tr("Optional CurseForge v1 x-api-key"));
+    form->addRow(tr("CurseForge API key"), cfKey);
+
+    auto *ghToken = new QLineEdit(cfg.githubToken);
+    ghToken->setEchoMode(QLineEdit::Password);
+    ghToken->setPlaceholderText(tr("Optional GitHub Personal Access Token (higher rate limit)"));
+    form->addRow(tr("GitHub PAT"), ghToken);
+
+    auto *expirySpin = new QSpinBox;
+    expirySpin->setRange(1, 30);
+    expirySpin->setValue(service_.metadataCache().expiryDays());
+    expirySpin->setSuffix(tr(" days"));
+    form->addRow(tr("Cache expiration"), expirySpin);
+
+    auto *cacheMbSpin = new QSpinBox;
+    cacheMbSpin->setRange(8, 256);
+    cacheMbSpin->setValue(int(service_.metadataCache().maxDiskBytes() / (1024 * 1024)));
+    cacheMbSpin->setSuffix(tr(" MiB"));
+    form->addRow(tr("Max metadata cache"), cacheMbSpin);
+
+    layout->addLayout(form);
+
+    auto *clearBtn = new ActionButton(tr("Clear cached metadata & thumbnails"), "trash");
+    connect(clearBtn, &QPushButton::clicked, &dlg, [this, &dlg] {
+        service_.clearAllCaches();
+        QMessageBox::information(&dlg, tr("Cache cleared"), tr("Marketplace metadata and thumbnail caches were cleared."));
+    });
+    layout->addWidget(clearBtn);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    for (const auto &pair : providerBoxes)
+        service_.setProviderEnabled(pair.first, pair.second->isChecked());
+    cfg.offlineMode = offlineBox->isChecked();
+    cfg.curseForgeApiKey = cfKey->text();
+    cfg.githubToken = ghToken->text();
+    service_.saveConfig(cfg);
+    service_.metadataCache().setExpiryDays(expirySpin->value());
+    service_.metadataCache().setMaxDiskBytes(qint64(cacheMbSpin->value()) * 1024 * 1024);
+
+    refresh(true);
+}
+
+void MarketplacePage::setAppearance(const Theme &theme, bool animated)
+{
+    theme_ = theme;
+    animated_ = animated;
+    for (auto *btn : {refreshBtn_, addRepoBtn_, downloadsBtn_, settingsBtn_, backBtn_,
+                      primaryInstallBtn_, openProviderBtn_, importFallbackBtn_}) {
+        if (btn) btn->setAppearance(theme, animated);
+    }
+    if (providerNotice_) providerNotice_->setAppearance(theme, animated);
+    if (detailNotice_) detailNotice_->setAppearance(theme, animated);
+    if (emptyState_) emptyState_->setAppearance(theme, animated);
+    if (detailProviderBadge_) detailProviderBadge_->setAppearance(theme);
+    if (detailCompatBadge_) detailCompatBadge_->setAppearance(theme);
+    if (detailInstallBadge_) detailInstallBadge_->setAppearance(theme);
+    if (!filtered_.isEmpty())
+        rebuildCards();
+}
+
+void MarketplacePage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    refreshInstalledSnapshot();
+    if (!initialLoaded_) {
+        initialLoaded_ = true;
+        refresh(false);
+    }
+}
+
+void MarketplacePage::hideEvent(QHideEvent *event)
+{
+    service_.cancelAll();
+    searching_ = false;
+    if (refreshBtn_) refreshBtn_->setEnabled(true);
+    QWidget::hideEvent(event);
+}
+
+void MarketplacePage::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    const int cols = responsiveColumns();
+    if (cols != columns_ && !filtered_.isEmpty() && stack_->currentWidget() == catalogView_)
+        rebuildCards();
+}

@@ -37,6 +37,9 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     live_->setWordWrap(true);
     live_->setTextFormat(Qt::PlainText);
     layout->addWidget(live_);
+    auto *scopeNote = label(tr("Scope: Endstone Optimizer provides configuration recommendations, add-on source inspection, pack optimization, and experimental Overworld preparation. Config tuning is not a transparent engine accelerator."), "muted");
+    scopeNote->setWordWrap(true);
+    layout->addWidget(scopeNote);
     auto *actions = new QHBoxLayout;
     refresh_ = new ActionButton(tr("Read saved report"), "refresh");
     export_ = new ActionButton(tr("Export new advisor report"), "files");

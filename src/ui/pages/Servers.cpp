@@ -1,10 +1,13 @@
 #include "ui/pages/Servers.hpp"
+#include "content/ConfigSchema.hpp"
 #include "content/ContentTransaction.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "services/LoaderMigration.hpp"
 #include "services/ConnectionPreflight.hpp"
+#include "services/NetworkDoctor.hpp"
 #include "ui/pages/CompanionSettings.hpp"
 #include "ui/pages/Dashboard.hpp"
+#include "ui/pages/NetworkDoctorDialog.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/Artwork.hpp"
 
@@ -109,6 +112,11 @@ public:
         update_ = menu_->addAction(tr("Update Endstone"));
         auto *companion = menu_->addAction(tr("Manage companion…"));
         connect(companion, &QAction::triggered, this, [this] { manageCompanion(server_, this); });
+        auto *browseFiles = menu_->addAction(tr("Advanced file browser…"));
+        connect(browseFiles, &QAction::triggered, this, [this] {
+            if (select) select();
+            if (openFiles) openFiles();
+        });
         duplicate_ = menu_->addAction(tr("Duplicate configuration"));
         auto *migration = menu_->addAction(tr("Compare server loaders…"));
         connect(migration, &QAction::triggered, this, [this] {
@@ -123,6 +131,8 @@ public:
                 return connectionPreflight(definition, running);
             }, QUrl("https://learn.microsoft.com/minecraft/creator/documents/bedrockserver/getting-started"));
         });
+        auto *doctorAction = menu_->addAction(tr("Network Doctor…"));
+        connect(doctorAction, &QAction::triggered, this, [this] { if (openNetworkDoctor) openNetworkDoctor(); });
         force_ = menu_->addAction(tr("Force stop"));
         cancelRetry_ = menu_->addAction(tr("Cancel automatic restart"));
         menu_->addSeparator();
@@ -292,7 +302,7 @@ public:
         resources_->setToolTip(data->recentAlerts.isEmpty() ? QString() : data->recentAlerts.front());
     }
 
-    std::function<void()> select, openConsole, forceStop;
+    std::function<void()> select, openConsole, openFiles, openNetworkDoctor, forceStop;
     std::function<void(ServerWizard::Mode)> edit;
     std::function<void(bool)> remove;
     std::function<void(const QString &)> report;
@@ -426,6 +436,13 @@ void ServersPage::refresh()
             if (manager_.active() == manager_.find(id) && openConsole)
                 openConsole();
         };
+        card->openFiles = [this] { if (openFiles) openFiles(); };
+        card->openNetworkDoctor = [this, server] {
+            auto *dialog = new NetworkDoctorDialog(manager_, server->definition(), {}, theme_, animated_, this);
+            dialog->notify = [this](const QString &msg) { report(msg); };
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->open();
+        };
         card->forceStop = [this, server] { if (forceStop) forceStop(server); };
         card->edit = [this, server](ServerWizard::Mode mode) { wizard(mode, server); };
         card->remove = [this, server](bool permanent) { remove(server, permanent); };
@@ -486,8 +503,17 @@ void ServersPage::wizard(ServerWizard::Mode mode, ServerProcess *server)
     if (mode == ServerWizard::Mode::Duplicate) {
         definition.name += tr(" copy");
         definition.id.clear();
+        definition.address.clear();
         definition.lastStarted = {};
         definition.crashHistory.clear();
+        QMap<QString, QString> cleanEnv;
+        for (auto it = definition.environment.cbegin(); it != definition.environment.cend(); ++it) {
+            if (!content::isSensitiveKeyName(it.key())
+                && !it.key().startsWith(QLatin1String("ENDSTONE_MANAGER_"), Qt::CaseInsensitive)
+                && !it.key().startsWith(QLatin1String("DDNS_"), Qt::CaseInsensitive))
+                cleanEnv.insert(it.key(), it.value());
+        }
+        definition.environment = cleanEnv;
     }
     auto *dialog = new ServerWizard(manager_, mode, definition, theme_, animated_, this);
     dialog_ = dialog;

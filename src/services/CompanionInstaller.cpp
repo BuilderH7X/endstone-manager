@@ -31,8 +31,9 @@ QByteArray checksum(const QByteArray &bytes)
     return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
 }
 
-bool compatibleDll(const QByteArray &bytes)
+bool compatibleBinary(const QByteArray &bytes)
 {
+#ifdef Q_OS_WIN
     if (bytes.size() < 256 || !bytes.startsWith("MZ")) return false;
     const auto offset = qFromLittleEndian<quint32>(bytes.constData() + 0x3c);
     if (offset > bytes.size() - 26 || QByteArrayView(bytes).sliced(offset, 4) != QByteArrayView("PE\0\0", 4))
@@ -41,6 +42,14 @@ bool compatibleDll(const QByteArray &bytes)
     return qFromLittleEndian<quint16>(header + 4) == 0x8664
         && (qFromLittleEndian<quint16>(header + 22) & 0x2000)
         && bytes.contains("init_endstone_plugin") && bytes.contains("endstone_manager_sdk_0_11_17");
+#else
+    // ELF64 ET_DYN shared object for x86-64 containing verified companion SDK symbol markers.
+    if (bytes.size() < 256 || !bytes.startsWith(QByteArrayView("\x7f""ELF\x02", 5))) return false;
+    const quint16 elfType = qFromLittleEndian<quint16>(bytes.constData() + 16);
+    const quint16 elfMachine = qFromLittleEndian<quint16>(bytes.constData() + 18);
+    return elfType == 3 && elfMachine == 0x3E
+        && bytes.contains("init_endstone_plugin") && bytes.contains("endstone_manager_sdk_0_11_17");
+#endif
 }
 
 bool cleanDestination(const ServerDefinition &server)
@@ -67,7 +76,7 @@ CompanionInstallation inspectCompanion(const ServerDefinition &server)
     const auto file = companionPath(server);
     if (!QFileInfo::exists(file)) return Installation::Missing;
     const auto bytes = readDll(file);
-    if (!compatibleDll(bytes)) return Installation::Damaged;
+    if (!compatibleBinary(bytes)) return Installation::Damaged;
     const auto expected = QSettings().value(key(server)).toByteArray();
     if (expected.size() != 64) return Installation::Untrusted;
     return checksum(bytes) == expected ? Installation::Verified : Installation::Damaged;
@@ -115,7 +124,7 @@ QString installCompanion(ServerProcess &server, const QString &source, const QBy
         return translate("The companion filename or plugin directory is invalid.");
     const auto bytes = readDll(source);
     const auto digest = checksum(bytes);
-    if (!compatibleDll(bytes) || digest != expectedHash.toLower())
+    if (!compatibleBinary(bytes) || digest != expectedHash.toLower())
         return translate("The DLL architecture, SDK marker, or trusted SHA-256 did not match.");
     const auto destination = companionPath(def);
     const bool alreadyAtDestination = QFileInfo::exists(destination) && checksum(readDll(destination)) == digest;

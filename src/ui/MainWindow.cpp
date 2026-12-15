@@ -1,85 +1,153 @@
 #include "ui/MainWindow.hpp"
-#include "ui/animations/PageTransition.hpp"
-#include "ui/animations/FeedbackParticles.hpp"
-#include "ui/components/SoundManager.hpp"
 #include "ipc/CompanionConnection.hpp"
-#include "ui/components/Controls.hpp"
+#include "ui/animations/FeedbackParticles.hpp"
+#include "ui/animations/PageTransition.hpp"
 #include "ui/components/Artwork.hpp"
-#include "ui/pages/Dashboard.hpp"
-#include "ui/pages/MonitoringSettings.hpp"
+#include "ui/components/Controls.hpp"
+#include "ui/components/SoundManager.hpp"
 #include "ui/pages/CompanionSettings.hpp"
-#include "ui/pages/Players.hpp"
+#include "ui/pages/ConfigurationWorkspace.hpp"
 #include "ui/pages/ConsolePage.hpp"
 #include "ui/pages/ConsoleSettings.hpp"
+#include "ui/pages/ContentWorkspace.hpp"
+#include "ui/pages/Dashboard.hpp"
+#include "ui/pages/DiagnosticsCenter.hpp"
+#include "ui/pages/Files.hpp"
+#include "ui/pages/MonitoringSettings.hpp"
+#include "ui/pages/NetworkDoctorDialog.hpp"
+#include "ui/pages/PerformanceWorkspace.hpp"
+#include "ui/pages/Players.hpp"
+#include "ui/pages/ReleaseInfo.hpp"
+#include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
-#include "ui/pages/ContentPage.hpp"
-#include "ui/pages/ImportPage.hpp"
-#include "ui/pages/LeviCataloguePage.hpp"
-#include "ui/pages/ConfigurationPage.hpp"
 #include "ui/pages/UpdateCenter.hpp"
-#include "ui/pages/GamerulesPage.hpp"
-#include "ui/pages/ServerPerformance.hpp"
-#include "ui/pages/OptimizationPage.hpp"
-#include "ui/pages/Files.hpp"
-#include "ui/pages/Worlds.hpp"
-#include "ui/pages/MaintenancePage.hpp"
-#include "ui/pages/DiagnosticsCenter.hpp"
-#include "ui/pages/ReleaseInfo.hpp"
+#include "ui/pages/WorldsWorkspace.hpp"
 
-#include <QDialog>
-#include <QElapsedTimer>
-#include <QJsonObject>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
-#include <QCheckBox>
+#include <QDesktopServices>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QPointer>
+#include <QElapsedTimer>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
+#include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QParallelAnimationGroup>
+#include <QPointer>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStackedWidget>
-#include <QToolButton>
 #include <QThreadPool>
+#include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWindow>
 
 namespace {
 constexpr int resizeGrip = 5;
+constexpr int responsiveCollapseWidth = 1060;
+constexpr int responsiveExpandWidth = 1120;
+}
 
-struct BuiltinExtension {
-    Page page;
-    const char *key;
-    const char *objectSuffix;
-    const char *permissions;
-};
+Page MainWindow::migrateLegacyPageName(const QString &legacyName, QString *section)
+{
+    auto setSection = [section](const QString &value) {
+        if (section) *section = value;
+    };
+    const QString key = legacyName.trimmed();
+    bool numeric = false;
+    const int index = key.toInt(&numeric);
+    if (numeric) {
+        // Legacy v1.1.0 Page enum: Dashboard(0), Console(1), Servers(2), Players(3), Plugins(4), Addons(5),
+        // Performance(6), Configuration(7), Worlds(8), Files(9), Backups(10), Scheduler(11), Settings(12),
+        // ImportCenter(13), Extensions(14), LeviCatalogue(15), Optimization(16), Gamerules(17)
+        switch (index) {
+        case 0: return Page::Dashboard;
+        case 1: return Page::Console;
+        case 2: return Page::Servers;
+        case 3: return Page::Players;
+        case 4: setSection(QStringLiteral("plugins")); return Page::Content;
+        case 5: setSection(QStringLiteral("addons")); return Page::Content;
+        case 6: setSection(QStringLiteral("metrics")); return Page::Performance;
+        case 7: setSection(QStringLiteral("general")); return Page::Configuration;
+        case 8: setSection(QStringLiteral("worlds")); return Page::Worlds;
+        case 9: setSection(QStringLiteral("advanced")); return Page::Configuration;
+        case 10: setSection(QStringLiteral("backups")); return Page::Worlds;
+        case 11: setSection(QStringLiteral("scheduler")); return Page::Worlds;
+        case 12: return Page::Dashboard;
+        case 13: setSection(QStringLiteral("import")); return Page::Content;
+        case 14: setSection(QStringLiteral("extensions")); return Page::Content;
+        case 15: setSection(QStringLiteral("marketplace")); return Page::Content;
+        case 16: setSection(QStringLiteral("optimization")); return Page::Performance;
+        case 17: setSection(QStringLiteral("gamerules")); return Page::Configuration;
+        default: return Page::Dashboard;
+        }
+    }
 
-constexpr BuiltinExtension extensions[]{
-    {Page::ImportCenter, "extensions/importCenter", "Import",
-        QT_TRANSLATE_NOOP("MainWindow", "Reads selected local packages and writes reviewed content to a stopped managed server.")},
-    {Page::LeviCatalogue, "extensions/leviCatalogue", "Catalogue",
-        QT_TRANSLATE_NOOP("MainWindow", "Reads the public LeviMC catalogue and stores a bounded offline copy on this device.")}
-};
+    const QString lower = key.toLower();
+    if (lower == "servers") return Page::Servers;
+    if (lower == "console") return Page::Console;
+    if (lower == "players") return Page::Players;
+    if (lower == "performance") { setSection(QStringLiteral("metrics")); return Page::Performance; }
+    if (lower == "optimization") { setSection(QStringLiteral("optimization")); return Page::Performance; }
+    if (lower == "content" || lower == "plugins") { setSection(QStringLiteral("plugins")); return Page::Content; }
+    if (lower == "addons") { setSection(QStringLiteral("addons")); return Page::Content; }
+    if (lower == "extensions") { setSection(QStringLiteral("extensions")); return Page::Content; }
+    if (lower == "importcenter" || lower == "import") { setSection(QStringLiteral("import")); return Page::Content; }
+    if (lower == "levicatalogue" || lower == "catalogue" || lower == "marketplace") {
+        setSection(QStringLiteral("marketplace"));
+        return Page::Content;
+    }
+    if (lower == "configuration") { setSection(QStringLiteral("general")); return Page::Configuration; }
+    if (lower == "gamerules") { setSection(QStringLiteral("gamerules")); return Page::Configuration; }
+    if (lower == "files") { setSection(QStringLiteral("advanced")); return Page::Configuration; }
+    if (lower == "worlds") { setSection(QStringLiteral("worlds")); return Page::Worlds; }
+    if (lower == "backups") { setSection(QStringLiteral("backups")); return Page::Worlds; }
+    if (lower == "scheduler") { setSection(QStringLiteral("scheduler")); return Page::Worlds; }
+    return Page::Dashboard;
+}
+
+void MainWindow::migrateLegacySettings()
+{
+    if (settings_.value("ui/schemaVersion", 1).toInt() >= 2)
+        return;
+    if (settings_.contains("ui/lastPage")) {
+        QString section;
+        const Page migrated = migrateLegacyPageName(settings_.value("ui/lastPage").toString(), &section);
+        settings_.setValue("ui/lastPage", pageIcon(migrated));
+        if (!section.isEmpty())
+            settings_.setValue("ui/lastSection", section);
+    }
+    settings_.setValue("ui/schemaVersion", 2);
 }
 
 MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWindow(parent), manager_(dataDirectory)
 {
+    migrateLegacySettings();
     setWindowTitle(tr("Endstone Manager"));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint
                    | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
-    setMinimumSize(1010, 620);
+    setMinimumSize(940, 620);
     resize(1320, 900);
+
     auto *diagnosticsShortcut = new QShortcut(QKeySequence(Qt::Key_F12), this);
     connect(diagnosticsShortcut, &QShortcut::activated, this, &MainWindow::openDiagnostics);
-    sounds_ = new SoundManager(this);
     auto *mute = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")), this);
-    connect(mute, &QShortcut::activated, sounds_, &SoundManager::toggleMute);
+    connect(mute, &QShortcut::activated, [this] { if (sounds_) sounds_->toggleMute(); });
+    auto *prefsShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+,")), this);
+    connect(prefsShortcut, &QShortcut::activated, this, &MainWindow::openApplicationSettings);
+    for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
+        const Page target = static_cast<Page>(i);
+        auto *navShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(i + 1)), this);
+        connect(navShortcut, &QShortcut::activated, this, [this, target] { navigate(target); });
+    }
+    sounds_ = new SoundManager(this);
 
     shell_ = new QWidget;
     shell_->setObjectName("shell");
@@ -92,27 +160,41 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     shellLayout->setContentsMargins(resizeGrip, resizeGrip, resizeGrip, resizeGrip);
     shellLayout->setSpacing(0);
     shellLayout->addWidget(makeTitleBar());
+
     auto *workspace = new QHBoxLayout;
     workspace->setContentsMargins(0, 0, 0, 0);
     workspace->setSpacing(0);
     sidebar_ = new Sidebar;
-    for (const auto &extension : extensions)
-        sidebar_->setPageAvailable(extension.page, settings_.value(extension.key).toString() == "enabled");
-    sidebar_->setPageAvailable(Page::Optimization, false);
-    sidebar_->setPageAvailable(Page::Gamerules, false);
     sidebar_->pageRequested = [this](Page page) { navigate(page); };
     sidebar_->serverRequested = [this](const QPoint &where) {
-        QMenu menu;
+        if (!serverMenu_)
+            serverMenu_ = new QMenu(this);
+        serverMenu_->clear();
         for (const auto *server : manager_.servers()) {
             const auto def = server->definition();
-            auto *item = menu.addAction(def.name + "  ·  " + server->status(), this, [this, id = def.id] { manager_.select(id); });
+            const QString tag = !def.leviLamina.isEmpty() ? QStringLiteral("LeviLamina")
+                : !def.endstone.isEmpty() ? QStringLiteral("Endstone") : QStringLiteral("Bedrock");
+            auto *item = serverMenu_->addAction(
+                QString("%1  ·  %2  ·  %3").arg(def.name, tag, server->status()),
+                this, [this, id = def.id] { manager_.select(id); });
             item->setCheckable(true);
             item->setChecked(server == manager_.active());
         }
-        if (menu.isEmpty()) menu.addAction(tr("Manage servers"), this, [this] { navigate(Page::Servers); });
-        menu.exec(where);
+        if (!serverMenu_->isEmpty())
+            serverMenu_->addSeparator();
+        if (auto *active = manager_.active()) {
+            serverMenu_->addAction(tr("Open server folder"), this, [active] {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(active->definition().directory));
+            });
+            serverMenu_->addAction(tr("Advanced file browser…"), this, &MainWindow::openFilesDialog);
+            serverMenu_->addSeparator();
+        }
+        serverMenu_->addAction(tr("Manage servers"), this, [this] { navigate(Page::Servers); });
+        serverMenu_->popup(where);
     };
+    sidebar_->settingsRequested = [this](const QPoint &where) { openSettingsMenu(where); };
     workspace->addWidget(sidebar_);
+
     auto *pageHost = new QWidget;
     pageHost->setObjectName("pageHost");
     pageHost->setAttribute(Qt::WA_StyledBackground);
@@ -145,8 +227,9 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     toastAnimation_.setEasingCurve(QEasingCurve::OutCubic);
     toastTimer_.setSingleShot(true);
     connect(&toastTimer_, &QTimer::timeout, toast_, &QWidget::hide);
+
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
-        dashboard_->setServer(manager_.active());
+        if (dashboard_) dashboard_->setServer(manager_.active());
         observeCompanion();
         updateStatus();
     });
@@ -179,11 +262,11 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     });
     connect(&maintenance_, &Maintenance::event, this, [this](const QString &id, const QString &text) {
         if (manager_.active() && manager_.active()->definition().id == id) {
-            dashboard_->activity(text);
+            if (dashboard_) dashboard_->activity(text);
             showToast(text);
         }
-        if (auto *page = static_cast<ServerPerformance *>(pages_[static_cast<int>(Page::Performance)]))
-            page->recordMaintenance(id,text);
+        if (perfWorkspace_)
+            perfWorkspace_->recordMaintenance(id, text);
     });
     connect(&monitoring_, &MonitoringService::advisory, this, [this](const QString &text) {
         sounds_->play("notifications/performance");
@@ -199,9 +282,10 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         confirmForceStop(server);
     });
 
+    applyAppearance();
     navigate(Page::Dashboard);
     observeCompanion();
-    applyAppearance();
+
     if (dataDirectory.isEmpty() && !Diagnostics::safeMode() && manager_.error().isEmpty()
         && !settings_.value("onboarding/seen", false).toBool()
         && !QDir(manager_.dataDirectory()).exists("servers.json"))
@@ -335,59 +419,49 @@ QWidget *MainWindow::makeStatusBar()
 
 QWidget *MainWindow::makePage(Page page)
 {
-    if (page == Page::Servers) {
-        serversPage_ = new ServersPage(manager_, monitoring_);
-        serversPage_->openConsole = [this] { navigate(Page::Console); };
-        serversPage_->notify = [this](const QString &text) { showToast(text); };
-        serversPage_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
-        serversPage_->setAppearance(theme_, animationsEnabled());
-        return serversPage_;
-    }
-    if (page == Page::Settings) {
-        auto *scroll = new QScrollArea;
-        scroll->setWidgetResizable(true);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        scroll->viewport()->setAutoFillBackground(false);
-        scroll->setWidget(new SettingsPage(light_, animated_, [this](bool light) {
-            light_ = light;
-            settings_.setValue("appearance/light", light);
-            applyAppearance();
-            showToast(light ? tr("Light theme applied") : tr("Dark theme applied"));
-        }, [this](bool animated) {
-            animated_ = animated;
-            settings_.setValue("appearance/animations", animated);
-            applyAppearance();
-            showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
-        }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
-            [this] {
-                if (!editCompanionSettings(this)) return;
-                monitoring_.reload();
-                showToast(tr("Companion settings saved"));
-            },
-            [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
-            [this] { showAbout(this); }, [this] {
-                showUpdateCenter(this, manager_.active(), [this] { navigate(Page::Servers); },
-                    [this] { navigate(Page::Plugins); }, [this] { navigate(Page::Extensions); });
-            }));
-        return scroll;
-    }
     if (page == Page::Dashboard) {
         auto *scroll = new QScrollArea;
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->viewport()->setAutoFillBackground(false);
         dashboard_ = new Dashboard(monitoring_);
+        dashboard_->setObjectName("pageRoot");
         dashboard_->notify = [this](const QString &message) { showToast(message); };
         dashboard_->configureAlerts = [this](const QString &id) { resourceSettings(id); };
-        dashboard_->setServer(manager_.active());
-        dashboard_->setObjectName("pageRoot");
         dashboard_->forceStopRequested = [this] { confirmForceStop(manager_.active()); };
         dashboard_->consoleRequested = [this] { navigate(Page::Console); };
         dashboard_->performanceRequested = [this] { navigate(Page::Performance); };
+        dashboard_->configurationRequested = [this] { navigate(Page::Configuration); };
+        dashboard_->contentRequested = [this] { navigate(Page::Content); };
+        dashboard_->serversRequested = [this] { navigate(Page::Servers); };
+        dashboard_->filesRequested = [this] { openFilesDialog(); };
+        dashboard_->companionRequested = [this] {
+            if (!editCompanionSettings(this)) return;
+            monitoring_.reload();
+            showToast(tr("Companion settings saved"));
+        };
+        dashboard_->networkDoctorRequested = [this] {
+            auto *srv = manager_.active();
+            if (!srv) { showToast(tr("Select a server first to run Network Doctor.")); return; }
+            auto *dialog = new NetworkDoctorDialog(manager_, srv->definition(), {}, theme_, animationsEnabled(), this);
+            dialog->notify = [this](const QString &msg) { showToast(msg); };
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->open();
+        };
+        dashboard_->setServer(manager_.active());
+        dashboard_->setAppearance(theme_, animationsEnabled());
         scroll->setWidget(dashboard_);
         return scroll;
     }
-
+    if (page == Page::Servers) {
+        serversPage_ = new ServersPage(manager_, monitoring_);
+        serversPage_->openConsole = [this] { navigate(Page::Console); };
+        serversPage_->openFiles = [this] { openFilesDialog(); };
+        serversPage_->notify = [this](const QString &text) { showToast(text); };
+        serversPage_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
+        serversPage_->setAppearance(theme_, animationsEnabled());
+        return serversPage_;
+    }
     if (page == Page::Console) {
         console_ = new ConsolePage(manager_);
         console_->notify = [this](const QString &message) { showToast(message); };
@@ -402,146 +476,202 @@ QWidget *MainWindow::makePage(Page page)
         players->setAppearance(theme_, animationsEnabled());
         return players;
     }
-    if (page == Page::Configuration) {
-        auto *configuration = new ConfigurationPage(manager_);
-        configuration->openGamerules = [this] { navigate(Page::Gamerules); };
-        return configuration;
-    }
-    if (page == Page::Gamerules)
-        return new GamerulesPage(manager_);
-    if (page == Page::Files)
-        return new FilesPage(manager_, monitoring_);
-    if (page == Page::Backups || page == Page::Scheduler)
-        return new MaintenancePage(manager_,maintenance_,page == Page::Scheduler);
-    if (page == Page::Worlds) {
-        auto *worlds = new WorldsPage(manager_);
-        worlds->managePacks = [this](const QString &world) {
-            navigate(Page::Addons);
-            static_cast<ContentPage *>(pages_[static_cast<int>(Page::Addons)])->selectWorld(world);
-        };
-        return worlds;
-    }
     if (page == Page::Performance) {
-        auto *performance = new ServerPerformance(manager_, monitoring_);
-        performance->setAppearance(theme_, animationsEnabled());
-        performance->openOptimization = [this] { navigate(Page::Optimization); };
-        return performance;
+        perfWorkspace_ = new PerformanceWorkspace(manager_, monitoring_);
+        perfWorkspace_->setAppearance(theme_, animationsEnabled());
+        return perfWorkspace_;
     }
-    if (page == Page::Optimization)
-        return new OptimizationPage(manager_, monitoring_);
-    if (page == Page::Extensions) {
-        auto *center = new QWidget;
-        auto *layout = new QVBoxLayout(center);
-        layout->setContentsMargins(26, 20, 26, 20);
-        layout->addWidget(label(tr("Extensions"), "heading"));
-        for (const auto extension : extensions) {
-            auto *card = panel("card");
-            auto *module = new QVBoxLayout(card);
-            module->addWidget(label(pageTitle(extension.page), "section"));
-            auto *status = label({}, "caption");
-            auto *details = label(tr("Bundled extension 1.0 · Manager extension API %1\n%2\nUpdates come with Endstone Manager.")
-                .arg(ExtensionPage::interfaceVersion).arg(tr(extension.permissions)), "muted");
-            details->setWordWrap(true);
-            module->addWidget(details);
-            module->addWidget(status);
-            auto *choices = new QHBoxLayout;
-            auto *change = new ActionButton(tr("Enable"), {}, true);
-            auto *remove = new ActionButton(tr("Remove"));
-            change->setObjectName("change" + QString::fromLatin1(extension.objectSuffix) + "Extension");
-            remove->setObjectName("remove" + QString::fromLatin1(extension.objectSuffix) + "Extension");
-            choices->addWidget(change);
-            choices->addWidget(remove);
-            choices->addStretch();
-            module->addLayout(choices);
-            layout->addWidget(card);
-            const auto state = [this, extension] { return settings_.value(extension.key, "installed").toString(); };
-            const auto render = [=, this] {
-                const auto value = state();
-                change->setText(value == "removed" ? tr("Install") : value == "enabled" ? tr("Disable") : tr("Enable"));
-                remove->setVisible(value != "removed");
-                status->setText(value == "removed" ? tr("Available") : value == "enabled" ? tr("Enabled") : tr("Installed · disabled"));
-            };
-            const auto apply = [=, this](const QString &value) {
-                auto *&page = pages_[static_cast<int>(extension.page)];
-                if (value != "enabled" && page && static_cast<ExtensionPage *>(page)->busy()) {
-                    status->setText(tr("Wait for the current extension operation to finish."));
-                    Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Extensions, "EXT-001",
-                                        "An extension state change was deferred during active work.");
-                    return;
-                }
-                if (value != "enabled" && page) {
-                    stack_->removeWidget(page);
-                    page->deleteLater();
-                    page = nullptr;
-                }
-                settings_.setValue(extension.key, value);
-                Diagnostics::record(Diagnostics::Level::Info, Diagnostics::Area::Extensions, "EXT-002",
-                                    "A bundled extension state changed.");
-                sidebar_->setPageAvailable(extension.page, value == "enabled");
-                render();
-            };
-            connect(change, &QPushButton::clicked, center, [=] {
-                const auto value = state();
-                apply(value == "installed" ? QStringLiteral("enabled") : QStringLiteral("installed"));
-            });
-            connect(remove, &QPushButton::clicked, center, [=] { apply("removed"); });
-            render();
-        }
-        layout->addStretch();
-        return center;
-    }
-    if (page == Page::LeviCatalogue)
-        return new LeviCataloguePage(manager_);
-    if (page == Page::ImportCenter) {
-        auto *imports = new ImportPage(manager_);
-        imports->setAppearance(theme_, animationsEnabled());
-        return imports;
-    }
-    if (page == Page::Plugins || page == Page::Addons) {
-        auto *content = new ContentPage(manager_, page == Page::Addons);
-        content->setAppearance(theme_, animationsEnabled());
-        content->openPerformance = [this] { navigate(Page::Performance); };
-        content->editPluginConfig = [this] {
-            navigate(Page::Configuration);
-            static_cast<ConfigurationPage *>(pages_[static_cast<int>(Page::Configuration)])->openPluginFile();
+    if (page == Page::Content) {
+        contentWorkspace_ = new ContentWorkspace(manager_);
+        contentWorkspace_->setAppearance(theme_, animationsEnabled());
+        contentWorkspace_->openPerformance = [this] { navigate(Page::Performance, QStringLiteral("metrics")); };
+        contentWorkspace_->openOptimization = [this] { navigate(Page::Performance, QStringLiteral("optimization")); };
+        contentWorkspace_->retryCompanion = [this] { navigate(Page::Dashboard); };
+        contentWorkspace_->editPluginConfig = [this] {
+            navigate(Page::Configuration, QStringLiteral("advanced"));
+            if (configWorkspace_) configWorkspace_->openPluginFile();
         };
-        return content;
+        contentWorkspace_->notify = [this](const QString &text) { showToast(text); };
+        return contentWorkspace_;
+    }
+    if (page == Page::Configuration) {
+        configWorkspace_ = new ConfigurationWorkspace(manager_);
+        configWorkspace_->setAppearance(theme_, animationsEnabled());
+        configWorkspace_->openAdvancedFiles = [this] { openFilesDialog(); };
+        configWorkspace_->openWorlds = [this] { navigate(Page::Worlds, QStringLiteral("worlds")); };
+        configWorkspace_->openPlayers = [this] { navigate(Page::Players); };
+        configWorkspace_->openOptimization = [this] { navigate(Page::Performance, QStringLiteral("optimization")); };
+        configWorkspace_->notify = [this](const QString &text) { showToast(text); };
+        return configWorkspace_;
+    }
+    if (page == Page::Worlds) {
+        worldsWorkspace_ = new WorldsWorkspace(manager_, maintenance_);
+        worldsWorkspace_->setAppearance(theme_, animationsEnabled());
+        worldsWorkspace_->openWorldPacks = [this](const QString &world) {
+            navigate(Page::Content, QStringLiteral("addons"));
+            if (contentWorkspace_) contentWorkspace_->selectWorld(world);
+        };
+        return worldsWorkspace_;
     }
     Q_UNREACHABLE();
 }
 
-void MainWindow::navigate(Page page)
+void MainWindow::navigate(Page page, const QString &section)
 {
-    for (const auto &extension : extensions)
-        if (page == extension.page && settings_.value(extension.key).toString() != "enabled") return;
+    const int idx = static_cast<int>(page);
+    if (idx < 0 || idx >= static_cast<int>(Page::Count))
+        return;
     if (consoleFullScreen_ && page != Page::Console)
         toggleConsoleFullScreen();
-    auto *&selected = pages_[static_cast<int>(page)];
-    if (selected && stack_->currentWidget() == selected)
+    auto *&selected = pages_[idx];
+    const bool switchingPage = !selected || stack_->currentWidget() != selected;
+    if (switchingPage) {
+        transition_->finish();
+        if (!selected) {
+            selected = makePage(page);
+            selected->setProperty("pageIndex", idx);
+            stack_->addWidget(selected);
+        }
+        const int direction = page >= page_ ? 1 : -1;
+        const auto pixels = qreal(stack_->width()) * stack_->height() * devicePixelRatioF() * devicePixelRatioF();
+        QPixmap outgoing;
+        if (animationsEnabled() && isVisible() && !isMinimized() && pixels <= 4500000) {
+            QElapsedTimer timer;
+            timer.start();
+            outgoing = stack_->grab();
+            Diagnostics::record(Diagnostics::Level::Debug, Diagnostics::Area::Interface, "UI-002",
+                                "Captured a page transition frame.", timer.elapsed());
+        }
+        page_ = page;
+        stack_->setCurrentWidget(selected);
+        sidebar_->select(page);
+        transition_->play(outgoing, direction);
+    }
+
+    if (!section.isEmpty()) {
+        if (page == Page::Performance && perfWorkspace_) perfWorkspace_->openSection(section);
+        else if (page == Page::Content && contentWorkspace_) contentWorkspace_->openSection(section);
+        else if (page == Page::Configuration && configWorkspace_) configWorkspace_->openSection(section);
+        else if (page == Page::Worlds && worldsWorkspace_) worldsWorkspace_->openSection(section);
+    }
+}
+
+void MainWindow::openSettingsMenu(const QPoint &where)
+{
+    if (!settingsMenu_)
+        settingsMenu_ = new QMenu(this);
+    settingsMenu_->setObjectName("appSettingsMenu");
+    settingsMenu_->clear();
+
+    auto *prefs = settingsMenu_->addAction(tr("Application Settings…"), this, &MainWindow::openApplicationSettings);
+    prefs->setObjectName("openApplicationSettingsAction");
+    settingsMenu_->addAction(light_ ? tr("Switch to Dark Theme") : tr("Switch to Light Theme"), this, [this] {
+        light_ = !light_;
+        settings_.setValue("appearance/light", light_);
+        applyAppearance();
+        showToast(light_ ? tr("Light theme applied") : tr("Dark theme applied"));
+    });
+    settingsMenu_->addSeparator();
+    settingsMenu_->addAction(tr("Check for Updates…"), this, [this] {
+        showUpdateCenter(this, manager_.active(),
+            [this] { navigate(Page::Servers); },
+            [this] { navigate(Page::Content, QStringLiteral("plugins")); },
+            [this] { navigate(Page::Content, QStringLiteral("extensions")); });
+    });
+    settingsMenu_->addAction(tr("Diagnostics Center (F12)"), this, &MainWindow::openDiagnostics);
+    settingsMenu_->addAction(tr("About Endstone Manager"), this, [this] { showAbout(this); });
+    settingsMenu_->popup(where);
+}
+
+void MainWindow::openApplicationSettings()
+{
+    if (settingsDialog_) {
+        settingsDialog_->show();
+        settingsDialog_->raise();
+        settingsDialog_->activateWindow();
         return;
-    transition_->finish();
-    if (!selected) {
-        selected = makePage(page);
-        selected->setProperty("pageIndex", static_cast<int>(page));
-        stack_->addWidget(selected);
     }
-    const int direction = page >= page_ ? 1 : -1;
-    const auto pixels = qreal(stack_->width()) * stack_->height() * devicePixelRatioF() * devicePixelRatioF();
-    QPixmap outgoing;
-    if (animationsEnabled() && isVisible() && !isMinimized() && pixels <= 4500000) {
-        QElapsedTimer timer;
-        timer.start();
-        outgoing = stack_->grab();
-        Diagnostics::record(Diagnostics::Level::Debug, Diagnostics::Area::Interface, "UI-002",
-                            "Captured a page transition frame.", timer.elapsed());
+
+    auto *dialog = new QDialog(this);
+    settingsDialog_ = dialog;
+    dialog->setObjectName("applicationSettingsDialog");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Application Settings"));
+    dialog->resize(820, 740);
+
+    auto *outer = new QVBoxLayout(dialog);
+    outer->setContentsMargins(0, 0, 0, 8);
+    auto *scroll = new QScrollArea(dialog);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+    scroll->setWidget(new SettingsPage(light_, animated_, [this](bool light) {
+        light_ = light;
+        settings_.setValue("appearance/light", light);
+        applyAppearance();
+        showToast(light ? tr("Light theme applied") : tr("Dark theme applied"));
+    }, [this](bool animated) {
+        animated_ = animated;
+        settings_.setValue("appearance/animations", animated);
+        applyAppearance();
+        showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
+    }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
+        [this] {
+            if (!editCompanionSettings(this)) return;
+            monitoring_.reload();
+            showToast(tr("Companion settings saved"));
+        },
+        [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
+        [this] { showAbout(this); }, [this] {
+            showUpdateCenter(this, manager_.active(),
+                [this] { navigate(Page::Servers); },
+                [this] { navigate(Page::Content, QStringLiteral("plugins")); },
+                [this] { navigate(Page::Content, QStringLiteral("extensions")); });
+        }));
+    outer->addWidget(scroll, 1);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    buttons->setContentsMargins(16, 0, 16, 0);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::close);
+    outer->addWidget(buttons);
+
+    theme_.apply(dialog);
+    dialog->show();
+}
+
+void MainWindow::openFilesDialog()
+{
+    if (filesDialog_) {
+        filesDialog_->show();
+        filesDialog_->raise();
+        filesDialog_->activateWindow();
+        return;
     }
-    page_ = page;
-    stack_->setCurrentWidget(selected);
-    auto sidebarPage = page;
-    if (page == Page::Optimization) sidebarPage = Page::Performance;
-    if (page == Page::Gamerules) sidebarPage = Page::Configuration;
-    sidebar_->select(sidebarPage);
-    transition_->play(outgoing, direction);
+
+    auto *dialog = new QDialog(this);
+    filesDialog_ = dialog;
+    dialog->setObjectName("advancedFilesDialog");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Advanced File Browser"));
+    dialog->resize(960, 640);
+
+    auto *layout = new QVBoxLayout(dialog);
+    layout->setContentsMargins(8, 8, 8, 8);
+    filesPage_ = new FilesPage(manager_, monitoring_);
+    layout->addWidget(filesPage_, 1);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, [this, dialog] {
+        if (filesPage_ && filesPage_->busy()) {
+            showToast(tr("Wait for the active file operation to finish."));
+            return;
+        }
+        dialog->close();
+    });
+    layout->addWidget(buttons);
+
+    theme_.apply(dialog);
+    dialog->show();
 }
 
 void MainWindow::applyAppearance()
@@ -552,36 +682,51 @@ void MainWindow::applyAppearance()
     const auto profile = settings_.value("appearance/effectsProfile", "balanced").toString();
     particleCount_ = profile == "minimal" ? 0 : profile == "cinematic" ? 32 : profile == "extreme" ? 48 : 20;
     if (!settings_.value("appearance/particles", true).toBool()) particleCount_ = 0;
-    theme_ = Theme::make(light_);
-    theme_.gradients = settings_.value("appearance/gradients", true).toBool()
+
+    const bool useGradients = settings_.value("appearance/gradients", true).toBool()
         && !lowResource_ && !Diagnostics::safeMode();
-    theme_.artwork = settings_.value("appearance/artwork", true).toBool()
+    const bool useArtwork = settings_.value("appearance/artwork", true).toBool()
         && !lowResource_ && !Diagnostics::safeMode();
     const auto accent = settings_.value("appearance/accent").toString();
+    const bool anim = animationsEnabled();
+    const QString appearanceKey = QStringLiteral("%1|%2|%3|%4|%5")
+        .arg(light_ ? '1' : '0')
+        .arg(useGradients ? '1' : '0')
+        .arg(useArtwork ? '1' : '0')
+        .arg(accent)
+        .arg(anim ? '1' : '0');
+    if (lastAppearanceKey_ == appearanceKey) {
+        if (settingsDialog_) theme_.apply(settingsDialog_);
+        if (filesDialog_) theme_.apply(filesDialog_);
+        updateStatus();
+        return;
+    }
+    lastAppearanceKey_ = appearanceKey;
+
+    theme_ = Theme::make(light_);
+    theme_.gradients = useGradients;
+    theme_.artwork = useArtwork;
     if (accent == "blue" || accent == "purple") {
         theme_.accent = accent == "blue" ? theme_.info : QColor(light_ ? "#6940A0" : "#A994F5");
         theme_.hoverAccent = theme_.accent.lighter(112);
     }
     theme_.apply(this);
+    if (settingsDialog_) theme_.apply(settingsDialog_);
+    if (filesDialog_) theme_.apply(filesDialog_);
     logo_->setPixmap(QIcon(":/branding/logo.svg").pixmap(QSize(24, 24), devicePixelRatioF()));
     minimize_->setIcon(interfaceIcon("minimize", theme_.muted));
     close_->setIcon(interfaceIcon("close", theme_.muted));
     updateMaximizeButton();
-    sidebar_->setAppearance(theme_, animationsEnabled());
-    dashboard_->setAppearance(theme_, animationsEnabled());
-    if (console_)
-        console_->setAppearance(theme_, animationsEnabled());
-    if (serversPage_)
-        serversPage_->setAppearance(theme_, animationsEnabled());
+    sidebar_->setAppearance(theme_, anim);
+    if (dashboard_) dashboard_->setAppearance(theme_, anim);
+    if (console_) console_->setAppearance(theme_, anim);
+    if (serversPage_) serversPage_->setAppearance(theme_, anim);
     if (auto *players = static_cast<PlayersPage *>(pages_[static_cast<int>(Page::Players)]))
-        players->setAppearance(theme_, animationsEnabled());
-    for (const auto page : {Page::Plugins, Page::Addons})
-        if (auto *content = dynamic_cast<ContentPage *>(pages_[static_cast<int>(page)]))
-            content->setAppearance(theme_, animationsEnabled());
-    if (auto *imports = static_cast<ImportPage *>(pages_[static_cast<int>(Page::ImportCenter)]))
-        imports->setAppearance(theme_, animationsEnabled());
-    if (auto *performance = dynamic_cast<ServerPerformance *>(pages_[static_cast<int>(Page::Performance)]))
-        performance->setAppearance(theme_, animationsEnabled());
+        players->setAppearance(theme_, anim);
+    if (perfWorkspace_) perfWorkspace_->setAppearance(theme_, anim);
+    if (contentWorkspace_) contentWorkspace_->setAppearance(theme_, anim);
+    if (configWorkspace_) configWorkspace_->setAppearance(theme_, anim);
+    if (worldsWorkspace_) worldsWorkspace_->setAppearance(theme_, anim);
     updateStatus();
 }
 
@@ -742,12 +887,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
         showToast(tr("Finish or cancel the maintenance operation before closing."));
         return;
     }
-    const auto *files = static_cast<FilesPage *>(pages_[static_cast<int>(Page::Files)]);
-    const auto *worlds = static_cast<WorldsPage *>(pages_[static_cast<int>(Page::Worlds)]);
-    const auto *imports = static_cast<ImportPage *>(pages_[static_cast<int>(Page::ImportCenter)]);
-    const auto *optimization = static_cast<OptimizationPage *>(pages_[static_cast<int>(Page::Optimization)]);
-    if ((files && files->busy()) || (worlds && worlds->busy()) || (imports && imports->applying())
-        || (optimization && optimization->applying())) {
+    if ((filesPage_ && filesPage_->busy())
+        || (worldsWorkspace_ && worldsWorkspace_->busy())
+        || (contentWorkspace_ && contentWorkspace_->busy())
+        || (perfWorkspace_ && perfWorkspace_->applying())) {
         event->ignore();
         showToast(tr("Finish or cancel the file or world operation before closing."));
         return;
@@ -755,6 +898,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
     if (serversPage_ && serversPage_->operationInProgress()) {
         event->ignore();
         showToast(tr("Finish or cancel the server operation before closing."));
+        return;
+    }
+    if (configWorkspace_ && !configWorkspace_->confirmBeforeClose(this)) {
+        event->ignore();
         return;
     }
     if (!manager_.busy()) {
@@ -841,18 +988,19 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
 
 QPoint MainWindow::toastPosition() const
 {
-    return {shell_->width() - toast_->width() - 19, shell_->height() - toast_->height() - 48};
+    return {shell_->width() - toast_->width() - 23, shell_->height() - toast_->height() - 45};
 }
 
 void MainWindow::showToast(const QString &text)
 {
     toastDetails_->hide();
     toastMessage_->setStyleSheet({});
-    toastAnimation_.stop();
+    toastMessage_->setTextFormat(Qt::PlainText);
     toastMessage_->setText(text);
     toast_->adjustSize();
     const QPoint target = toastPosition();
-    toast_->move(animationsEnabled() ? target + QPoint(0, 13) : target);
+    toastAnimation_.stop();
+    toast_->move(target + QPoint(0, animationsEnabled() ? 16 : 0));
     toast_->raise();
     toast_->show();
     if (animationsEnabled()) {
@@ -946,6 +1094,13 @@ void MainWindow::changeEvent(QEvent *event)
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+    if (sidebar_) {
+        if (width() < responsiveCollapseWidth && sidebar_->isExpanded())
+            sidebar_->setExpanded(false, false);
+        else if (width() >= responsiveExpandWidth && !settings_.value("sidebar/compact", false).toBool()
+                 && !sidebar_->isExpanded())
+            sidebar_->setExpanded(true, false);
+    }
     if (transition_)
         transition_->finish();
     if (toast_ && toast_->isVisible()) {

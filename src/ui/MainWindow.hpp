@@ -8,27 +8,38 @@
 #include "ui/components/Sidebar.hpp"
 
 #include <QMainWindow>
+#include <QPointer>
 #include <QPropertyAnimation>
 #include <QSettings>
+#include <array>
 
 class ActionButton;
+class ConfigurationWorkspace;
 class ConsolePage;
+class ContentWorkspace;
 class Dashboard;
-class QLabel;
+class FeedbackParticles;
+class FilesPage;
 class PageTransition;
+class PerformanceWorkspace;
+class QCloseEvent;
+class QDialog;
 class QFrame;
+class QLabel;
+class QMenu;
 class QStackedWidget;
 class QToolButton;
-class StatusDot;
 class ServersPage;
-class QCloseEvent;
-class FeedbackParticles;
 class SoundManager;
+class StatusDot;
+class WorldsWorkspace;
 
 class MainWindow final : public QMainWindow {
 public:
     explicit MainWindow(QWidget *parent = nullptr, const QString &dataDirectory = {});
     ~MainWindow() override;
+
+    static Page migrateLegacyPageName(const QString &legacyName, QString *section = nullptr);
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -40,15 +51,19 @@ private:
 #ifdef ENDSTONE_SMOKE_TEST
     friend int runPhase9Interaction(const QString &fixture, int seconds);
 #endif
+    void migrateLegacySettings();
     QWidget *makeTitleBar();
     QWidget *makeStatusBar();
     QWidget *makePage(Page page);
-    void navigate(Page page);
+    void navigate(Page page, const QString &section = {});
     void applyAppearance();
     void updateStatus();
     void lifecycleFeedback(ServerProcess::State state);
     void observeCompanion();
     void openDiagnostics();
+    void openApplicationSettings();
+    void openFilesDialog();
+    void openSettingsMenu(const QPoint &where);
     void updateMaximizeButton();
     bool animationsEnabled() const { return animated_ && !Diagnostics::safeMode() && !lowResource_; }
     void confirmForceStop(ServerProcess *server);
@@ -66,7 +81,7 @@ private:
     ServerManager manager_;
     MonitoringService monitoring_{manager_};
     PlayerRecords playerRecords_{manager_};
-    Maintenance maintenance_{manager_,monitoring_};
+    Maintenance maintenance_{manager_, monitoring_};
     bool light_ = settings_.value("appearance/light", false).toBool();
     bool animated_ = settings_.value("appearance/animations", true).toBool();
     bool lowResource_ = settings_.value("appearance/lowResource", false).toBool();
@@ -83,9 +98,18 @@ private:
     ServerProcess::State feedbackState_ = ServerProcess::State::Offline;
     bool restartFeedback_ = false;
     int particleCount_ = 20;
+    QString lastAppearanceKey_;
     Dashboard *dashboard_ = nullptr;
     ConsolePage *console_ = nullptr;
     ServersPage *serversPage_ = nullptr;
+    PerformanceWorkspace *perfWorkspace_ = nullptr;
+    ContentWorkspace *contentWorkspace_ = nullptr;
+    ConfigurationWorkspace *configWorkspace_ = nullptr;
+    WorldsWorkspace *worldsWorkspace_ = nullptr;
+    QPointer<QDialog> settingsDialog_, filesDialog_;
+    QPointer<FilesPage> filesPage_;
+    QMenu *settingsMenu_ = nullptr;
+    QMenu *serverMenu_ = nullptr;
     bool consoleFullScreen_ = false, beforeConsoleMaximized_ = false;
     bool closePending_ = false, closeConfirmation_ = false;
     std::array<QWidget *, static_cast<int>(Page::Count)> pages_{};

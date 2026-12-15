@@ -14,47 +14,65 @@ ArtworkBackdrop::ArtworkBackdrop(QString resource, bool sidebar, QWidget *parent
 
 void ArtworkBackdrop::setAppearance(const Theme &theme, bool enabled)
 {
-    base_ = sidebar_ ? theme.sidebar : theme.background;
+    const QColor nextBase = sidebar_ ? theme.sidebar : theme.background;
+    if (base_ == nextBase && accent_ == theme.accent && enabled_ == enabled)
+        return;
+    base_ = nextBase;
     accent_ = theme.accent;
     enabled_ = enabled;
+    composited_ = QPixmap();
     update();
 }
 
 void ArtworkBackdrop::paintEvent(QPaintEvent *)
 {
-    QPainter painter(this);
-    painter.fillRect(rect(), base_);
-    if (enabled_) {
-        if (!loaded_) { loaded_ = true; image_.load(resource_); }
-        if (!image_.isNull()) {
-            painter.setRenderHint(QPainter::SmoothPixmapTransform);
-            if (sidebar_) {
-                const int h = qMin(height(), 285);
-                const auto viewport = QRect(0, height() - h, width(), h);
-                painter.drawPixmap(viewport, image_, image_.rect());
-                QLinearGradient fade(viewport.topLeft(), viewport.bottomLeft());
-                fade.setColorAt(0, base_);
-                fade.setColorAt(0.43, QColor(base_.red(), base_.green(), base_.blue(), 35));
-                fade.setColorAt(1, base_);
-                painter.fillRect(viewport, fade);
-            } else {
-                const qreal ratio = qreal(width()) / qMax(1, height());
-                const int sourceHeight = qMin(image_.height(), qRound(image_.width() / ratio));
-                painter.drawPixmap(rect(), image_, QRect(0, (image_.height() - sourceHeight) / 3, image_.width(), sourceHeight));
-                QLinearGradient fade(rect().topLeft(), rect().topRight());
-                fade.setColorAt(0, base_);
-                fade.setColorAt(0.38, QColor(base_.red(), base_.green(), base_.blue(), 210));
-                fade.setColorAt(1, QColor(base_.red(), base_.green(), base_.blue(), 36));
-                painter.fillRect(rect(), fade);
+    if (composited_.isNull() || composited_.size() != size()) {
+        composited_ = QPixmap(size());
+        composited_.fill(base_);
+        QPainter painter(&composited_);
+        if (enabled_) {
+            if (!loaded_) {
+                loaded_ = true;
+                QImageReader reader(resource_);
+                const QSize src = reader.size();
+                if (src.isValid()) {
+                    const QSize cap = sidebar_ ? QSize(440, 570) : QSize(1600, 400);
+                    reader.setScaledSize(src.scaled(cap, Qt::KeepAspectRatio));
+                }
+                image_ = QPixmap::fromImage(reader.read());
+            }
+            if (!image_.isNull()) {
+                painter.setRenderHint(QPainter::SmoothPixmapTransform);
+                if (sidebar_) {
+                    const int h = qMin(height(), 285);
+                    const auto viewport = QRect(0, height() - h, width(), h);
+                    painter.drawPixmap(viewport, image_, image_.rect());
+                    QLinearGradient fade(viewport.topLeft(), viewport.bottomLeft());
+                    fade.setColorAt(0, base_);
+                    fade.setColorAt(0.43, QColor(base_.red(), base_.green(), base_.blue(), 35));
+                    fade.setColorAt(1, base_);
+                    painter.fillRect(viewport, fade);
+                } else {
+                    const qreal ratio = qreal(width()) / qMax(1, height());
+                    const int sourceHeight = qMin(image_.height(), qRound(image_.width() / ratio));
+                    painter.drawPixmap(rect(), image_, QRect(0, (image_.height() - sourceHeight) / 3, image_.width(), sourceHeight));
+                    QLinearGradient fade(rect().topLeft(), rect().topRight());
+                    fade.setColorAt(0, base_);
+                    fade.setColorAt(0.38, QColor(base_.red(), base_.green(), base_.blue(), 210));
+                    fade.setColorAt(1, QColor(base_.red(), base_.green(), base_.blue(), 36));
+                    painter.fillRect(rect(), fade);
+                }
             }
         }
+        if (!sidebar_) {
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(accent_);
+            painter.drawRoundedRect(QRect(4, 22, 4, 43), 2, 2);
+        }
     }
-    if (!sidebar_) {
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(accent_);
-        painter.drawRoundedRect(QRect(4, 22, 4, 43), 2, 2);
-    }
+    QPainter screenPainter(this);
+    screenPainter.drawPixmap(0, 0, composited_);
 }
 
 QPixmap bundledArtwork(const QString &resource, const QSize &size, qreal dpr)

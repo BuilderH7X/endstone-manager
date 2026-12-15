@@ -194,7 +194,7 @@ int runPhase6Content()
     }
     MainWindow window(nullptr, root.filePath("registry"));
     window.show();
-    for (const auto *name : {"pluginsNav","addonsNav","performanceNav","configurationNav"}) {
+    for (const auto *name : {"contentNav","performanceNav","configurationNav"}) {
         auto *button = window.findChild<QToolButton *>(QString::fromLatin1(name));
         if (!button || !button->isVisible()) return fail("A new navigation page was absent.");
         button->click();

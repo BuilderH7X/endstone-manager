@@ -101,4 +101,28 @@ QString stageDatabaseSnapshot(const QString &server, const QString &staging, con
     }
     return validWorldDatabase(staging, database) ? QString{} : tr("Bedrock returned an incomplete LevelDB snapshot.");
 }
+
+LiveBackupEligibility liveBackupEligibility(const ServerDefinition &server)
+{
+    LiveBackupEligibility out;
+    if (!server.leviLamina.isEmpty()) {
+        out.loaderName = QStringLiteral("LeviLamina ") + server.leviLamina;
+        out.supported = false;
+        out.reason = tr("Live online database backup remains disabled on LeviLamina because hot LevelDB save-hold flush coordination and guaranteed release have not yet been verified upstream.");
+        out.safeAlternative = tr("Stop the LeviLamina server and run a verified offline backup.");
+        return out;
+    }
+    if (!server.endstone.isEmpty()) {
+        out.loaderName = QStringLiteral("Endstone ") + server.endstone;
+        out.supported = true;
+        out.reason = tr("Supported using Bedrock save hold / save query / save resume LevelDB snapshot coordination.");
+        out.safeAlternative = tr("Offline backup is also available when the server is stopped.");
+        return out;
+    }
+    out.loaderName = QStringLiteral("Vanilla / Custom");
+    out.supported = false;
+    out.reason = tr("Live database snapshot synchronization requires a verified Endstone runtime configuration.");
+    out.safeAlternative = tr("Use verified offline backup while the server is stopped.");
+    return out;
+}
 }

@@ -1,3 +1,4 @@
+#include "BridgeRuntime.hpp"
 #include "OriginalMod.hpp"
 
 #include <endstone/endstone.hpp>
@@ -23,7 +24,9 @@ public:
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
                 || c == ' ' || c == '.' || c == '-';
         });
-        mod_.load(valid ? label : "default");
+        const std::string resolved = valid ? label : "default";
+        mod_.load(resolved);
+        (void)bridgeHost_.load({{"label", resolved}});
         ready_ = true;
         getLogger().info("Source adapter fixture loaded");
     }
@@ -32,6 +35,7 @@ public:
     {
         if (!ready_) return;
         mod_.enable();
+        (void)bridgeHost_.enable();
         getLogger().info("Source adapter fixture enabled");
     }
 
@@ -39,6 +43,8 @@ public:
     {
         if (!ready_) return;
         mod_.disable();
+        (void)bridgeHost_.disable();
+        (void)bridgeHost_.unload();
         getLogger().info("Source adapter fixture disabled");
     }
 
@@ -52,6 +58,7 @@ public:
 
 private:
     OriginalMod mod_;
+    experimental_bridge::ModLifecycleHost bridgeHost_{"manager_source_fixture", "1.26.70.3"};
     bool ready_ = false;
 };
 }

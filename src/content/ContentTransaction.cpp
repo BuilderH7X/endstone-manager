@@ -41,8 +41,8 @@ bool permitted(const QString &path)
 {
     const auto top = path.section('/', 0, 0);
     return ordinaryFilePath(path) || path == "server.properties" || path == "allowlist.json" || path == "permissions.json"
-        || path == "plugins" || path == "behavior_packs" || path == "resource_packs" || (path.contains('/') &&
-        (top == "worlds" || top == "plugins" || top == "behavior_packs" || top == "resource_packs" || top == store));
+        || path == "plugins" || path == "mods" || path == "behavior_packs" || path == "resource_packs" || (path.contains('/') &&
+        (top == "worlds" || top == "plugins" || top == "mods" || top == "behavior_packs" || top == "resource_packs" || top == store));
 }
 
 bool managed(const QString &root, const QString &path)

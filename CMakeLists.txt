@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 1.1.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 1.2.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -39,10 +39,12 @@ qt_add_executable(EndstoneManager WIN32
     src/console/LogWriter.cpp
     src/ipc/CompanionConnection.cpp
     src/monitoring/MonitoringService.cpp
+    src/monitoring/LagIncidents.cpp
     src/monitoring/ResourceSample.cpp
     src/players/PlayerRecords.cpp
     src/platform/ProcessTree.cpp
     src/platform/WindowsResources.cpp
+    src/platform/MulticoreMonitor.cpp
     src/server/ServerDefinition.cpp
     src/server/ServerManager.cpp
     src/server/ServerManager.hpp
@@ -61,20 +63,36 @@ qt_add_executable(EndstoneManager WIN32
     src/content/PackageArchive.cpp
     src/content/ContentTransaction.cpp
     src/content/BedrockPacks.cpp
+    src/content/ContentProvenance.cpp
+    src/content/DependencyGraph.cpp
     src/content/Plugins.cpp
     src/services/Downloads.cpp
+    src/services/LipManager.cpp
+    src/services/LoaderCapabilities.cpp
+    src/services/CompatibilityBridge.cpp
+    src/services/UpdateRegistry.cpp
+    src/services/CommandSchema.cpp
+    src/services/HookDiagnostics.cpp
+    src/services/BenchmarkCenter.cpp
     src/services/OptimizerIntegration.cpp
     src/content/Configuration.cpp
+    src/content/ConfigSchema.cpp
+    src/services/NetworkDoctor.cpp
     src/content/ServerFiles.cpp
     src/content/Worlds.cpp
     src/content/Backups.cpp
     src/content/WorldDatabase.cpp
     src/services/Maintenance.cpp
     src/services/ServerInstaller.hpp
+    src/marketplace/MarketplaceModels.cpp
+    src/marketplace/MarketplaceCache.cpp
+    src/marketplace/MarketplaceSecurity.cpp
+    src/marketplace/MarketplaceProviders.cpp
     src/ui/MainWindow.cpp
     src/ui/animations/PageTransition.cpp
     src/ui/components/Artwork.cpp
     src/ui/components/Controls.cpp
+    src/ui/components/WorkspaceKit.cpp
     src/ui/components/SoundManager.cpp
     src/ui/components/SoundManager.hpp
     src/ui/animations/FeedbackParticles.cpp
@@ -91,9 +109,14 @@ qt_add_executable(EndstoneManager WIN32
     src/content/ImportReview.cpp
     src/ui/pages/ImportPage.cpp
     src/ui/pages/LeviCataloguePage.cpp
+    src/ui/pages/MarketplacePage.cpp
     src/ui/pages/ContentPage.cpp
+    src/ui/pages/ContentWorkspace.cpp
     src/ui/pages/ConfigurationPage.cpp
+    src/ui/pages/ConfigurationWorkspace.cpp
     src/ui/pages/ServerPerformance.cpp
+    src/ui/pages/PerformanceWorkspace.cpp
+    src/ui/pages/WorldsWorkspace.cpp
     src/ui/pages/OptimizationPage.cpp
     src/ui/pages/WorldPreparation.cpp
     src/ui/pages/DownloadQueue.cpp
@@ -103,6 +126,7 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/Players.cpp
     src/ui/pages/Servers.cpp
     src/ui/pages/ServerWizard.cpp
+    src/ui/pages/NetworkDoctorDialog.cpp
     src/ui/pages/Settings.cpp
     src/ui/pages/DiagnosticsCenter.cpp
     src/ui/pages/ReleaseInfo.cpp
@@ -127,9 +151,11 @@ if(WIN32)
 endif()
 target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_VERSION="${PROJECT_VERSION}")
 if(MSVC)
-    target_compile_options(EndstoneManager PRIVATE /W4 /utf-8)
+    target_compile_options(EndstoneManager PRIVATE /W4 /utf-8 /Oi /Gy)
+    target_link_options(EndstoneManager PRIVATE $<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>)
 else()
-    target_compile_options(EndstoneManager PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(EndstoneManager PRIVATE -Wall -Wextra -Wpedantic $<$<CONFIG:Release>:-ffunction-sections;-fdata-sections>)
+    target_link_options(EndstoneManager PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections>)
 endif()
 
 qt_add_resources(EndstoneManager "interface"
@@ -157,7 +183,10 @@ if(BUILD_TESTING)
     add_executable(EndstoneServerFixture tests/ServerFixture.cpp)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
         tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp
-        tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp)
+        tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp tests/Phase10Marketplace.cpp
+        tests/Phase11ContentManagement.cpp tests/Phase12Configuration.cpp tests/Phase13SetupNetwork.cpp
+        tests/Phase14Performance.cpp tests/Phase15CompanionLip.cpp tests/Phase16CompatibilityBridge.cpp
+        tests/Phase17AdvancedManagement.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -179,6 +208,15 @@ if(BUILD_TESTING)
     add_test(NAME phase8-maintenance COMMAND EndstoneManager --maintenance-test)
     add_test(NAME live-database-backup COMMAND EndstoneManager --live-database-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase9-polish COMMAND EndstoneManager --polish-test)
+    add_test(NAME phase10-marketplace COMMAND EndstoneManager --marketplace-test)
+    add_test(NAME phase11-content-management COMMAND EndstoneManager --content-management-test)
+    add_test(NAME phase12-configuration COMMAND EndstoneManager --configuration-test)
+    add_test(NAME phase13-setup-network COMMAND EndstoneManager --setup-network-test)
+    add_test(NAME phase14-performance COMMAND EndstoneManager --performance-test)
+    add_test(NAME phase15-companion-lip COMMAND EndstoneManager --companion-lip-test)
+    add_test(NAME phase16-compatibility-bridge COMMAND EndstoneManager --compatibility-bridge-test)
+    add_test(NAME phase17-advanced-management COMMAND EndstoneManager --advanced-management-test)
+    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

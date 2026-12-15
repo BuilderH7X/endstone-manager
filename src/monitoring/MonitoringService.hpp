@@ -1,5 +1,6 @@
 #pragma once
 
+#include "monitoring/LagIncidents.hpp"
 #include "monitoring/ResourceSample.hpp"
 #include "TelemetryCadence.hpp"
 
@@ -54,6 +55,7 @@ public:
         AlertLatch lag, criticalLag, highPing, staleGameplay;
         DiskUsage disk;
         QStringList recentAlerts;
+        std::deque<monitoring::LagIncident> incidents;
         std::array<AlertLatch, 6> alerts;
         quint64 session = 0;
         qint64 diskAt = -1;

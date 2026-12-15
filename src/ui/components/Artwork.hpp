@@ -20,6 +20,7 @@ private:
     bool sidebar_, enabled_ = true, loaded_ = false;
     QColor base_, accent_;
     QPixmap image_;
+    QPixmap composited_;
 };
 
 QPixmap bundledArtwork(const QString &resource, const QSize &size, qreal dpr = 1.0);

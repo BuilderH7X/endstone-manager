@@ -93,9 +93,9 @@ jobs:
         run: |
           $baseline = Join-Path $env:RUNNER_TEMP 'endstone-console-baseline'
           $archive = "$baseline.zip"
-          $source = 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.0.1/EndstoneManager-1.0.1-Windows-x64-Portable.zip'
+          $source = 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.1.0/EndstoneManager-1.1.0-Windows-x64-Portable.zip'
           Invoke-WebRequest -UseBasicParsing $source -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '18adfa6ceef4a3e3794de3db9aca2d3d6973813b6141e8a1d7fbacd8e1525e62') {
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '04403048b53ce47c72a1d3cb09ac4bb543a737d054aaef0dcc9973f595d805f5') {
               throw 'Baseline package SHA-256 did not verify.'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $baseline
@@ -171,8 +171,8 @@ jobs:
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
         with:
-          name: surprise-showcase-windows
-          path: ${{ runner.temp }}/endstone-showcase/surprise-*.png
+          name: v1.2.0-showcase-windows
+          path: ${{ runner.temp }}/endstone-showcase/*.png
           if-no-files-found: error
       - name: Soak Manager with managed server fixtures
         if: github.event_name == 'workflow_dispatch' && inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0'
@@ -345,6 +345,15 @@ jobs:
           cmake --preset windows-clang "-DCMAKE_CXX_COMPILER=%ProgramFiles%/LLVM/bin/clang-cl.exe" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE=%SOURCE_ADAPTER_FIXTURE% || exit /b 1
           cmake --build --preset windows-clang-release || exit /b 1
           ctest --test-dir ../build/companion --output-on-failure || exit /b 1
+      - name: Build and test LeviLamina companion transport
+        shell: pwsh
+        run: |
+          cmake -S levilamina-companion -B build/levi-companion -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/levi-companion --config Release --parallel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build/levi-companion -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: github.event_name == 'workflow_dispatch' && inputs.source_bridge_test
         with:

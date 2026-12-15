@@ -1,4 +1,5 @@
 #include "content/BedrockPacks.hpp"
+#include "content/ContentProvenance.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
 
@@ -474,12 +475,38 @@ QString installPacks(const ServerDefinition &server, const PackImport &bundle, c
     }
     if (!activateWorld.isEmpty() && !saveReferences(transaction, activateWorld, world))
         return QStringLiteral("Could not stage world activation.");
-    return transaction.commit();
+    const auto commitErr = transaction.commit();
+    if (commitErr.isEmpty()) {
+        QStringList uuids;
+        for (const auto &pack : proposed)
+            if (!pack.uuid.isEmpty()) uuids.append(pack.uuid);
+        for (const auto &pack : proposed) {
+            marketplace::ProvenanceReceipt r;
+            r.providerKey = QStringLiteral("import");
+            r.installMethod = bundle.source.startsWith("https://", Qt::CaseInsensitive) ? QStringLiteral("marketplace") : QStringLiteral("import");
+            r.listingId = pack.uuid;
+            r.title = pack.name;
+            r.version = pack.version;
+            r.manifestUuid = pack.uuid;
+            r.installedPath = QDir(server.directory).filePath(QStringLiteral("%1/em_%2_%3")
+                .arg(pack.kind == PackKind::Behavior ? "behavior_packs" : "resource_packs", pack.uuid, pack.version));
+            r.downloadUrl = bundle.source;
+            r.installedSha256 = bundle.digest;
+            r.targetServerId = server.id;
+            r.relatedPackIds = uuids;
+            r.installedAt = QDateTime::currentDateTimeUtc();
+            marketplace::recordProvenanceReceipt(server.directory, r);
+        }
+    }
+    return commitErr;
 }
 
 QString removePack(const ServerDefinition &server, const Pack &pack)
 {
     if (pack.uuid.isEmpty() || pack.kind == PackKind::Unsupported) return QStringLiteral("Select a recognized pack.");
+    const auto baseline = loadServerBaseline(server.directory);
+    if (isVerifiedBuiltinPack(pack, server.minecraft, baseline.builtinKeys.isEmpty() ? nullptr : &baseline))
+        return QStringLiteral("Built-in Minecraft BDS packs are protected and cannot be uninstalled.");
     Transaction transaction(server.directory, QStringLiteral("Removed pack %1").arg(pack.name));
     if (!transaction.error().isEmpty()) return transaction.error();
     QStringList affected;
@@ -498,7 +525,10 @@ QString removePack(const ServerDefinition &server, const Pack &pack)
     const auto fresh = parseManifest(pack.path, server.minecraft);
     if (fresh.key() != pack.key() || !transaction.remove(relative))
         return QStringLiteral("The pack changed on disk or its path is unsafe.");
-    return transaction.commit();
+    const auto commitErr = transaction.commit();
+    if (commitErr.isEmpty())
+        marketplace::removeProvenanceReceipts(server.directory, {pack.uuid, pack.path});
+    return commitErr;
 }
 
 QStringList contentConflicts(const QList<Pack> &packs, const std::atomic_bool *cancel)

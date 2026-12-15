@@ -1,7 +1,9 @@
 #include "content/Plugins.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
+#include "marketplace/MarketplaceModels.hpp"
 #include "services/CompanionInstaller.hpp"
+#include "services/CompatibilityBridge.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -284,6 +286,11 @@ void inspectDll(PluginInfo &info)
             }
     }
     if (!found) {
+        const auto pe = bridge_research::inspectPe64Bytes(bytes);
+        if (pe.looksLikeLeviLaminaMod()) {
+            info.compatibility = QStringLiteral("Blocked (LeviLamina Native Binary)");
+            info.warnings.append(QStringLiteral("Unmodified LeviLamina native DLLs remain disabled on Endstone until runtime, allocator, and hook ABI gates pass."));
+        }
         info.error = QStringLiteral("The DLL has no exported Endstone plugin entry point.");
         return;
     }
@@ -464,7 +471,23 @@ QString installPlugin(const ServerDefinition &server, const PluginInfo &preview,
     saved.insert(target, QJsonObject{{"sha256", QString::fromLatin1(preview.hash)}, {"source", source}, {"version", preview.version}});
     if (!transaction.replaceFromStage(staged, target) || !transaction.replaceFile(pluginRecords, QJsonDocument(saved).toJson()))
         return QStringLiteral("Could not stage plugin and installation metadata.");
-    return transaction.commit();
+    const auto commitErr = transaction.commit();
+    if (commitErr.isEmpty()) {
+        marketplace::ProvenanceReceipt r;
+        r.providerKey = source.startsWith("https://", Qt::CaseInsensitive) ? QStringLiteral("marketplace") : QStringLiteral("import");
+        r.installMethod = r.providerKey;
+        r.listingId = pluginIdentity(preview.name);
+        r.title = preview.name;
+        r.version = preview.version;
+        r.packageId = pluginIdentity(preview.name);
+        r.installedPath = QDir(server.directory).filePath(target);
+        r.downloadUrl = source;
+        r.installedSha256 = preview.hash;
+        r.targetServerId = server.id;
+        r.installedAt = QDateTime::currentDateTimeUtc();
+        marketplace::recordProvenanceReceipt(server.directory, r);
+    }
+    return commitErr;
 }
 
 QString pluginIdentity(const QString &name)
@@ -504,6 +527,9 @@ QString changePlugin(const ServerDefinition &server, const PluginInfo &plugin, b
     }
     if (!transaction.replaceFile(pluginRecords, QJsonDocument(saved).toJson()))
         return QStringLiteral("Could not stage installation metadata.");
-    return transaction.commit();
+    const auto commitErr = transaction.commit();
+    if (commitErr.isEmpty() && remove)
+        marketplace::removeProvenanceReceipts(server.directory, {plugin.packageId, pluginIdentity(plugin.name), plugin.path});
+    return commitErr;
 }
 }

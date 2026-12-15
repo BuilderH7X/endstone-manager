@@ -224,9 +224,13 @@ int runPhase9Interaction(const QString &fixture, int seconds)
         button->click();
         return button->isChecked();
     };
-    if (!capture(window, "dashboard") || !nav("settings")) return fail("Could not capture dashboard or open Settings.");
+    if (!capture(window, "dashboard")) return fail("Could not capture dashboard.");
+    window.openApplicationSettings();
+    QApplication::processEvents();
+    auto *settingsDialog = window.findChild<QDialog *>("applicationSettingsDialog");
+    if (!settingsDialog) return fail("Could not open Application Settings dialog.");
     QComboBox *profile = nullptr;
-    for (auto *box : window.findChildren<QComboBox *>())
+    for (auto *box : settingsDialog->findChildren<QComboBox *>())
         if (box->accessibleName() == "Effects profile") profile = box;
     if (!profile) return fail("Effects profile settings are missing.");
     for (int index = 0; index < profile->count(); ++index) {
@@ -260,7 +264,7 @@ int runPhase9Interaction(const QString &fixture, int seconds)
                 return fail("Could not save the navigation demonstration.");
         }
     }
-    auto *theme = window.findChild<QComboBox *>("themeOptions");
+    auto *theme = settingsDialog->findChild<QComboBox *>("themeOptions");
     FeedbackParticles *particles = nullptr;
     for (auto *child : window.centralWidget()->children())
         if ((particles = dynamic_cast<FeedbackParticles *>(child))) break;

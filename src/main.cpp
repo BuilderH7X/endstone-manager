@@ -31,6 +31,14 @@ int runPhase8Benchmark(int mebibytes);
 int runPhase9Polish();
 int runPhase9Audio();
 int runPhase9Interaction(const QString &fixture, int seconds);
+int runPhase10Marketplace(bool live);
+int runPhase11ContentManagement();
+int runPhase12Configuration();
+int runPhase13SetupNetwork();
+int runPhase14Performance();
+int runPhase15CompanionLip();
+int runPhase16CompatibilityBridge();
+int runPhase17AdvancedManagement();
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -151,8 +159,10 @@ int main(int argc, char *argv[])
                 continue;
             }
             if (!application.installTranslator(&catalog)) return 1;
-            const auto title = pageTitle(Page::Gamerules);
-            if (title.isEmpty() || title == "Game Rules"
+            const auto title = pageTitle(Page::Worlds);
+            const auto settingsTitle = QCoreApplication::translate("QWidget", "Settings & Tools");
+            if (title.isEmpty() || title == "Worlds & Backups"
+                || settingsTitle.isEmpty() || settingsTitle == "Settings & Tools"
                 || QCoreApplication::translate("Navigation", "Missing translation") != "Missing translation")
                 return 1;
             application.removeTranslator(&catalog);
@@ -173,6 +183,22 @@ int main(int argc, char *argv[])
         return runPhase9Audio();
     if (arguments.value(1) == "--polish-interaction")
         return runPhase9Interaction(arguments.value(2), qBound(2, arguments.value(3).toInt(), 14400));
+    if (arguments.value(1) == "--marketplace-test")
+        return runPhase10Marketplace(arguments.contains("--live"));
+    if (arguments.value(1) == "--content-management-test")
+        return runPhase11ContentManagement();
+    if (arguments.value(1) == "--configuration-test")
+        return runPhase12Configuration();
+    if (arguments.value(1) == "--setup-network-test")
+        return runPhase13SetupNetwork();
+    if (arguments.value(1) == "--performance-test")
+        return runPhase14Performance();
+    if (arguments.value(1) == "--companion-lip-test")
+        return runPhase15CompanionLip();
+    if (arguments.value(1) == "--compatibility-bridge-test")
+        return runPhase16CompatibilityBridge();
+    if (arguments.value(1) == "--advanced-management-test")
+        return runPhase17AdvancedManagement();
 #endif
 
     const QSettings settings;

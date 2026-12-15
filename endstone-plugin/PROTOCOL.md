@@ -1,17 +1,20 @@
-# Endstone Manager companion protocol v1
+# Endstone Manager companion protocol v1 & v2
 
-The Windows desktop starts the Endstone server through its existing managed process tree. It supplies a random pipe name suffix, an independent 256-bit key, an instance identifier, and a random launch identifier in the child environment. The DLL reads the key through Win32 and clears that environment variable in the game process. The launcher and same-user processes with equivalent access are within the local trust boundary. The key never appears in command arguments, saved settings, or application logs.
+The desktop starts the paired Endstone or LeviLamina server through its existing managed process tree. It supplies a random endpoint suffix, an independent 256-bit key, an instance identifier, and a random launch identifier in the child environment. The native plugin reads the key through OS env APIs and immediately clears that environment variable in the game process.
 
-The DLL opens a duplex byte-mode named pipe, `\\.\pipe\endstone-manager-<suffix>`, with the current user SID in the DACL and `PIPE_REJECT_REMOTE_CLIENTS`. The transport relies on Windows pipe access controls for local confidentiality. The server schedules game API work on Endstone’s tick thread and serializes messages on its IPC worker.
+## Transports & Local Security
 
-## Encoding and handshake
+- **Windows**: Duplex byte-mode named pipe `\\.\pipe\endstone-manager-<suffix>` with current-user SID DACL and `PIPE_REJECT_REMOTE_CLIENTS`.
+- **Linux**: Native `AF_UNIX` `SOCK_STREAM` socket at `$TMPDIR/endstone-manager-<suffix>` (or `/tmp/endstone-manager-<suffix>`) restricted with `chmod 0600` and kernel peer-credential checks (`SO_PEERCRED` `uid == geteuid()`). Unlinked automatically on teardown.
 
-Every frame starts with an unsigned four-byte big-endian UTF-8 byte length, followed by precisely that many bytes of JSON. Frames must contain 1 through 262,144 bytes. A stream can split a frame across reads or carry multiple frames in one read. Every message contains an object with `v` set to 1, `type` set to its message name, and the provisioned `server` and `session` strings. The server includes an increasing positive integer `seq`, starting at 1 on each connection.
+## Encoding, Version Negotiation and Handshake
 
-1. The desktop sends `hello` with a freshly generated lowercase hex `nonce` of 64 characters.
-2. The DLL replies with `challenge`, its own nonce, and a lowercase hex HMAC-SHA-256 `proof`. The HMAC key is the 64 ASCII characters of the provisioned secret. Its input is the UTF-8 concatenation of `endstone-manager/v1`, `server` (the peer role), provisioned server ID, provisioned session ID, client nonce and server nonce. One zero byte separates each field.
-3. The desktop verifies that proof and replies with `authenticate` using the same construction with the `client` role.
-4. The DLL verifies the client proof and returns `ready` with `sdk` and a list of `capabilities`. Only then are administrative requests and telemetry accepted. Unsupported capabilities remain disabled in the UI.
+Every frame starts with an unsigned four-byte big-endian UTF-8 byte length, followed by precisely that many bytes of JSON (1 through 262,144 bytes). Supported protocol versions are `v: 1` (legacy v1) and `v: 2` (v1.2.0 Phase 7 loader-aware negotiation).
+
+1. The desktop sends `hello` (`v: 2`, or `v: 1` for v1 clients) with a freshly generated 64-char lowercase hex `nonce`.
+2. The server latches the supported negotiated version (`1` or `2`), replies with `challenge`, its own nonce, and an HMAC-SHA-256 `proof` using transcript prefix `endstone-manager/v1` (for `v: 1`) or `endstone-manager/v2` (for `v: 2`).
+3. The desktop verifies that proof and replies with `authenticate` using the same versioned transcript and `client` role.
+4. The server verifies the client proof and returns `ready` with `sdk`, `loader` (`"endstone"` or `"levilamina"`), `loaderVersion`, `bdsVersion`, `companionVersion`, and `capabilities`. Unsupported capabilities remain disabled in the UI.
 
 The handshake expires after four seconds without progress. Connected peers keep the link open with `ping` and `pong`. The desktop times out after ten seconds without an authenticated message. The DLL closes peers after fifteen seconds of inactivity. The desktop reconnects with capped exponential backoff and a fresh nonce pair. A new Minecraft process launch rotates its key and endpoint.
 

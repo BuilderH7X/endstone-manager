@@ -5,6 +5,7 @@
 #include "server/ServerManager.hpp"
 #include "services/Maintenance.hpp"
 #include "ui/MainWindow.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/MaintenancePage.hpp"
 
 #include <QApplication>
@@ -275,16 +276,19 @@ int runPhase8Maintenance()
     MainWindow window(nullptr,registry);
     window.show();
     const auto screenshots = qEnvironmentVariable("ENDSTONE_TEST_SCREENSHOTS");
-    for (const auto name : {"backups","scheduler"}) {
-        auto *navigation = window.findChild<QToolButton *>(QString::fromLatin1(name) + "Nav");
-        if (!navigation) return fail("Maintenance navigation was not installed.");
-        navigation->click();
+    auto *worldsNav = window.findChild<QToolButton *>("worldsNav");
+    if (!worldsNav) return fail("Worlds & Backups navigation was not installed.");
+    worldsNav->click();
+    auto *worldsTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("worldsSectionTabs"));
+    if (!worldsTabs) return fail("Worlds & Backups section tabs missing.");
+    for (const auto name : {"backups", "scheduler"}) {
+        worldsTabs->setCurrentId(QString::fromLatin1(name), true);
         QEventLoop wait;
-        QTimer::singleShot(200,&wait,&QEventLoop::quit);
+        QTimer::singleShot(200, &wait, &QEventLoop::quit);
         wait.exec();
         if (QString::fromLatin1(name) == "backups")
             if (auto *summary = window.findChild<QLabel *>("maintenancePageSummary"))
-                summary->setText(summary->text().replace(temp.path(),QStringLiteral("Fixture workspace")));
+                summary->setText(summary->text().replace(temp.path(), QStringLiteral("Fixture workspace")));
         if (!screenshots.isEmpty() && !window.grab().save(QDir(screenshots).filePath(QString("phase8-%1.png").arg(name))))
             return fail("Could not save maintenance screenshot.");
     }

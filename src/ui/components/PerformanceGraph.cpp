@@ -1,10 +1,12 @@
 #include "ui/components/PerformanceGraph.hpp"
 #include "ui/components/Artwork.hpp"
 
+#include <QFile>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolTip>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 
@@ -26,6 +28,32 @@ void PerformanceGraph::setAppearance(const Theme &theme, bool animated)
     animated_ = animated;
     if (!animated_) animation_.stop();
     update();
+}
+
+void PerformanceGraph::wheelEvent(QWheelEvent *event)
+{
+    if (points_.empty()) {
+        event->ignore();
+        return;
+    }
+    const int delta = event->angleDelta().y();
+    if (delta == 0) {
+        event->ignore();
+        return;
+    }
+    zoomFactor_ = qBound(1.0, zoomFactor_ * (delta > 0 ? 1.25 : 0.8), 8.0);
+    event->accept();
+    update();
+}
+
+void PerformanceGraph::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    if (zoomFactor_ > 1.0) {
+        resetZoom();
+        event->accept();
+        return;
+    }
+    QWidget::mouseDoubleClickEvent(event);
 }
 
 void PerformanceGraph::setSamples(const std::deque<ResourceSample> &history, qint64 now, int seconds, int interval,
@@ -150,6 +178,43 @@ QString PerformanceGraph::seriesName(int axis) const
     return privateMemory_ ? tr("Commit") : tr("RAM");
 }
 
+void PerformanceGraph::setLagMarkers(const QList<qint64> &monotonicTimestamps)
+{
+    if (lagMarkers_ == monotonicTimestamps) return;
+    lagMarkers_ = monotonicTimestamps;
+    update();
+}
+
+void PerformanceGraph::resetZoom()
+{
+    if (qFuzzyCompare(zoomFactor_, 1.0)) return;
+    zoomFactor_ = 1.0;
+    update();
+}
+
+bool PerformanceGraph::exportCsv(const QString &filePath, QString *error) const
+{
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    QByteArray out;
+    out += "timestamp_utc,monotonic_ms,session," + seriesName(0).toUtf8() + "," + seriesName(1).toUtf8() + "\n";
+    for (const auto &pt : points_) {
+        out += pt.time.toString(Qt::ISODateWithMs).toUtf8() + ","
+            + QByteArray::number(pt.ms) + ","
+            + QByteArray::number(pt.session) + ","
+            + (pt.values[0] ? QByteArray::number(*pt.values[0], 'g', 10) : QByteArray{}) + ","
+            + (pt.values[1] ? QByteArray::number(*pt.values[1], 'g', 10) : QByteArray{}) + "\n";
+    }
+    if (file.write(out) != out.size()) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    return true;
+}
+
 void PerformanceGraph::paintEvent(QPaintEvent *)
 {
     ++paints_;
@@ -169,7 +234,8 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
     const bool running = animation_.state() == QAbstractAnimation::Running;
     const double t = running ? animation_.currentValue().toDouble() : 1;
     const auto viewportTime = previousNow_ + (now_ - previousNow_) * t;
-    const auto x = [&](qint64 ms) { return area.right() - (viewportTime - ms) * area.width() / (range_ * 1000.0); };
+    const double visibleSpanMs = qMax(1000.0, (range_ * 1000.0) / qBound(1.0, zoomFactor_, 8.0));
+    const auto x = [&](qint64 ms) { return area.right() - (viewportTime - ms) * area.width() / visibleSpanMs; };
     for (int i = 0; i <= 4; ++i) {
         const auto y = area.top() + area.height() * i / 4;
         p.setPen(theme_.border);
@@ -182,9 +248,10 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
             p.drawText(QRectF(area.right() + 8, y - 10, width() - area.right() - 8, 20),
                        Qt::AlignVCenter, axisLabel(1, scale_[1] * (4 - i) / 4));
         const auto position = area.left() + area.width() * i / 4;
+        const double offsetSec = (visibleSpanMs / 1000.0) * (4 - i) / 4.0;
         p.drawText(QRectF(position - 35, area.bottom() + 7, 70, 16), Qt::AlignCenter,
-                   i == 4 ? tr("Now") : (range_ <= 60 ? tr("−%1 s").arg(range_ * (4 - i) / 4)
-                                                    : tr("−%1 min").arg(range_ * (4 - i) / 240.0, 0, 'g', 3)));
+                   i == 4 ? tr("Now") : (offsetSec <= 60.0 ? tr("−%1 s").arg(qRound(offsetSec))
+                                                          : tr("−%1 min").arg(offsetSec / 60.0, 0, 'g', 3)));
     }
     p.save();
     p.setClipRect(area.adjusted(-1, -2, 1, 2));
@@ -235,6 +302,14 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
         p.setPen(QPen(theme_.warning, 1, Qt::DashLine));
         p.drawLine(QPointF(restart, area.top()), QPointF(restart, area.bottom()));
     }
+    for (const qint64 markerMs : lagMarkers_) {
+        const double mx = x(markerMs);
+        if (mx < area.left() || mx > area.right()) continue;
+        auto dangerColor = theme_.error;
+        dangerColor.setAlpha(180);
+        p.setPen(QPen(dangerColor, 1, Qt::DotLine));
+        p.drawLine(QPointF(mx, area.top()), QPointF(mx, area.bottom()));
+    }
     if (hover_ >= 0 && hover_ < static_cast<int>(points_.size())) {
         const auto mark = x(points_[hover_].ms);
         p.setPen(QPen(theme_.muted, 1, Qt::DashLine));
@@ -248,6 +323,8 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
         summary.append(tr("%1  min %2  avg %3  max %4").arg(seriesName(i), axisLabel(i, s.minimum),
             axisLabel(i, s.sum / s.count), axisLabel(i, s.maximum)));
     }
+    if (zoomFactor_ > 1.05)
+        summary.append(tr("Zoom %1× (double-click resets)").arg(zoomFactor_, 0, 'f', 1));
     p.setPen(theme_.muted);
     p.drawText(QRectF(0, height() - 20, width(), 18), Qt::AlignCenter, summary.join(QStringLiteral("    ·    ")));
 }
@@ -259,7 +336,8 @@ void PerformanceGraph::mouseMoveEvent(QMouseEvent *event)
     const bool animating = animation_.state() == QAbstractAnimation::Running;
     const auto viewport = animating
         ? previousNow_ + (now_ - previousNow_) * animation_.currentValue().toDouble() : double(now_);
-    const auto time = viewport - (area.right() - event->position().x()) * range_ * 1000 / area.width();
+    const double visibleSpanMs = qMax(1000.0, (range_ * 1000.0) / qBound(1.0, zoomFactor_, 8.0));
+    const auto time = viewport - (area.right() - event->position().x()) * visibleSpanMs / area.width();
     auto it = std::lower_bound(points_.begin(), points_.end(), time, [](const Point &p, double time) { return p.ms < time; });
     if (it == points_.end() || (it != points_.begin() && time - std::prev(it)->ms < it->ms - time)) --it;
     hover_ = static_cast<int>(it - points_.begin());

@@ -1,5 +1,6 @@
 #include "ipc/CompanionConnection.hpp"
 #include "TelemetryCadence.hpp"
+#include "companion/WindowsCrypto.hpp"
 #include "services/Diagnostics.hpp"
 #include "services/CompanionInstaller.hpp"
 
@@ -8,11 +9,6 @@
 #include <QSettings>
 #include <QStringDecoder>
 #include <cmath>
-
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#include "companion/WindowsCrypto.hpp"
-#endif
 
 namespace {
 QJsonObject parse(std::string_view bytes)
@@ -49,7 +45,7 @@ CompanionConnection::CompanionConnection(QObject *parent) : QObject(parent)
     connect(&socket_, &QLocalSocket::connected, this, [this] {
         setState(State::Authenticating);
         deadline_ = clock_.elapsed() + 4000;
-        if (!send({{"type", "hello"}, {"nonce", toText(nonce_)}})) disconnected();
+        if (!send({{"type", "hello"}, {"v", bridge::maxProtocolVersion}, {"nonce", toText(nonce_)}})) disconnected();
     });
     connect(&socket_, &QLocalSocket::disconnected, this, &CompanionConnection::disconnected);
     connect(&socket_, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError) {
@@ -62,9 +58,8 @@ void CompanionConnection::prepare(QProcessEnvironment &environment, const Server
 {
     stop();
     for (const auto *key : {bridge::endpointVar, bridge::secretVar, bridge::serverVar, bridge::sessionVar,
-                            bridge::intervalVar, bridge::worldVar, bridge::locationVar, bridge::chatVar})
+                            bridge::intervalVar, bridge::worldVar, bridge::locationVar, bridge::chatVar, bridge::loaderVar})
         environment.remove(QString::fromLatin1(key));
-#ifdef Q_OS_WIN
     QSettings settings;
     if (!settings.value("companion/autoConnect", true).toBool() || !companionEnabled(server)) return;
     const auto installation = inspectCompanion(server);
@@ -82,6 +77,7 @@ void CompanionConnection::prepare(QProcessEnvironment &environment, const Server
     environment.insert(bridge::secretVar, toText(key_));
     environment.insert(bridge::serverVar, toText(server_));
     environment.insert(bridge::sessionVar, toText(session_));
+    environment.insert(bridge::loaderVar, !server.leviLamina.isEmpty() ? QStringLiteral("levilamina") : QStringLiteral("endstone"));
     requestedInterval_ = telemetry::supportedInterval(settings.value("companion/interval", telemetry::defaultIntervalMs).toInt());
     environment.insert(bridge::intervalVar, QString::number(requestedInterval_));
     environment.insert(bridge::worldVar, settings.value("companion/worlds", false).toBool() ? "1" : "0");
@@ -95,9 +91,6 @@ void CompanionConnection::prepare(QProcessEnvironment &environment, const Server
     nextConnect_ = clock_.elapsed();
     setState(State::Waiting);
     timer_.start();
-#else
-    Q_UNUSED(server);
-#endif
 }
 
 void CompanionConnection::stop()
@@ -119,6 +112,11 @@ void CompanionConnection::stop()
     commands_ = {};
     allowlist_ = {};
     capabilities_.clear();
+    peerLoader_.clear();
+    peerLoaderVersion_.clear();
+    peerBdsVersion_.clear();
+    peerCompanionVersion_.clear();
+    negotiatedVersion_ = bridge::version;
     setState(State::Disabled);
 }
 
@@ -172,19 +170,18 @@ void CompanionConnection::setState(State state)
 
 void CompanionConnection::connectToPipe()
 {
-#ifdef Q_OS_WIN
     nonce_ = bridge::randomHex();
     if (nonce_.empty()) {
         disconnected();
         return;
     }
     expectedSequence_ = 1;
+    negotiatedVersion_ = bridge::version;
     decoder_ = {};
     sentProof_ = false;
     deadline_ = clock_.elapsed() + 4000;
     setState(State::Connecting);
     socket_.connectToServer(QStringLiteral("endstone-manager-") + toText(endpoint_));
-#endif
 }
 
 void CompanionConnection::disconnected()
@@ -249,31 +246,41 @@ bool CompanionConnection::receive(std::string_view bytes)
     const auto value = parse(bytes);
     if (value.isEmpty() || value.value("server").toString() != toText(server_)
         || value.value("session").toString() != toText(session_)) return false;
-    if (value.value("v").toInt(-1) != bridge::version) {
+    const int peerVersion = value.value("v").toInt(-1);
+    if (!bridge::isSupportedProtocol(peerVersion)) {
         setState(State::Incompatible);
         return false;
     }
     if (value.value("seq").toInteger(-1) != static_cast<qint64>(expectedSequence_++)) return false;
     const auto type = value.value("type").toString();
-#ifdef Q_OS_WIN
     if (state_ == State::Authenticating && !sentProof_ && type == "challenge") {
+        negotiatedVersion_ = peerVersion;
         const auto peer = value.value("nonce").toString().toStdString();
         if (!bridge::hex(peer, 64) || !bridge::equalProof(value.value("proof").toString().toStdString(),
-            bridge::proof(key_, bridge::transcript("server", server_, session_, nonce_, peer)))) {
+            bridge::proof(key_, bridge::transcript("server", server_, session_, nonce_, peer, negotiatedVersion_)))) {
             setState(State::AuthenticationFailed);
             return false;
         }
-        const auto proof = bridge::proof(key_, bridge::transcript("client", server_, session_, nonce_, peer));
+        const auto proof = bridge::proof(key_, bridge::transcript("client", server_, session_, nonce_, peer, negotiatedVersion_));
         sentProof_ = true;
         return !proof.empty() && send({{"type", "authenticate"}, {"proof", toText(proof)}});
     }
-#endif
     if (state_ == State::Authenticating && sentProof_ && type == "ready") {
-        const auto caps = value.value("capabilities").toArray();
-        if (value.value("sdk").toString() != QLatin1String(companionSdk) || caps.size() > 32) {
+        if (peerVersion != negotiatedVersion_) {
             setState(State::Incompatible);
             return false;
         }
+        const auto caps = value.value("capabilities").toArray();
+        const QString sdk = value.value("sdk").toString();
+        const QString loader = value.value("loader").toString(QStringLiteral("endstone"));
+        if ((loader == QLatin1String("endstone") && sdk != QLatin1String(companionSdk)) || caps.size() > 32) {
+            setState(State::Incompatible);
+            return false;
+        }
+        peerLoader_ = loader.left(32);
+        peerLoaderVersion_ = value.value("loaderVersion").toString().left(48);
+        peerBdsVersion_ = value.value("bdsVersion").toString().left(48);
+        peerCompanionVersion_ = value.value("companionVersion").toString().left(32);
         for (const auto &capability : caps)
             if (capability.isString() && capability.toString().size() <= 32) capabilities_.insert(capability.toString());
         const auto now = clock_.elapsed();
@@ -337,7 +344,7 @@ bool CompanionConnection::send(QJsonObject object)
 {
     if (socket_.state() != QLocalSocket::ConnectedState || socket_.bytesToWrite() > qint64(bridge::maxMessage))
         return false;
-    object.insert("v", bridge::version);
+    object.insert("v", state_ == State::Connected ? negotiatedVersion_ : bridge::maxProtocolVersion);
     object.insert("server", toText(server_));
     object.insert("session", toText(session_));
     const auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);

@@ -92,24 +92,18 @@ bool editCompanionSettings(QWidget *parent)
 
 QString downloadOfficialCompanion(ServerProcess &server, QWidget *parent)
 {
-#ifndef Q_OS_WIN
-    Q_UNUSED(server);
-    Q_UNUSED(parent);
-    return tr("The native companion currently supports Windows.");
-#else
     const QDir bundled(QCoreApplication::applicationDirPath() + "/companion");
     const auto library = bundled.filePath(companionFileName);
     const auto hashes = bundled.filePath("SHA256SUMS");
     if (QFileInfo::exists(library) || QFileInfo::exists(hashes)) {
-        static const QRegularExpression checksum(QStringLiteral(R"(^([a-f0-9]{64})  endstone_manager_bridge\.dll\s*$)"));
+        static const QRegularExpression checksum(QStringLiteral(R"(^([a-f0-9]{64})  endstone_manager_bridge\.(?:dll|so)\s*$)"));
         const auto expected = checksum.match(QString::fromLatin1(content::boundedRead(hashes, 256)));
         if (!expected.hasMatch() || QFileInfo(library).isSymLink() || QFileInfo(hashes).isSymLink())
             return tr("The packaged companion or its verification manifest is incomplete.");
         return installCompanion(server, library, expected.captured(1).toLatin1());
     }
     Q_UNUSED(parent);
-    return tr("The matching companion is available in the official Windows package.");
-#endif
+    return tr("Place the verified companion package (%1 and SHA256SUMS) under companion/ or use the official bundle.").arg(QLatin1String(companionFileName));
 }
 
 void manageCompanion(ServerProcess &server, QWidget *parent)
@@ -119,16 +113,23 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
     const auto installation = inspectCompanion(def);
     const bool installed = installation == CompanionInstallation::Verified;
     const bool enabled = companionEnabled(def);
-    QMessageBox window(QMessageBox::Information, tr("Endstone Manager companion"),
-        tr("%1\n%2\n%3\nCompatible with Endstone 0.11.17 and Bedrock 26.70.")
-            .arg(def.name, companionInstallationStatus(installation), server.companion().status()),
-        QMessageBox::Close, parent);
+    QString companionMsg = tr("%1\n%2\n%3\nCompatible with Endstone 0.11.17 and Bedrock 26.70.")
+        .arg(def.name, companionInstallationStatus(installation), server.companion().status());
+    if (server.companion().state() == CompanionConnection::State::Connected) {
+        companionMsg += tr("\nProtocol v%1 · Loader: %2 %3 · BDS: %4 · Companion: %5")
+            .arg(server.companion().protocolVersion())
+            .arg(server.companion().peerLoader().isEmpty() ? tr("endstone") : server.companion().peerLoader(),
+                 server.companion().peerLoaderVersion(),
+                 server.companion().peerBdsVersion(),
+                 server.companion().peerCompanionVersion().isEmpty() ? QStringLiteral("bundled") : server.companion().peerCompanionVersion());
+    } else if (!def.leviLamina.isEmpty()) {
+        companionMsg += tr("\nNative LeviLamina companion builds live in levilamina-companion/ and target BDS 1.26.60.6 SDK headers.");
+    }
+    QMessageBox window(QMessageBox::Information, tr("Endstone Manager companion"), companionMsg, QMessageBox::Close, parent);
     window.setTextFormat(Qt::PlainText);
-    auto *install = window.addButton(installed ? tr("Update DLL…") : tr("Install DLL…"), QMessageBox::ActionRole);
-#ifdef Q_OS_WIN
-    auto *download = window.addButton(tr("Install official DLL…"), QMessageBox::ActionRole);
+    auto *install = window.addButton(installed ? tr("Update bridge…") : tr("Install bridge…"), QMessageBox::ActionRole);
+    auto *download = window.addButton(tr("Install official bridge…"), QMessageBox::ActionRole);
     download->setEnabled(!server.busy() && def.endstone == QLatin1String(companionSdk));
-#endif
     auto *remove = window.addButton(tr("Remove DLL"), QMessageBox::DestructiveRole);
     auto *toggle = window.addButton(enabled ? tr("Disable connection") : tr("Enable connection"), QMessageBox::ActionRole);
     auto *directory = window.addButton(tr("Open plugins folder"), QMessageBox::ActionRole);
@@ -159,13 +160,11 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
         QMessageBox::information(parent, tr("Companion"), tr("The connection preference applies on the next launch."));
         return;
     }
-#ifdef Q_OS_WIN
     if (window.clickedButton() == download) {
-        if (QMessageBox::question(parent, tr("Install Windows companion"),
+        if (QMessageBox::question(parent, tr("Install companion bridge"),
             tr("Install the verified release artifact and allow it to run with %1?").arg(def.name)) != QMessageBox::Yes || !selected) return;
         result = downloadOfficialCompanion(*selected, parent);
     } else
-#endif
     if (window.clickedButton() == install) {
         const auto path = QFileDialog::getOpenFileName(parent, tr("Select a trusted companion build"),
                                                       {}, tr("Endstone manager bridge (%1)").arg(companionFileName));

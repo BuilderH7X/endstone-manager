@@ -1,0 +1,418 @@
+#include "ui/pages/ContentWorkspace.hpp"
+#include "server/ServerManager.hpp"
+#include "services/Diagnostics.hpp"
+#include "ui/components/Controls.hpp"
+#include "ui/components/WorkspaceKit.hpp"
+#include "ui/pages/ContentPage.hpp"
+#include "ui/pages/ImportPage.hpp"
+#include "ui/pages/LeviCataloguePage.hpp"
+#include "ui/pages/MarketplacePage.hpp"
+
+#include <QLabel>
+#include <QScrollArea>
+#include <QSettings>
+#include <QStackedWidget>
+#include <QVBoxLayout>
+
+namespace {
+struct ExtensionMeta {
+    const char *key;
+    const char *objectSuffix;
+    const char *sectionId;
+    const char *title;
+    const char *description;
+};
+
+constexpr ExtensionMeta bundledExtensions[] = {
+    {"extensions/importCenter", "Import", "import", "Import Center",
+     "Reads selected local packages and writes reviewed content to a stopped managed server."},
+    {"extensions/leviCatalogue", "Catalogue", "marketplace", "LeviMC Catalogue",
+     "Reads the public LeviMC catalogue and stores a bounded offline copy on this device."}
+};
+
+QString loaderDisplayName(const ServerDefinition &def)
+{
+    if (!def.leviLamina.isEmpty()) return QObject::tr("LeviLamina");
+    if (!def.endstone.isEmpty()) return QObject::tr("Endstone");
+    return QObject::tr("Bedrock Dedicated");
+}
+}
+
+ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
+    : QWidget(parent), manager_(manager)
+{
+    setObjectName("pageRoot");
+    setAttribute(Qt::WA_StyledBackground);
+
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(24, 18, 24, 16);
+    layout->setSpacing(10);
+
+    header_ = new PageHeader(tr("Content"),
+        tr("Manage marketplace listings, server plugins or mods, add-ons, extensions and local imports."));
+    importButton_ = new ActionButton(tr("Import Content"), "download", true);
+    importButton_->setObjectName("importContentButton");
+    importButton_->setToolTip(tr("Inspect and import a local world, add-on, or plugin package"));
+    connect(importButton_, &QPushButton::clicked, this, [this] { openSection("import"); });
+    header_->addAction(importButton_);
+    layout->addWidget(header_);
+
+    tabs_ = new SectionTabs;
+    tabs_->setObjectName("contentSectionTabs");
+    tabs_->addTab("marketplace", tr("Marketplace"), "search", tr("Browse server mods and marketplace content"));
+    tabs_->addTab("plugins", tr("Plugins & Mods"), "plugins", tr("Manage Endstone plugins or LeviLamina mods"));
+    tabs_->addTab("addons", tr("Add-ons"), "addons", tr("Manage Bedrock behavior and resource packs"));
+    tabs_->addTab("extensions", tr("Extensions"), "extensions", tr("Enable, disable, or remove Manager extensions"));
+    tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
+    layout->addWidget(tabs_);
+
+    importBar_ = new QWidget;
+    auto *barLayout = new QHBoxLayout(importBar_);
+    barLayout->setContentsMargins(0, 0, 0, 0);
+    barLayout->setSpacing(8);
+    backFromImport_ = new ActionButton(tr("Back to Content"), "chevron");
+    barLayout->addWidget(backFromImport_);
+    barLayout->addWidget(label(tr("Contextual Import — drop or browse a local package for the active server"), "caption"));
+    barLayout->addStretch();
+    connect(backFromImport_, &QPushButton::clicked, this, [this] { openSection("plugins"); });
+    importBar_->hide();
+    layout->addWidget(importBar_);
+
+    stack_ = new QStackedWidget;
+    stack_->setObjectName("contentWorkspaceStack");
+    layout->addWidget(stack_, 1);
+
+    marketplaceHost_ = buildMarketplaceHost();
+    extensions_ = buildExtensionsView();
+    importHost_ = buildImportHost();
+    stack_->addWidget(marketplaceHost_);
+    stack_->addWidget(extensions_);
+    stack_->addWidget(importHost_);
+
+    connect(&manager_, &ServerManager::activeChanged, this, &ContentWorkspace::updateContext);
+    connect(&manager_, &ServerManager::activityChanged, this, &ContentWorkspace::updateContext);
+
+    tabs_->setCurrentId("plugins", false);
+    switchTab("plugins");
+    updateContext();
+}
+
+QWidget *ContentWorkspace::buildMarketplaceHost()
+{
+    auto *host = new QWidget;
+    auto *layout = new QVBoxLayout(host);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
+
+    loaderNotice_ = new InlineNotice(NoticeTone::Info);
+    loaderNotice_->setObjectName("contentMarketplaceNotice");
+    loaderNotice_->hide();
+    layout->addWidget(loaderNotice_);
+    marketplaceNoticeHost_ = loaderNotice_;
+    return host;
+}
+
+QWidget *ContentWorkspace::buildImportHost()
+{
+    auto *host = new QWidget;
+    auto *layout = new QVBoxLayout(host);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(8);
+
+    importDisabled_ = new EmptyState("download", tr("Import Center Disabled"),
+        tr("Enable the Import Center extension in Extensions to inspect and stage local .mcaddon, .mcpack, .mcworld and plugin files."));
+    importDisabled_->setPrimaryAction(tr("Enable Import Center"), "extensions", [this] {
+        applyExtensionState("extensions/importCenter", "enabled");
+    });
+    layout->addWidget(importDisabled_, 1);
+    return host;
+}
+
+QWidget *ContentWorkspace::buildExtensionsView()
+{
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+
+    auto *center = new QWidget;
+    center->setObjectName("pageRoot");
+    center->setAttribute(Qt::WA_StyledBackground);
+    auto *layout = new QVBoxLayout(center);
+    layout->setContentsMargins(4, 6, 4, 12);
+    layout->setSpacing(10);
+
+    auto *intro = label(tr("Bundled Manager extensions run inside this workspace and release resources when disabled."), "caption");
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+
+    for (const auto &meta : bundledExtensions) {
+        auto *card = new ContentCard(tr(meta.title), tr(meta.description));
+        card->setMetadata(tr("Bundled extension 1.0 · Manager extension API %1 · Updates come with Endstone Manager")
+            .arg(ExtensionPage::interfaceVersion));
+
+        auto *badge = new StatusBadge({}, NoticeTone::Muted);
+        auto *status = label({}, "caption");
+        status->setTextFormat(Qt::PlainText);
+
+        auto *open = new ActionButton(tr("Open"), "plugins");
+        auto *change = new ActionButton(tr("Enable"), {}, true);
+        auto *remove = new ActionButton(tr("Remove"));
+        change->setObjectName("change" + QString::fromLatin1(meta.objectSuffix) + "Extension");
+        remove->setObjectName("remove" + QString::fromLatin1(meta.objectSuffix) + "Extension");
+
+        card->addAction(badge);
+        card->addAction(status);
+        card->addAction(open);
+        card->addAction(change);
+        card->addAction(remove);
+        layout->addWidget(card);
+
+        ExtensionWidgets widgets;
+        widgets.key = QString::fromLatin1(meta.key);
+        widgets.sectionId = QString::fromLatin1(meta.sectionId);
+        widgets.badge = badge;
+        widgets.status = status;
+        widgets.open = open;
+        widgets.change = change;
+        widgets.remove = remove;
+        extWidgets_.append(widgets);
+
+        connect(open, &QPushButton::clicked, this, [this, section = widgets.sectionId] { openSection(section); });
+        connect(change, &QPushButton::clicked, this, [this, key = widgets.key] {
+            const auto current = QSettings().value(key, "installed").toString();
+            applyExtensionState(key, current == "installed" ? QStringLiteral("enabled") : QStringLiteral("installed"));
+        });
+        connect(remove, &QPushButton::clicked, this, [this, key = widgets.key] {
+            applyExtensionState(key, QStringLiteral("removed"));
+        });
+    }
+    layout->addStretch();
+    scroll->setWidget(center);
+    refreshExtensionStates();
+    return scroll;
+}
+
+void ContentWorkspace::applyExtensionState(const QString &key, const QString &value)
+{
+    if (key == "extensions/importCenter") {
+        if (value != "enabled" && import_ && import_->busy()) {
+            for (const auto &item : extWidgets_) {
+                if (item.key == key && item.status)
+                    item.status->setText(tr("Wait for the current extension operation to finish."));
+            }
+            Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Extensions, "EXT-001",
+                                "An extension state change was deferred during active work.");
+            return;
+        }
+        if (value != "enabled" && import_) {
+            importHost_->layout()->removeWidget(import_);
+            import_->deleteLater();
+            import_ = nullptr;
+        }
+    } else if (key == "extensions/leviCatalogue") {
+        if (value != "enabled" && catalogue_ && catalogue_->busy()) {
+            for (const auto &item : extWidgets_) {
+                if (item.key == key && item.status)
+                    item.status->setText(tr("Wait for the current extension operation to finish."));
+            }
+            Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Extensions, "EXT-001",
+                                "An extension state change was deferred during active work.");
+            return;
+        }
+        if (marketplace_)
+            marketplace_->service().setProviderEnabled(marketplace::ProviderId::LeviMc, value == "enabled");
+    }
+    QSettings().setValue(key, value);
+    Diagnostics::record(Diagnostics::Level::Info, Diagnostics::Area::Extensions, "EXT-002",
+                        "A bundled extension state changed.");
+    refreshExtensionStates();
+    if (value == "enabled" && key == "extensions/importCenter" && !importBar_->isHidden()) {
+        ensureSection("import");
+    } else if (key == "extensions/leviCatalogue" && marketplace_) {
+        marketplace_->refresh(false);
+    }
+}
+
+void ContentWorkspace::refreshExtensionStates()
+{
+    const QSettings settings;
+    for (const auto &item : extWidgets_) {
+        const auto state = settings.value(item.key, "installed").toString();
+        const bool enabled = state == "enabled";
+        const bool removed = state == "removed";
+        if (item.change)
+            item.change->setText(removed ? tr("Install") : enabled ? tr("Disable") : tr("Enable"));
+        if (item.remove)
+            item.remove->setVisible(!removed);
+        if (item.open)
+            item.open->setVisible(enabled);
+        if (item.badge) {
+            item.badge->setBadge(enabled ? tr("Enabled") : removed ? tr("Available") : tr("Disabled"),
+                                 enabled ? NoticeTone::Accent : NoticeTone::Muted);
+            item.badge->setAppearance(theme_);
+        }
+        if (item.status)
+            item.status->setText(removed ? tr("Not installed · zero allocation") : enabled ? tr("Loaded in ContentWorkspace") : tr("Installed · unloaded when disabled"));
+    }
+
+    const bool importEnabled = settings.value("extensions/importCenter", "installed").toString() == "enabled";
+    if (importDisabled_)
+        importDisabled_->setVisible(!importEnabled);
+    if (import_)
+        import_->setVisible(importEnabled);
+}
+
+void ContentWorkspace::ensureSection(const QString &id)
+{
+    const QSettings settings;
+    if (id == "plugins" && !plugins_) {
+        plugins_ = new ContentPage(manager_, false);
+        plugins_->setAppearance(theme_, animated_);
+        plugins_->openPerformance = [this] { if (openPerformance) openPerformance(); };
+        plugins_->openOptimization = [this] { if (openOptimization) openOptimization(); };
+        plugins_->retryCompanion = [this] { if (retryCompanion) retryCompanion(); };
+        plugins_->openMarketplace = [this] { openSection("marketplace"); };
+        plugins_->editPluginConfig = [this] { if (editPluginConfig) editPluginConfig(); };
+        plugins_->notify = [this](const QString &text) { if (notify) notify(text); };
+        stack_->addWidget(plugins_);
+    } else if (id == "addons" && !addons_) {
+        addons_ = new ContentPage(manager_, true);
+        addons_->setAppearance(theme_, animated_);
+        addons_->openPerformance = [this] { if (openPerformance) openPerformance(); };
+        addons_->openMarketplace = [this] { openSection("marketplace"); };
+        addons_->notify = [this](const QString &text) { if (notify) notify(text); };
+        stack_->addWidget(addons_);
+    } else if (id == "marketplace" && !marketplace_) {
+        marketplace_ = new MarketplacePage(manager_);
+        marketplace_->setAppearance(theme_, animated_);
+        marketplace_->openImportCenter = [this] { openSection("import"); };
+        marketplace_->openPluginsTab = [this] { openSection("plugins"); };
+        marketplace_->notify = [this](const QString &text) { if (notify) notify(text); };
+        marketplaceHost_->layout()->addWidget(marketplace_);
+    } else if (id == "import" && settings.value("extensions/importCenter", "installed").toString() == "enabled" && !import_) {
+        import_ = new ImportPage(manager_);
+        import_->setAppearance(theme_, animated_);
+        importHost_->layout()->addWidget(import_);
+        importDisabled_->hide();
+    }
+}
+
+void ContentWorkspace::switchTab(const QString &id)
+{
+    importBar_->hide();
+    tabs_->show();
+    ensureSection(id);
+    if (id == "marketplace")
+        stack_->setCurrentWidget(marketplaceHost_);
+    else if (id == "plugins" && plugins_)
+        stack_->setCurrentWidget(plugins_);
+    else if (id == "addons" && addons_)
+        stack_->setCurrentWidget(addons_);
+    else
+        stack_->setCurrentWidget(extensions_);
+    refreshExtensionStates();
+    updateContext();
+}
+
+void ContentWorkspace::openSection(const QString &section)
+{
+    if (section == "import") {
+        tabs_->hide();
+        importBar_->show();
+        ensureSection("import");
+        stack_->setCurrentWidget(importHost_);
+        refreshExtensionStates();
+        updateContext();
+        return;
+    }
+    tabs_->setCurrentId(section, false);
+    switchTab(section);
+}
+
+QString ContentWorkspace::currentSection() const
+{
+    if (!importBar_->isHidden())
+        return QStringLiteral("import");
+    return tabs_->currentId();
+}
+
+void ContentWorkspace::selectWorld(const QString &world)
+{
+    openSection("addons");
+    if (addons_)
+        addons_->selectWorld(world);
+}
+
+void ContentWorkspace::updateContext()
+{
+    const auto *server = manager_.active();
+    if (!server) {
+        header_->setContextBadge(tr("No server selected"), NoticeTone::Muted);
+        header_->setSubtitle(tr("Select or create a server to manage plugins, mods, add-ons and local imports."));
+        if (loaderNotice_) loaderNotice_->hide();
+        return;
+    }
+    const auto &def = server->definition();
+    const bool isLevi = !def.leviLamina.isEmpty();
+    const bool isEndstone = !isLevi && !def.endstone.isEmpty();
+    const QString loaderName = loaderDisplayName(def);
+    header_->setContextBadge(loaderName, (isLevi || isEndstone) ? NoticeTone::Accent : NoticeTone::Warning);
+    if (isEndstone) {
+        header_->setSubtitle(tr("Showing Endstone plugins and Bedrock add-ons for %1.").arg(def.name));
+        if (loaderNotice_) {
+            loaderNotice_->setNotice(NoticeTone::Info, tr("Loader context: Endstone"),
+                tr("Browse Endstone plugins via GitHub Releases and Bedrock add-ons below. Native LeviLamina mods are marked Incompatible for Endstone servers."));
+            loaderNotice_->setVisible(stack_->currentWidget() == marketplaceHost_);
+        }
+    } else if (isLevi) {
+        header_->setSubtitle(tr("Showing LeviLamina server mods and Bedrock add-ons for %1.").arg(def.name));
+        if (loaderNotice_) {
+            loaderNotice_->setNotice(NoticeTone::Accent, tr("Loader context: LeviLamina"),
+                tr("Browse LeviMC catalogue and Lip entries below or install reviewed .zip / Lip mods in Plugins & Mods."));
+            loaderNotice_->setVisible(stack_->currentWidget() == marketplaceHost_);
+        }
+    } else {
+        header_->setSubtitle(tr("Showing Bedrock add-ons and world packs for %1 (server plugins require Endstone or LeviLamina).").arg(def.name));
+        if (loaderNotice_) {
+            loaderNotice_->setNotice(NoticeTone::Warning, tr("Loader context: Bedrock Dedicated"),
+                tr("This server does not have a plugin or mod loader configured."));
+            loaderNotice_->setVisible(stack_->currentWidget() == marketplaceHost_);
+        }
+    }
+}
+
+bool ContentWorkspace::busy() const
+{
+    return (import_ && import_->applying()) || (catalogue_ && catalogue_->busy()) || (marketplace_ && marketplace_->busy());
+}
+
+void ContentWorkspace::setAppearance(const Theme &theme, bool animated)
+{
+    theme_ = theme;
+    animated_ = animated;
+    if (header_) header_->setAppearance(theme);
+    if (tabs_) tabs_->setAppearance(theme);
+    if (importButton_) importButton_->setAppearance(theme, animated);
+    if (backFromImport_) backFromImport_->setAppearance(theme, animated);
+    if (loaderNotice_) loaderNotice_->setAppearance(theme, animated);
+    if (marketplaceDisabled_) marketplaceDisabled_->setAppearance(theme, animated);
+    if (marketplace_) marketplace_->setAppearance(theme, animated);
+    if (importDisabled_) importDisabled_->setAppearance(theme, animated);
+    if (plugins_) plugins_->setAppearance(theme, animated);
+    if (addons_) addons_->setAppearance(theme, animated);
+    if (import_) import_->setAppearance(theme, animated);
+    for (const auto &item : extWidgets_) {
+        if (item.badge) item.badge->setAppearance(theme);
+        if (item.open) item.open->setAppearance(theme, animated);
+        if (item.change) item.change->setAppearance(theme, animated);
+        if (item.remove) item.remove->setAppearance(theme, animated);
+    }
+}
+
+void ContentWorkspace::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    refreshExtensionStates();
+    updateContext();
+}

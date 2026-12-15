@@ -1,14 +1,17 @@
 #include "ui/pages/ServerWizard.hpp"
-#include <QStandardItemModel>
-#include "ui/pages/CompanionSettings.hpp"
-#include "services/OptimizerIntegration.hpp"
+#include "content/ConfigSchema.hpp"
+#include "content/Configuration.hpp"
 #include "services/LeviLaminaPlan.hpp"
-#include <QFutureWatcher>
-#include <QtConcurrentRun>
+#include "services/OptimizerIntegration.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/WorkspaceKit.hpp"
+#include "ui/pages/CompanionSettings.hpp"
+#include "ui/pages/NetworkDoctorDialog.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
@@ -16,19 +19,23 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
+#include <QFutureWatcher>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QPlainTextEdit>
-#include <QLockFile>
 #include <QProgressBar>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSpinBox>
-#include <QStandardPaths>
 #include <QStackedWidget>
-#include <QVariantAnimation>
+#include <QStandardItemModel>
+#include <QStandardPaths>
+#include <QStorageInfo>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
+#include <QtConcurrentRun>
 
 namespace {
 QLineEdit *pathField(QFormLayout *form, const QString &title, const QString &value, bool directory, bool editable = true)
@@ -50,7 +57,7 @@ QLineEdit *pathField(QFormLayout *form, const QString &title, const QString &val
     return edit;
 }
 
-QSpinBox *number(int value, int low, int high)
+QSpinBox *numberBox(int value, int low, int high)
 {
     auto *input = new QSpinBox;
     input->setRange(low, high);
@@ -81,7 +88,7 @@ QStringList readArguments(const QPlainTextEdit *edit)
         lines.removeLast();
     return lines;
 }
-}
+} // namespace
 
 ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition definition,
                            const Theme &theme, bool animated, QWidget *parent)
@@ -90,17 +97,19 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
 {
     const QString titles[]{tr("Create server"), tr("Import server"), tr("Edit server"), tr("Duplicate configuration"),
                            tr("Update Endstone")};
-    setWindowTitle(titles[static_cast<int>(mode)]);
     setObjectName("confirmation");
-    resize(675, 570);
-    setMinimumSize(550, 470);
+    setWindowTitle(titles[static_cast<int>(mode)]);
+    resize(780, 680);
+    setMinimumSize(620, 520);
     theme_.apply(this);
+
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(22, 17, 22, 17);
     layout->setSpacing(10);
     layout->addWidget(label(windowTitle(), "serverName"));
     stepLabel_ = label({}, "caption");
     layout->addWidget(stepLabel_);
+
     auto *host = new QWidget;
     host->setObjectName("wizardPageHost");
     host->setAttribute(Qt::WA_StyledBackground);
@@ -110,24 +119,40 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     hostLayout->addWidget(steps_);
     transition_ = new PageTransition(host);
     layout->addWidget(host, 1);
-    QFormLayout *info;
+
+    // -------------------------------------------------------------------------
+    // Step 0: Identity, Loader Cards & Quick / Advanced Setup
+    // -------------------------------------------------------------------------
+    QFormLayout *info = nullptr;
     formPage(steps_, &info);
     name_ = new QLineEdit(definition_.name);
     name_->setObjectName("wizardName");
     name_->setMaxLength(80);
     info->addRow(tr("Server name"), name_);
-    description_ = new QLineEdit(definition_.description);
-    description_->setMaxLength(256);
-    info->addRow(tr("Description"), description_);
-    icon_ = pathField(info, tr("Server icon"), definition_.icon, false);
+
     directory_ = pathField(info, tr("Server directory"), definition_.directory, true,
                            mode_ != Mode::Edit && mode_ != Mode::Update);
     directory_->setObjectName("wizardDirectory");
+    diskSpaceLabel_ = label({}, "caption");
+    info->addRow(QString{}, diskSpaceLabel_);
+    connect(directory_, &QLineEdit::textChanged, this, &ServerWizard::updateStorageNote);
+
+    description_ = new QLineEdit(definition_.description);
+    description_->setMaxLength(256);
+    // Keep description & icon tucked inside ExpandableSection unless editing
+    identityAdvanced_ = new ExpandableSection(tr("Optional server icon & description"), mode_ == Mode::Edit);
+    auto *advForm = new QFormLayout;
+    icon_ = pathField(advForm, tr("Server icon"), definition_.icon, false);
+    advForm->addRow(tr("Description"), description_);
+    identityAdvanced_->bodyLayout()->addLayout(advForm);
+    identityAdvanced_->setAppearance(theme_);
+    info->addRow(identityAdvanced_);
+
     detected_ = label({}, "muted");
     detected_->setWordWrap(true);
     info->addRow(detected_);
+
     if (mode_ == Mode::Create) {
-        info->setRowVisible(description_, false);
 #ifdef Q_OS_LINUX
         const auto suggested = QDir::home().filePath("endstone-servers");
 #else
@@ -155,6 +180,24 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
             definition_.port += 2;
             definition_.ipv6Port += 2;
         }
+
+        // Loader cards row
+        auto *cardsRow = new QHBoxLayout;
+        endstoneCard_ = new ContentCard(tr("Endstone (Recommended)"),
+            tr("Cross-platform Bedrock server with Python & native C++ plugins, Optimizer and live telemetry."));
+        endstoneCard_->setBadge(tr("Win / Linux"), NoticeTone::Accent);
+        leviCard_ = new ContentCard(tr("LeviLamina (Windows x64)"),
+            tr("Native Windows x64 BDS loader via Lip packages. Companion telemetry stays scoped for Phase 7."));
+        leviCard_->setBadge(tr("Windows x64"), NoticeTone::Info);
+        customCard_ = new ContentCard(tr("Vanilla BDS / Custom"),
+            tr("Point Advanced Setup to an existing Bedrock executable or launcher script."));
+        customCard_->setBadge(tr("Advanced"), NoticeTone::Muted);
+        for (auto *c : {endstoneCard_, leviCard_, customCard_}) {
+            c->setAppearance(theme_);
+            cardsRow->addWidget(c, 1);
+        }
+        info->addRow(cardsRow);
+
 #ifdef Q_OS_WIN
         setupLoader_ = new QComboBox;
         setupLoader_->setObjectName("wizardSetupLoader");
@@ -165,18 +208,29 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
         auto *notice = label(endstoneNotice, "muted");
         notice->setWordWrap(true);
         info->addRow(notice);
-        quickOptimizer_ = new QCheckBox(tr("Install Endstone Optimizer with Quick Setup"));
-        quickOptimizer_->setToolTip(tr("Adds performance monitoring, diagnostics, and reviewed tuning."));
+
+        quickOptimizer_ = new QCheckBox(tr("Install Endstone Optimizer with Quick Setup (verifies release SHA-256)"));
+        quickOptimizer_->setToolTip(tr("Adds performance monitoring, advisor recommendations, and world preparation tools."));
         info->addRow(quickOptimizer_);
 #ifdef Q_OS_WIN
-        quickCompanion_ = new QCheckBox(tr("Also install the bundled Windows companion for live telemetry"));
-        quickCompanion_->setToolTip(tr("Approve installation of the official Endstone Manager plugin."));
+        quickCompanion_ = new QCheckBox(tr("Also install bundled Windows Companion for live TPS/MSPT telemetry handshake"));
+        quickCompanion_->setToolTip(tr("Installs endstone_manager_bridge.dll and enables authenticated pipe handshake after startup."));
         info->addRow(quickCompanion_);
+
+        optLeviOptimize_ = new QCheckBox(tr("Include LeviOptimize in Lip installation review plan (Windows LeviLamina)"));
+        optLeviAntiCheat_ = new QCheckBox(tr("Include LeviAntiCheat in Lip installation review plan (Windows LeviLamina)"));
+        optLeviOptimize_->hide();
+        optLeviAntiCheat_->hide();
+        info->addRow(optLeviOptimize_);
+        info->addRow(optLeviAntiCheat_);
+
         connect(setupLoader_, &QComboBox::currentIndexChanged, this, [this, notice, endstoneNotice](int index) {
             const bool levi = index == 1;
             notice->setText(levi ? tr("Configure a new Windows x64 server and review the official Lip installation plan.") : endstoneNotice);
             quickOptimizer_->setVisible(!levi);
             quickCompanion_->setVisible(!levi);
+            optLeviOptimize_->setVisible(levi);
+            optLeviAntiCheat_->setVisible(levi);
             next_->setVisible(!levi);
             quickInstall_->setText(levi ? tr("Configure LeviLamina") : tr("Download and set up"));
         });
@@ -185,7 +239,10 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     if (mode_ == Mode::Import)
         connect(directory_, &QLineEdit::textChanged, this, &ServerWizard::inspectDirectory);
 
-    QFormLayout *version;
+    // -------------------------------------------------------------------------
+    // Step 1: Loader Method & Runtime Selection
+    // -------------------------------------------------------------------------
+    QFormLayout *version = nullptr;
     formPage(steps_, &version);
     method_ = new QComboBox;
     method_->setObjectName("wizardMethod");
@@ -209,8 +266,8 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     executable_->setObjectName("wizardExecutable");
     arguments_ = new QPlainTextEdit(definition_.arguments.join('\n'));
     arguments_->setObjectName("wizardArguments");
-    arguments_->setPlaceholderText(tr("One argument per line. Leave empty for a detected Endstone CLI."));
-    arguments_->setFixedHeight(87);
+    arguments_->setPlaceholderText(tr("One argument per line (advanced custom launcher settings; leave empty for detected Endstone CLI)."));
+    arguments_->setFixedHeight(84);
     version->addRow(tr("Launch arguments"), arguments_);
     connect(method_, &QComboBox::currentIndexChanged, this, &ServerWizard::releaseNote);
     connect(release_, &QComboBox::currentIndexChanged, this, &ServerWizard::releaseNote);
@@ -234,44 +291,133 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     }
     releaseNote();
 
-    QFormLayout *configure;
-    formPage(steps_, &configure);
-    const auto addProperty = [&](const char *key, const QString &title, QWidget *field) {
+    // -------------------------------------------------------------------------
+    // Step 2: Friendly Configuration (Presets + Network Hosting + Process + Review)
+    // -------------------------------------------------------------------------
+    auto *step2Host = new QWidget;
+    auto *step2Layout = new QVBoxLayout(step2Host);
+    step2Layout->setContentsMargins(0, 0, 0, 0);
+    step2Layout->setSpacing(8);
+
+    configSubTabs_ = new SectionTabs;
+    configSubTabs_->setObjectName("wizardConfigTabs");
+    configSubTabs_->addTab("gameplay", tr("Gameplay & Presets"), "configuration");
+    configSubTabs_->addTab("network", tr("Network & Hosting"), "servers");
+    configSubTabs_->addTab("process", tr("Process & Env"), "performance");
+    configSubTabs_->addTab("review", tr("Review Plan"), "search");
+    configSubTabs_->setAppearance(theme_);
+    step2Layout->addWidget(configSubTabs_);
+
+    configSubStack_ = new QStackedWidget;
+    step2Layout->addWidget(configSubStack_, 1);
+    steps_->addWidget(step2Host);
+
+    // Preset bar + Gameplay form (reuses ConfigSchema defaults!)
+    const auto baseDefaults = content::buildDefaultProperties(definition_);
+    const auto current = definition_.directory.isEmpty() ? baseDefaults : readServerProperties(definition_.directory);
+
+    QFormLayout *gameplayForm = nullptr;
+    formPage(configSubStack_, &gameplayForm);
+
+    if (mode_ != Mode::Import && mode_ != Mode::Update) {
+        auto *presetRow = new QHBoxLayout;
+        for (const auto &p : QList<QPair<QString, QString>>{
+                 {QStringLiteral("survival"), tr("Survival")},
+                 {QStringLiteral("creative"), tr("Creative")},
+                 {QStringLiteral("private"), tr("Private Testing")},
+                 {QStringLiteral("low"), tr("Low-resource")},
+                 {QStringLiteral("addon"), tr("Add-on-focused")}}) {
+            auto *btn = new ActionButton(p.second, "configuration");
+            btn->setAppearance(theme_, animated_);
+            connect(btn, &QPushButton::clicked, this, [this, id = p.first] { applyPreset(id); });
+            presetRow->addWidget(btn);
+        }
+        presetRow->addStretch();
+        gameplayForm->addRow(tr("Quick presets"), presetRow);
+    }
+
+    const auto addProperty = [&](QFormLayout *targetForm, const char *key, const QString &title, QWidget *field) {
         field->setObjectName("propertyInput");
         properties_.insert(QString::fromLatin1(key), field);
-        configure->addRow(title, field);
+        targetForm->addRow(title, field);
     };
-    const auto current = definition_.directory.isEmpty() ? ServerProperties{} : readServerProperties(definition_.directory);
-    addProperty("server-port", tr("IPv4 port"), number(current.value("server-port", QString::number(definition_.port)).toInt(), 1, 65535));
-    addProperty("server-portv6", tr("IPv6 port"), number(current.value("server-portv6", QString::number(definition_.ipv6Port)).toInt(), 1, 65535));
-    addProperty("max-players", tr("Maximum players"), number(current.value("max-players", "10").toInt(), 1, 65535));
+    addProperty(gameplayForm, "max-players", tr("Maximum players"),
+        numberBox(current.value("max-players", "10").toInt(), 1, 65535));
     auto *gameMode = new QComboBox;
     gameMode->addItems({"survival", "creative", "adventure"});
     gameMode->setCurrentText(current.value("gamemode", "survival"));
-    addProperty("gamemode", tr("Game mode"), gameMode);
+    addProperty(gameplayForm, "gamemode", tr("Game mode"), gameMode);
     auto *difficulty = new QComboBox;
     difficulty->addItems({"peaceful", "easy", "normal", "hard"});
     difficulty->setCurrentText(current.value("difficulty", "easy"));
-    addProperty("difficulty", tr("Difficulty"), difficulty);
-    addProperty("level-name", tr("World name"), new QLineEdit(current.value("level-name", "Bedrock level")));
-    addProperty("level-seed", tr("World seed"), new QLineEdit(current.value("level-seed")));
-    for (const auto &key : {QString("allow-cheats"), QString("online-mode"), QString("allow-list")}) {
-        auto *check = new QCheckBox;
-        check->setChecked(current.value(key, key == "online-mode" ? "true" : "false") == "true");
-        addProperty(key.toLatin1().constData(), key, check);
+    addProperty(gameplayForm, "difficulty", tr("Difficulty"), difficulty);
+    addProperty(gameplayForm, "level-name", tr("World name"), new QLineEdit(current.value("level-name", "Bedrock level")));
+    addProperty(gameplayForm, "level-seed", tr("World seed"), new QLineEdit(current.value("level-seed")));
+    addProperty(gameplayForm, "view-distance", tr("View distance (chunks)"),
+        numberBox(current.value("view-distance", "32").toInt(), 5, 128));
+    addProperty(gameplayForm, "tick-distance", tr("Simulation distance (chunks)"),
+        numberBox(current.value("tick-distance", "4").toInt(), 4, 12));
+    addProperty(gameplayForm, "max-threads", tr("Max worker threads (0 = auto)"),
+        numberBox(current.value("max-threads", "8").toInt(), 0, 1024));
+    for (const auto &key : {QStringLiteral("allow-cheats"), QStringLiteral("allow-list")}) {
+        auto *check = new QCheckBox(key);
+        check->setChecked(current.value(key, "false") == "true");
+        addProperty(gameplayForm, key.toLatin1().constData(), key == QLatin1String("allow-cheats") ? tr("Allow cheats") : tr("Require allowlist"), check);
     }
-    if (mode_ == Mode::Import || mode_ == Mode::Update)
-        for (auto *field : properties_)
-            field->setEnabled(false);
-    configure->addRow(label(tr("Process settings"), "section"));
-    auto *recover = new QCheckBox;
+
+    // Network & Hosting tab
+    QFormLayout *netForm = nullptr;
+    formPage(configSubStack_, &netForm);
+    hostingModeCombo_ = new QComboBox;
+    hostingModeCombo_->setObjectName("wizardHostingMode");
+    hostingModeCombo_->addItem(tr("Local computer only (no firewall/NAT changes)"), int(network::HostingMode::LocalOnly));
+    hostingModeCombo_->addItem(tr("Local network (LAN)"), int(network::HostingMode::Lan));
+    hostingModeCombo_->addItem(tr("Internet hosting (NetherNet / Router NAT)"), int(network::HostingMode::Internet));
+    hostingModeCombo_->setCurrentIndex(1);
+    netForm->addRow(tr("How players connect"), hostingModeCombo_);
+
+    addProperty(netForm, "server-port", tr("IPv4 UDP port"),
+        numberBox(current.value("server-port", QString::number(definition_.port)).toInt(), 1, 65535));
+    addProperty(netForm, "server-portv6", tr("IPv6 UDP port"),
+        numberBox(current.value("server-portv6", QString::number(definition_.ipv6Port)).toInt(), 1, 65535));
+    auto *onlineChk = new QCheckBox(tr("Require Microsoft / Xbox Live authentication (recommended)"));
+    onlineChk->setChecked(current.value("online-mode", "true") != "false");
+    addProperty(netForm, "online-mode", tr("Online authentication"), onlineChk);
+
+    auto *transportBox = new QComboBox;
+    transportBox->addItems({"raknet", "nethernet"});
+    transportBox->setCurrentText(current.value("transport", "raknet"));
+    addProperty(netForm, "transport", tr("Transport"), transportBox);
+
+    auto *pubIpEdit = new QLineEdit(current.value("server-public-ip"));
+    pubIpEdit->setPlaceholderText(tr("Literal public IPv4 for internet NetherNet (never DuckDNS hostname; blank for LAN)"));
+    addProperty(netForm, "server-public-ip", tr("NetherNet public IP"), pubIpEdit);
+
+    networkNotice_ = new InlineNotice(NoticeTone::Info);
+    networkNotice_->setAppearance(theme_, animated_);
+    netForm->addRow(networkNotice_);
+
+    doctorBtn_ = new ActionButton(tr("Run Network Doctor…"), "search");
+    doctorBtn_->setObjectName("wizardNetworkDoctorButton");
+    doctorBtn_->setAppearance(theme_, animated_);
+    connect(doctorBtn_, &QPushButton::clicked, this, &ServerWizard::openNetworkDoctor);
+    netForm->addRow(QString{}, doctorBtn_);
+
+    connect(hostingModeCombo_, &QComboBox::currentIndexChanged, this, &ServerWizard::updateNetworkReview);
+    connect(transportBox, &QComboBox::currentTextChanged, this, &ServerWizard::updateNetworkReview);
+    connect(pubIpEdit, &QLineEdit::textChanged, this, &ServerWizard::updateNetworkReview);
+
+    // Process & Env tab
+    QFormLayout *procForm = nullptr;
+    formPage(configSubStack_, &procForm);
+    auto *recover = new QCheckBox(tr("Automatically restart after crash"));
     recover->setChecked(definition_.autoRestart);
     settings_["auto"] = recover;
-    configure->addRow(tr("Restart after a crash"), recover);
+    procForm->addRow(tr("Crash recovery"), recover);
     const auto addSetting = [&](const QString &key, const QString &title, int value, int max) {
-        auto *field = number(value, 1, max);
+        auto *field = numberBox(value, 1, max);
         settings_[key] = field;
-        configure->addRow(title, field);
+        procForm->addRow(title, field);
     };
     addSetting("delay", tr("Restart delay (seconds)"), definition_.restartSeconds, 300);
     addSetting("limit", tr("Maximum restart attempts"), definition_.restartLimit, 10);
@@ -279,14 +425,36 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     addSetting("shutdown", tr("Shutdown timeout (seconds)"), definition_.shutdownSeconds, 3600);
     environment_ = new QPlainTextEdit;
     environment_->setPlaceholderText(tr("NAME=value, one per line"));
-    environment_->setFixedHeight(68);
+    environment_->setFixedHeight(74);
     QStringList env;
     for (auto it = definition_.environment.cbegin(); it != definition_.environment.cend(); ++it)
         env.append(it.key() + '=' + it.value());
     environment_->setPlainText(env.join('\n'));
-    configure->addRow(tr("Environment"), environment_);
+    procForm->addRow(tr("Environment"), environment_);
 
-    QFormLayout *installPage;
+    // Review tab
+    QFormLayout *reviewForm = nullptr;
+    formPage(configSubStack_, &reviewForm);
+    reviewSummary_ = label({}, "caption");
+    reviewSummary_->setWordWrap(true);
+    reviewForm->addRow(reviewSummary_);
+
+    configSubTabs_->currentChanged = [this](const QString &id) {
+        if (id == "gameplay") configSubStack_->setCurrentIndex(0);
+        else if (id == "network") configSubStack_->setCurrentIndex(1);
+        else if (id == "process") configSubStack_->setCurrentIndex(2);
+        else { updateNetworkReview(); configSubStack_->setCurrentIndex(3); }
+    };
+    configSubTabs_->setCurrentId("gameplay", false);
+    configSubStack_->setCurrentIndex(0);
+
+    if (mode_ == Mode::Import || mode_ == Mode::Update)
+        for (auto *field : properties_) field->setEnabled(false);
+
+    // -------------------------------------------------------------------------
+    // Step 3: Installation & Validation Progress
+    // -------------------------------------------------------------------------
+    QFormLayout *installPage = nullptr;
     formPage(steps_, &installPage);
     progress_ = new QProgressBar;
     progress_->setRange(0, 100);
@@ -301,11 +469,33 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     applyLeviPlan_->hide();
     installPage->addRow(applyLeviPlan_);
     connect(applyLeviPlan_, &QPushButton::clicked, this, &ServerWizard::installLeviLamina);
-    QFormLayout *done;
+
+    // -------------------------------------------------------------------------
+    // Step 4: Server Ready / Quick Join
+    // -------------------------------------------------------------------------
+    QFormLayout *done = nullptr;
     formPage(steps_, &done);
     complete_ = label({}, "muted");
     complete_->setWordWrap(true);
     done->addRow(complete_);
+
+    quickJoinLabel_ = label({}, "smallStrong");
+    quickJoinLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    quickJoinLabel_->setWordWrap(true);
+    done->addRow(quickJoinLabel_);
+
+    auto *copyRow = new QHBoxLayout;
+    copyLocalBtn_ = new ActionButton(tr("Copy localhost"), "files");
+    copyLanBtn_ = new ActionButton(tr("Copy LAN address"), "files");
+    readyDoctorBtn_ = new ActionButton(tr("Network Doctor…"), "search");
+    for (auto *b : {copyLocalBtn_, copyLanBtn_, readyDoctorBtn_}) {
+        b->setAppearance(theme_, animated_);
+        copyRow->addWidget(b);
+    }
+    copyRow->addStretch();
+    done->addRow(copyRow);
+    connect(readyDoctorBtn_, &QPushButton::clicked, this, &ServerWizard::openNetworkDoctor);
+
     folder_ = new ActionButton(tr("Open server folder"), "files");
     start_ = new ActionButton(tr("Start server"), "start", true);
     auto *companion = new ActionButton(tr("Manage companion…"), "players");
@@ -315,6 +505,7 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     doneActions->addWidget(start_);
     doneActions->addStretch();
     done->addRow(doneActions);
+
     connect(folder_, &QPushButton::clicked, this, [this] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(definition_.directory));
     });
@@ -327,6 +518,7 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
         if (server)
             QTimer::singleShot(0, server, &ServerProcess::start);
     });
+
     message_ = label({}, "muted");
     message_->setWordWrap(true);
     layout->addWidget(message_);
@@ -345,10 +537,12 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     layout->addLayout(actions);
     for (auto *button : {cancel_, back_, next_, folder_, start_, companion, quickInstall_})
         button->setAppearance(theme_, animated_);
+
     connect(cancel_, &QPushButton::clicked, this, &ServerWizard::reject);
     connect(back_, &QPushButton::clicked, this, [this] { changeStep(quick_ ? 0 : qMax(0, steps_->currentIndex() - 1)); });
     connect(next_, &QPushButton::clicked, this, [this] { if (steps_->currentIndex() == 0) quick_ = false; advance(); });
     connect(quickInstall_, &QPushButton::clicked, this, [this] { quick_ = true; advance(); });
+
     auto *progressMotion = new QVariantAnimation(this);
     progressMotion->setDuration(170);
     progressMotion->setEasingCurve(QEasingCurve::OutCubic);
@@ -406,7 +600,128 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
             }
             save(definition_);
         });
+
+    updateStorageNote();
+    updateNetworkReview();
     changeStep(0);
+}
+
+void ServerWizard::updateStorageNote()
+{
+    if (!diskSpaceLabel_) return;
+    const QString path = canonicalServerPath(directory_->text());
+    const QStorageInfo storage(QFileInfo(path).absolutePath());
+    const QString regErr = manager_.validateDirectory(path, definition_.id);
+    QString msg;
+    if (storage.isValid()) {
+        const double gib = double(storage.bytesAvailable()) / (1024.0 * 1024.0 * 1024.0);
+        msg = tr("Available disk space: %1 GiB").arg(QString::number(gib, 'f', 1));
+    }
+    if (!regErr.isEmpty())
+        msg = msg.isEmpty() ? regErr : QStringLiteral("%1 · %2").arg(msg, regErr);
+    diskSpaceLabel_->setText(msg);
+}
+
+void ServerWizard::applyPresetForTesting(const QString &presetId)
+{
+    applyPreset(presetId);
+}
+
+void ServerWizard::applyPreset(const QString &presetId)
+{
+    const auto setVal = [this](const QString &key, const QString &val) {
+        auto *w = properties_.value(key);
+        if (!w) return;
+        if (auto *spin = qobject_cast<QSpinBox *>(w)) spin->setValue(val.toInt());
+        else if (auto *combo = qobject_cast<QComboBox *>(w)) combo->setCurrentText(val);
+        else if (auto *chk = qobject_cast<QCheckBox *>(w)) chk->setChecked(val == "true");
+        else if (auto *ed = qobject_cast<QLineEdit *>(w)) ed->setText(val);
+    };
+    if (presetId == QLatin1String("survival")) {
+        setVal("gamemode", "survival");
+        setVal("difficulty", "normal");
+        setVal("allow-cheats", "false");
+        setVal("view-distance", "24");
+        setVal("tick-distance", "4");
+    } else if (presetId == QLatin1String("creative")) {
+        setVal("gamemode", "creative");
+        setVal("difficulty", "peaceful");
+        setVal("allow-cheats", "true");
+        setVal("view-distance", "24");
+    } else if (presetId == QLatin1String("private")) {
+        setVal("online-mode", "true");
+        setVal("allow-list", "true");
+        setVal("max-players", "8");
+    } else if (presetId == QLatin1String("low")) {
+        setVal("view-distance", "12");
+        setVal("tick-distance", "4");
+        setVal("max-threads", "4");
+    } else if (presetId == QLatin1String("addon")) {
+        setVal("gamemode", "survival");
+        setVal("allow-cheats", "true");
+        setVal("view-distance", "24");
+        setVal("tick-distance", "6");
+    }
+    updateNetworkReview();
+}
+
+void ServerWizard::updateNetworkReview()
+{
+    const auto props = properties();
+    const auto mode = hostingModeCombo_
+        ? static_cast<network::HostingMode>(hostingModeCombo_->currentData().toInt())
+        : network::HostingMode::Lan;
+
+    const auto report = network::diagnoseServerNetwork(definition_, props, manager_.servers(), mode, {}, {}, {}, false, false);
+    if (networkNotice_) {
+        bool hasFail = false, hasWarn = false;
+        QStringList msgs;
+        for (const auto &c : report.checks) {
+            if (c.status == network::CheckStatus::Fail) { hasFail = true; msgs.append(c.title + QStringLiteral(": ") + c.detail); }
+            else if (c.status == network::CheckStatus::Warning) { hasWarn = true; msgs.append(c.title + QStringLiteral(": ") + c.detail); }
+        }
+        networkNotice_->setNotice(hasFail ? NoticeTone::Error : (hasWarn ? NoticeTone::Warning : NoticeTone::Accent),
+            hasFail ? tr("Network attention required") : (hasWarn ? tr("Network advisories") : tr("Network configuration looks ready")),
+            msgs.isEmpty() ? tr("No port conflicts detected (%1 / %2 UDP).").arg(props.value("server-port"), props.value("server-portv6"))
+                           : msgs.join('\n'));
+    }
+
+    if (reviewSummary_) {
+        QStringList lines;
+        lines << tr("Server name: %1").arg(name_->text().trimmed());
+        lines << tr("Directory: %1").arg(QDir::toNativeSeparators(definition_.directory.isEmpty() ? directory_->text().trimmed() : definition_.directory));
+        lines << tr("Hosting mode: %1").arg(network::hostingModeLabel(mode));
+        lines << tr("Ports: IPv4 UDP %1 · IPv6 UDP %2").arg(props.value("server-port"), props.value("server-portv6"));
+        lines << tr("Game mode / difficulty: %1 · %2 (max players %3)").arg(props.value("gamemode"), props.value("difficulty"), props.value("max-players"));
+        if (quickOptimizer_ && quickOptimizer_->isChecked()) lines << tr("Optional package: Endstone Optimizer (SHA-256 verified release)");
+        if (quickCompanion_ && quickCompanion_->isChecked()) lines << tr("Optional package: Endstone Manager Companion (Windows telemetry bridge)");
+        reviewSummary_->setText(lines.join('\n'));
+    }
+}
+
+void ServerWizard::openNetworkDoctor()
+{
+    ServerDefinition previewDef = definition_;
+    if (previewDef.name.isEmpty()) previewDef.name = name_->text().trimmed();
+    if (previewDef.directory.isEmpty()) previewDef.directory = canonicalServerPath(directory_->text());
+    previewDef.executable = executable_ ? executable_->text().trimmed() : previewDef.executable;
+
+    auto *doctor = new NetworkDoctorDialog(manager_, previewDef, properties(), theme_, animated_, this);
+    if (mode_ != Mode::Import && mode_ != Mode::Update) {
+        doctor->applyPropertiesOverride = [this](const ServerProperties &updated) {
+            for (auto it = updated.cbegin(); it != updated.cend(); ++it) {
+                if (auto *w = properties_.value(it.key())) {
+                    if (auto *combo = qobject_cast<QComboBox *>(w)) combo->setCurrentText(it.value());
+                    else if (auto *ed = qobject_cast<QLineEdit *>(w)) ed->setText(it.value());
+                    else if (auto *spin = qobject_cast<QSpinBox *>(w)) spin->setValue(it.value().toInt());
+                    else if (auto *chk = qobject_cast<QCheckBox *>(w)) chk->setChecked(it.value() == "true");
+                }
+            }
+            updateNetworkReview();
+        };
+    }
+    doctor->exec();
+    doctor->deleteLater();
 }
 
 void ServerWizard::releaseNote()
@@ -434,7 +749,7 @@ void ServerWizard::inspectDirectory()
     if (!QFileInfo(path).isDir())
         return;
     const QDir dir(path);
-    const auto properties = readServerProperties(path);
+    const auto propertiesMap = readServerProperties(path);
     const auto tools = ServerInstaller::endstoneCandidates(path);
     const auto scripts = dir.entryList({"*.cmd", "*.bat", "*.ps1", "*.sh"}, QDir::Files);
     const int worlds = QDir(dir.filePath("worlds")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size();
@@ -457,13 +772,13 @@ void ServerWizard::inspectDirectory()
         }
     }
     detected_->setText(tr("Detected %1 properties, %2 world folders, %3 plugin entries.\nLaunch scripts: %4\nLatest log: %5")
-        .arg(properties.size()).arg(worlds).arg(plugins)
+        .arg(propertiesMap.size()).arg(worlds).arg(plugins)
         .arg(scripts.isEmpty() ? tr("none") : scripts.join(", "), lastLogs.value(0, tr("none"))));
     const auto leviLamina = ServerInstaller::leviLaminaVersion(path);
     if (!leviLamina.isEmpty())
         detected_->setText(detected_->text() + "\n" + tr("Detected LeviLamina %1 files for Windows x64.").arg(leviLamina));
     if (name_->text().isEmpty())
-        name_->setText(properties.value("server-name", dir.dirName()));
+        name_->setText(propertiesMap.value("server-name", dir.dirName()));
     auto suggested = tools.value(0);
 #ifdef Q_OS_WIN
     if (!leviLamina.isEmpty() && suggested.isEmpty())
@@ -472,14 +787,17 @@ void ServerWizard::inspectDirectory()
     if (executable_->text().isEmpty() || executable_->text() == suggestedExecutable_)
         executable_->setText(suggested);
     suggestedExecutable_ = suggested;
-    qobject_cast<QSpinBox *>(properties_["server-port"])->setValue(properties.value("server-port", "19132").toInt());
-    qobject_cast<QSpinBox *>(properties_["server-portv6"])->setValue(properties.value("server-portv6", "19133").toInt());
+    if (auto *p4 = qobject_cast<QSpinBox *>(properties_.value("server-port")))
+        p4->setValue(propertiesMap.value("server-port", "19132").toInt());
+    if (auto *p6 = qobject_cast<QSpinBox *>(properties_.value("server-portv6")))
+        p6->setValue(propertiesMap.value("server-portv6", "19133").toInt());
+    updateNetworkReview();
 }
 
 void ServerWizard::changeStep(int index)
 {
-    const QStringList titles{tr("Server information"), tr("Endstone installation"), tr("Server configuration"),
-                             tr("Installation and validation"), tr("Server ready")};
+    const QStringList titles{tr("Loader & identity"), tr("Runtime & method"), tr("Smart configuration & review"),
+                             tr("Installation & validation"), tr("Server ready · Quick Join")};
     const int before = steps_->currentIndex();
     transition_->finish();
     const auto pixels = qreal(steps_->width()) * steps_->height() * devicePixelRatioF() * devicePixelRatioF();
@@ -488,15 +806,17 @@ void ServerWizard::changeStep(int index)
         outgoing = steps_->grab();
     steps_->setCurrentIndex(index);
     if (index != 3) applyLeviPlan_->hide();
+    if (index == 2) updateNetworkReview();
     stepLabel_->setText(tr("Step %1 of 5 · %2").arg(index + 1).arg(titles[index]));
     const bool create = mode_ == Mode::Create;
     if (create && (quick_ || index == 0))
-        stepLabel_->setText(index == 0 ? tr("Choose a name and folder") : titles[index]);
+        stepLabel_->setText(index == 0 ? tr("Choose loader, name and folder") : titles[index]);
     message_->clear();
     back_->setVisible(index > 0 && index < 4);
     back_->setEnabled(index < 3);
     next_->setVisible(index != 3 && !(index == 0 && setupLoader_ && setupLoader_->currentIndex() == 1));
     const bool leviSetup = quick_ && setupLoader_ && setupLoader_->currentIndex() == 1;
+    next_->setPrimary(!(create && index == 0));
     next_->setText(index == 4 ? tr("Return to servers") : (index == 2 ? (leviSetup ? tr("Preview setup") : tr("Apply"))
         : (index == 0 && create ? tr("Advanced setup") : tr("Next"))));
     quickInstall_->setVisible(create && index == 0);
@@ -515,8 +835,8 @@ ServerProperties ServerWizard::properties() const
             result[it.key()] = combo->currentText();
         else if (const auto *check = qobject_cast<QCheckBox *>(it.value()))
             result[it.key()] = check->isChecked() ? "true" : "false";
-        else
-            result[it.key()] = qobject_cast<QLineEdit *>(it.value())->text();
+        else if (const auto *edit = qobject_cast<QLineEdit *>(it.value()))
+            result[it.key()] = edit->text();
     }
     return result;
 }
@@ -570,9 +890,15 @@ void ServerWizard::advance()
         }
     } else if (step == 2) {
         if (mode_ != Mode::Import && mode_ != Mode::Update) {
-            const auto error = checkServerProperties(properties());
+            const auto propsMap = properties();
+            const auto error = checkServerProperties(propsMap);
             if (!error.isEmpty()) {
                 message_->setText(error);
+                return;
+            }
+            // Validate NetherNet literal IP using unified Phase 4 rules
+            if (!content::isValidLiteralIp(propsMap.value(QStringLiteral("server-public-ip")))) {
+                message_->setText(tr("server-public-ip must be blank or a literal IP address (do not enter a DuckDNS hostname)."));
                 return;
             }
         }
@@ -580,12 +906,12 @@ void ServerWizard::advance()
         static const QRegularExpression validName(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
         for (const auto &line : environment_->toPlainText().split('\n', Qt::SkipEmptyParts)) {
             const int equal = line.indexOf('=');
-            const auto name = line.left(equal).trimmed();
-            if (equal < 1 || !validName.match(name).hasMatch()) {
+            const auto envName = line.left(equal).trimmed();
+            if (equal < 1 || !validName.match(envName).hasMatch()) {
                 message_->setText(tr("Use NAME=value for each environment entry."));
                 return;
             }
-            environment[name] = line.mid(equal + 1);
+            environment[envName] = line.mid(equal + 1);
         }
         definition_.environment = std::move(environment);
         definition_.startupSeconds = qobject_cast<QSpinBox *>(settings_["startup"])->value();
@@ -616,7 +942,12 @@ void ServerWizard::previewLeviLamina()
         worker->deleteLater();
         progress_->setRange(0, 100);
         progress_->setValue(plan.error.isEmpty() ? 100 : 0);
-        log_->setPlainText(plan.packages.join('\n'));
+        QString text = plan.packages.join('\n');
+        if (optLeviOptimize_ && optLeviOptimize_->isChecked())
+            text += QStringLiteral("\n[Optional review] LeviOptimize (lip install planned in Phase 7)");
+        if (optLeviAntiCheat_ && optLeviAntiCheat_->isChecked())
+            text += QStringLiteral("\n[Optional review] LeviAntiCheat (lip install planned in Phase 7)");
+        log_->setPlainText(text);
         message_->setText(plan.error.isEmpty()
             ? tr("Plan verified. The selected server folder is untouched.") : plan.error);
         back_->setEnabled(true);
@@ -763,8 +1094,31 @@ void ServerWizard::save(ServerDefinition definition)
         for (const auto &line : installationOutput_)
             server->record("INSTALL", line);
     definition_ = std::move(definition);
-    complete_->setText(tr("%1\n%2\n%3\n%4").arg(definition_.name, versionSummary(definition_),
-        definition_.addressWithPort(), QDir::toNativeSeparators(definition_.directory)));
+    complete_->setText(tr("%1 · %2\n%3").arg(definition_.name, versionSummary(definition_),
+        QDir::toNativeSeparators(definition_.directory)));
+
+    // Quick Join addresses
+    QStringList ipv4, ipv6;
+    network::enumerateLocalAddresses(ipv4, ipv6);
+    const QString localAddr = QStringLiteral("127.0.0.1:%1").arg(definition_.port);
+    const QString lanAddr = ipv4.isEmpty() ? tr("No active LAN interface") : QStringLiteral("%1:%2").arg(ipv4.first()).arg(definition_.port);
+    const QString pubIp = values.value(QStringLiteral("server-public-ip")).trimmed();
+    QString joinSummary = tr("Localhost join: %1\nLAN join: %2\nUDP ports: IPv4 %3 · IPv6 %4")
+        .arg(localAddr, lanAddr).arg(definition_.port).arg(definition_.ipv6Port);
+    if (!pubIp.isEmpty())
+        joinSummary += tr("\nAdvertised public IP: %1:%2").arg(pubIp).arg(definition_.port);
+    quickJoinLabel_->setText(joinSummary);
+
+    copyLocalBtn_->disconnect();
+    connect(copyLocalBtn_, &QPushButton::clicked, this, [localAddr] {
+        QApplication::clipboard()->setText(localAddr);
+    });
+    copyLanBtn_->setEnabled(!ipv4.isEmpty());
+    copyLanBtn_->disconnect();
+    connect(copyLanBtn_, &QPushButton::clicked, this, [lanAddr] {
+        QApplication::clipboard()->setText(lanAddr);
+    });
+
     if (quick_ && !leviPrepared_) {
         complete_->setText(complete_->text() + "\n\n" + tr("Finish setup and start. Endstone will offer to download Bedrock Dedicated Server when needed."));
         start_->setText(tr("Finish setup and start"));
@@ -774,13 +1128,15 @@ void ServerWizard::save(ServerDefinition definition)
             const auto result = downloadOptimizer(definition_);
             optionalInstallRunning_ = false;
             complete_->setText(complete_->text() + "\n" + (result.isEmpty()
-                ? tr("Endstone Optimizer verified and installed.")
+                ? tr("Endstone Optimizer downloaded & SHA-256 verified (loads on server startup).")
                 : tr("Optimizer installation failed. %1").arg(result)));
         }
         if (quickCompanion_ && quickCompanion_->isChecked()) {
             if (auto *server = manager_.find(savedId_)) {
                 const auto result = downloadOfficialCompanion(*server, this);
-                complete_->setText(complete_->text() + "\n" + (result.isEmpty() ? tr("Windows companion verified and installed.") : result));
+                complete_->setText(complete_->text() + "\n" + (result.isEmpty()
+                    ? tr("Windows Companion installed on disk (handshake verifies live connection after server startup).")
+                    : result));
             }
         }
     }

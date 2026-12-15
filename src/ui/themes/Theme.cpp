@@ -1,10 +1,12 @@
 #include "ui/themes/Theme.hpp"
 
 #include <QFile>
+#include <QGuiApplication>
 #include <QHash>
 #include <QPainter>
 #include <QPalette>
 #include <QSvgRenderer>
+#include <QVariant>
 #include <QWidget>
 
 Theme Theme::make(bool light)
@@ -20,6 +22,11 @@ Theme Theme::make(bool light)
 
 void Theme::apply(QWidget *root) const
 {
+    const QString themeKey = QStringLiteral("%1|%2|%3|%4")
+        .arg(background.name(), accent.name(), selection.name(), gradients ? QStringLiteral("1") : QStringLiteral("0"));
+    if (root->property("emThemeKey").toString() == themeKey && !root->styleSheet().isEmpty())
+        return;
+
     auto palette = root->palette();
     palette.setColor(QPalette::Window, background);
     palette.setColor(QPalette::WindowText, text);
@@ -35,53 +42,60 @@ void Theme::apply(QWidget *root) const
     if (root->palette() != palette)
         root->setPalette(palette);
 
-    static const auto source = [] {
-        QFile file{":/styles/interface.qss"};
-        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString{};
-    }();
-    QString style = source;
-    style.replace("@ONLINE_BACKGROUND@", gradients ? "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 @SELECTION@,stop:0.57 @INSET@)" : "@INSET@");
-    style.replace("@METRIC_BACKGROUND@", gradients ? "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @CARD@,stop:1 @INSET@)" : "@CARD@");
-    const std::pair<const char *, QColor> tokens[] = {
-        {"BACKGROUND", background}, {"SIDEBAR", sidebar}, {"CARD", card}, {"BORDER", border},
-        {"ACCENT", accent}, {"TEXT", text}, {"MUTED", muted}, {"ERROR", error},
-        {"INFO", info}, {"WARNING", warning}, {"CONSOLE", console}, {"INSET", inset},
-        {"HOVER", hover}, {"SELECTION", selection}};
-    for (const auto &[token, color] : tokens)
-        style.replace(QStringLiteral("@%1@").arg(QString::fromLatin1(token)), color.name());
-    if (root->styleSheet() != style)
-        root->setStyleSheet(style);
+    static QHash<QString, QString> styleCache;
+    auto it = styleCache.constFind(themeKey);
+    if (it == styleCache.constEnd()) {
+        static const QString source = [] {
+            QFile file{":/styles/interface.qss"};
+            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString{};
+        }();
+        QString compiled = source;
+        compiled.replace("@ONLINE_BACKGROUND@", gradients ? "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 @SELECTION@,stop:0.57 @INSET@)" : "@INSET@");
+        compiled.replace("@METRIC_BACKGROUND@", gradients ? "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @CARD@,stop:1 @INSET@)" : "@CARD@");
+        const std::pair<const char *, QColor> tokens[] = {
+            {"BACKGROUND", background}, {"SIDEBAR", sidebar}, {"CARD", card}, {"BORDER", border},
+            {"ACCENT", accent}, {"TEXT", text}, {"MUTED", muted}, {"ERROR", error},
+            {"INFO", info}, {"WARNING", warning}, {"CONSOLE", console}, {"INSET", inset},
+            {"HOVER", hover}, {"SELECTION", selection}};
+        for (const auto &[token, color] : tokens)
+            compiled.replace(QStringLiteral("@%1@").arg(QString::fromLatin1(token)), color.name());
+        it = styleCache.insert(themeKey, compiled);
+    }
+    root->setProperty("emThemeKey", themeKey);
+    if (root->styleSheet() != it.value())
+        root->setStyleSheet(it.value());
 }
 
 QIcon interfaceIcon(const QString &name, const QColor &color)
 {
     static QSvgRenderer svg{QStringLiteral(":/icons/interface.svg")};
     static QHash<QString, QIcon> cache;
-    const QString key = name + color.name(QColor::HexArgb);
+    static const QHash<QString, QString> aliases{
+        {"addons", "worlds"}, {"content", "plugins"}, {"performance", "cpu"},
+        {"download", "files"}, {"extensions", "plugins"}, {"catalogue", "search"},
+        {"optimization", "cpu"}, {"gamerules", "configuration"}
+    };
+    const int maxScale = (qGuiApp && qGuiApp->devicePixelRatio() > 2.0) ? 3 : 2;
+    const QString key = QStringLiteral("%1|%2|%3").arg(name, color.name(QColor::HexArgb)).arg(maxScale);
     if (const auto found = cache.constFind(key); found != cache.cend())
         return found.value();
 
+    const QString &element = aliases.value(name, name);
     QIcon icon;
-    for (int scale : {1, 2, 3}) {
+    for (int scale = 1; scale <= maxScale; ++scale) {
         QPixmap pixmap(24 * scale, 24 * scale);
         pixmap.setDevicePixelRatio(scale);
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
-        auto element = name;
-        if (name == "addons") element = "worlds";
-        else if (name == "performance") element = "cpu";
-        else if (name == "download") element = "files";
-        else if (name == "extensions") element = "plugins";
-        else if (name == "catalogue") element = "search";
-        else if (name == "optimization") element = "cpu";
-        else if (name == "gamerules") element = "configuration";
         svg.render(&painter, element, QRectF(3, 3, 18, 18));
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
         painter.fillRect(QRect(0, 0, 24, 24), color);
         painter.end();
         icon.addPixmap(pixmap);
     }
+    if (cache.size() >= 256)
+        cache.clear();
     cache.insert(key, icon);
     return icon;
 }

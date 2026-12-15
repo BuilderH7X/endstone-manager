@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0 — The Simplicity Update
+
+- **Phase 1 (Navigation & Visual System):** Consolidated sidebar into 8 primary destinations (`Dashboard`, `Servers`, `Console`, `Players`, `Performance`, `Content`, `Configuration`, `Worlds & Backups`) plus compact `Settings & Tools` menu, `WorkspaceKit` reusable cards/headers/tabs, legacy preference migration, and compact icon / Arabic RTL modes.
+- **Phase 2 & 3 (Unified Marketplace & Content Cards):** Built native multi-provider Marketplace (`LeviMC`, `GitHub Releases`, `CurseForge`, `Bedrinth`, external `MCPEDL` portal), responsive plugin/mod/add-on cards, contextual plugin config editor, `SHA-256` provenance receipts, and built-in BDS pack filtering with `manifestHashes` & modified-vanilla-UUID detection.
+- **Phase 4 & 5 (Interactive Configuration & Smart Setup / Network Doctor):** Added version-aware `ConfigSchema`, typed Configuration editor (`General`, `Gameplay`, `Network` + NetherNet fields, `Performance` presets, `Game Rules`, `Advanced`), 8-step `ServerWizard` (`Quick Setup` & `Advanced Setup`), and `NetworkDoctor` (RFC 1918/CGNAT classification, TCP/UDP port conflicts, elevated firewall plan preview, DuckDNS HTTPS integration).
+- **Phase 6 (Performance & Multicore Revamp):** Added native Windows & Linux `MulticoreMonitor`, bounded 200-entry `LagIncidents`, Server vs. Manager attribution tiles, zoomable CSV-export charts, `WorldPreparation` dimension gating (`Overworld` supported; `Nether`/`The End` disabled), and `BenchmarkCenter`.
+- **Phase 7 & 8 (Cross-Platform Companions, Lip & Compatibility Research):** Delivered Protocol v1/v2 HMAC IPC (`shared/companion/{Frame,Sha256}.hpp`), native Linux Endstone companion (`AF_UNIX` + `SO_PEERCRED` + Clang/`libc++`), native Windows LeviLamina companion transport (`levilamina-companion/`), reviewed `LipManager` dry-run/apply/rollback, `LoaderCapabilities` matrix, and Phase 8 C1–C5 compatibility bridge research + static PE64 inspector keeping unmodified third-party LeviLamina DLL execution disabled on Endstone.
+- **Phase 9 & 10 (Advanced Management, Localization & Whole-App Optimization):** Delivered staged `LoaderMigration` & receipt-verified rollback, formal LeviLamina live DB backup guard, 9-category `UpdateRegistry`/`UpdateCenter`, `CommandSchema`, static `HookDiagnostics`, synchronized 87-key 12-language localization, Linux `1080 px` header layout polish, cached QSS compilation, single-pass `MainWindow` startup, bounded `ArtworkBackdrop` decoding, and updated GitHub Pages (`simplicity.html`).
+
+[Roadmap](docs/v1.2.0-roadmap.md) · [Final validation](docs/v1.2.0-final-validation.md)
+
 ## 1.1.0 — The Surprise Update
 
 - Added the Performance Optimization Center with schema-checked Optimizer v1.0.0 advisor report viewing/comparison, CPU topology and backup-backed hardware autotuning, add-on source inspection, Windows BRARCHIVE pack optimization, and experimental Overworld preparation controls.
@@ -16,24 +27,9 @@
 - Updated Quick Setup and the bundled Windows companion for Endstone 0.11.17 and Bedrock 26.70.
 - Track world readiness separately from runtime initialization. Preserve the owned launcher during its built-in restart and diagnose invalid Endstone TOML.
 - Added optional SHA-256 verified Optimizer installation and a read-only view of local advisor reports.
-- Documented staged runtime upgrade, backup and rollback. The broader Surprise Update remains on the [backlog](docs/surprise-update-backlog.md).
+- Documented staged runtime upgrade, backup and rollback.
 
 ## 1.0.0
 
 - Original obsidian and emerald branding, Windows installer and portable packages, and a Linux desktop launcher.
 - First-launch setup, About, and optional update notifications from official GitHub Releases.
-- Release documentation, dependency notices, and a product showcase.
-
-## Earlier development
-
-- **Phase 9** added diagnostics, sound effects, visual effects, and live database backups.
-- **Phase 8** added backups, recovery, retention, and scheduled maintenance.
-- **Phase 7** introduced the redesigned workspace, original artwork, and native world and file management.
-- **Phase 6** added plugin and add-on management and compatibility analysis.
-- **Phase 5** added the native Windows companion and player management.
-- **Phase 4** introduced resource monitoring and the dashboard.
-- **Phase 3** added the native live console and log tools.
-- **Phase 2** added server lifecycle management.
-- **Phase 1** introduced the native Windows desktop workspace.
-
-See the [commit history](https://github.com/BuilderH7X/endstone-manager/commits/main/) and [previous previews](https://github.com/BuilderH7X/endstone-manager/releases).
