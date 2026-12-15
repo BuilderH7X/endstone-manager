@@ -211,8 +211,28 @@ std::optional<Launch> Launch::load()
     return value;
 }
 
-Pipe::Pipe(Launch launch) : launch_(std::move(launch)), worker_([this](std::stop_token stop) { run(stop); }) {}
-Pipe::~Pipe() = default;
+Pipe::Pipe(Launch launch) : launch_(std::move(launch))
+{
+#ifdef _WIN32
+    cancelEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+#endif
+    worker_ = std::thread([this] { run(); });
+}
+
+Pipe::~Pipe()
+{
+    stop_.store(true);
+#ifdef _WIN32
+    if (cancelEvent_) SetEvent(static_cast<HANDLE>(cancelEvent_));
+#endif
+    if (worker_.joinable()) worker_.join();
+#ifdef _WIN32
+    if (cancelEvent_) {
+        CloseHandle(static_cast<HANDLE>(cancelEvent_));
+        cancelEvent_ = nullptr;
+    }
+#endif
+}
 
 std::optional<Request> Pipe::takeRequest()
 {
@@ -248,7 +268,7 @@ void Pipe::respond(const Request &request, bool success, std::string code)
     responses_.push_back({{"type", "response"}, {"id", request.id}, {"ok", success}, {"code", std::move(code)}});
 }
 
-void Pipe::run(std::stop_token stop)
+void Pipe::run()
 {
     std::uint64_t generation = 0;
 
@@ -346,11 +366,10 @@ void Pipe::run(std::stop_token stop)
     };
 
 #ifdef _WIN32
-    Handle cancel(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    HANDLE cancel = static_cast<HANDLE>(cancelEvent_);
     Handle done(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     auto descriptor = userDescriptor();
     if (!cancel || !done || !descriptor) return;
-    std::stop_callback cancelIo(stop, [&] { SetEvent(cancel.get()); });
     SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), descriptor.get(), FALSE};
     const std::wstring name = L"\\\\.\\pipe\\endstone-manager-" + std::wstring(launch_.pipe.begin(), launch_.pipe.end());
     Handle pipe(CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -358,7 +377,7 @@ void Pipe::run(std::stop_token stop)
                                  1, 32768, 32768, 0, &security));
     if (!pipe || pipe.get() == INVALID_HANDLE_VALUE) return;
 
-    while (!stop.stop_requested()) {
+    while (!stop_.load()) {
         ResetEvent(done.get());
         OVERLAPPED connect{};
         connect.hEvent = done.get();
@@ -370,7 +389,7 @@ void Pipe::run(std::stop_token stop)
             continue;
         }
         if (error != ERROR_SUCCESS && error != ERROR_PIPE_CONNECTED
-            && (error != ERROR_IO_PENDING || !complete(pipe.get(), connect, cancel.get(), INFINITE, transferred)))
+            && (error != ERROR_IO_PENDING || !complete(pipe.get(), connect, cancel, INFINITE, transferred)))
             break;
 
         auto decoder = Decoder{};
@@ -385,7 +404,7 @@ void Pipe::run(std::stop_token stop)
             message["server"] = launch_.server;
             message["session"] = launch_.session;
             message["seq"] = ++sequence;
-            return writeFrameWin(pipe.get(), cancel.get(), done.get(), message);
+            return writeFrameWin(pipe.get(), cancel, done.get(), message);
         };
         const auto consume = [&](std::string_view bytes) -> bool {
             const auto object = Json::parse(bytes.begin(), bytes.end(), nullptr, false);
@@ -452,7 +471,7 @@ void Pipe::run(std::stop_token stop)
             return send({{"type", "response"}, {"id", id}, {"ok", false}, {"code", "busy"}});
         };
         std::array<char, 16384> bytes{};
-        while (!stop.stop_requested() && Clock::now() - received < (handshake == 2 ? std::chrono::seconds(15)
+        while (!stop_.load() && Clock::now() - received < (handshake == 2 ? std::chrono::seconds(15)
                                                                                  : std::chrono::seconds(4))) {
             DWORD waiting = 0;
             if (!PeekNamedPipe(pipe.get(), nullptr, 0, nullptr, &waiting, nullptr)) break;
@@ -462,7 +481,7 @@ void Pipe::run(std::stop_token stop)
                 read.hEvent = done.get();
                 DWORD count = 0;
                 if (!ReadFile(pipe.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &count, &read)
-                    && (GetLastError() != ERROR_IO_PENDING || !complete(pipe.get(), read, cancel.get(), 1000, count)))
+                    && (GetLastError() != ERROR_IO_PENDING || !complete(pipe.get(), read, cancel, 1000, count)))
                     break;
                 if (!count || !decoder.push({bytes.data(), count}, consume)) break;
             }
@@ -485,7 +504,7 @@ void Pipe::run(std::stop_token stop)
                 }
                 if (!success || (snapshot && !send(std::move(*snapshot)))) break;
             }
-            if (WaitForSingleObject(cancel.get(), 25) == WAIT_OBJECT_0) break;
+            if (WaitForSingleObject(cancel, 25) == WAIT_OBJECT_0) break;
         }
         generation_ = 0;
         {
@@ -520,7 +539,7 @@ void Pipe::run(std::stop_token stop)
     }
 
     const uid_t myUid = ::geteuid();
-    while (!stop.stop_requested()) {
+    while (!stop_.load()) {
         struct pollfd lpfd{*listenFd, POLLIN, 0};
         const int pr = ::poll(&lpfd, 1, 50);
         if (pr <= 0) continue;
@@ -614,7 +633,7 @@ void Pipe::run(std::stop_token stop)
         };
 
         std::array<char, 16384> bytes{};
-        while (!stop.stop_requested() && Clock::now() - received < (handshake == 2 ? std::chrono::seconds(15)
+        while (!stop_.load() && Clock::now() - received < (handshake == 2 ? std::chrono::seconds(15)
                                                                                  : std::chrono::seconds(4))) {
             struct pollfd cpfd{*clientFd, POLLIN, 0};
             const int cr = ::poll(&cpfd, 1, 25);
