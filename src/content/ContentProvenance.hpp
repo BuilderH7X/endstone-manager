@@ -5,6 +5,8 @@
 #include "marketplace/MarketplaceModels.hpp"
 #include "server/ServerDefinition.hpp"
 
+#include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -33,6 +35,7 @@ struct BaselineInventory {
     QString bedrockVersion;
     QString runtimeSource;
     QSet<QString> builtinKeys; // lower("<uuid>|<behavior|resource>")
+    QHash<QString, QByteArray> manifestHashes; // lower("<uuid>|<behavior|resource>") -> sha256 hex
 };
 
 struct ClassifiedPack {
@@ -75,6 +78,7 @@ struct InventoryCounts {
 };
 
 QString originLabel(ContentOrigin origin);
+QByteArray packManifestSha256(const Pack &pack);
 QList<BuiltinPackRef> builtinReferenceInventory();
 bool hasVerifiedBuiltinInventory(const QString &bedrockVersion, const BaselineInventory *baseline = nullptr);
 bool isVerifiedBuiltinPack(const Pack &pack, const QString &bedrockVersion, const BaselineInventory *baseline = nullptr);

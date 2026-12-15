@@ -39,8 +39,13 @@ QString InterfaceTranslator::translate(const char *context, const char *sourceTe
         && scope != "DiagnosticsCenter" && scope != "Marketplace"
         && scope != "MarketplaceSecurity" && scope != "MarketplaceProviders"
         && scope != "ContentProvenance" && scope != "DependencyGraph" && scope != "ContentPage"
-        && scope != "ConfigSchema" && scope != "ConfigurationWorkspace" && scope != "ConfigurationPage"
-        && scope != "NetworkDoctor" && scope != "NetworkDoctorDialog" && scope != "ServerWizard")
+        && scope != "ContentWorkspace" && scope != "ConfigSchema" && scope != "ConfigurationWorkspace"
+        && scope != "ConfigurationPage" && scope != "NetworkDoctor" && scope != "NetworkDoctorDialog"
+        && scope != "ServerWizard" && scope != "PerformanceWorkspace" && scope != "ServerPerformance"
+        && scope != "OptimizationPage" && scope != "WorldPreparation" && scope != "WorldsWorkspace"
+        && scope != "PlayersPage" && scope != "UpdateCenter" && scope != "LoaderMigration"
+        && scope != "ConsolePage" && scope != "CompanionSettings" && scope != "Settings"
+        && scope != "Dashboard" && scope != "Servers" && scope != "WorldDatabase")
         return {};
     return messages_.value(QString::fromUtf8(sourceText));
 }

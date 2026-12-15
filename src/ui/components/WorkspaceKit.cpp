@@ -126,7 +126,10 @@ void PageHeader::setSubtitle(const QString &subtitle)
 
 void PageHeader::setContextBadge(const QString &text, NoticeTone tone)
 {
-    badge_->setBadge(text, tone);
+    badge_->setToolTip(text);
+    const QString compact = text.size() > 36 ? text.left(33) + QStringLiteral("…") : text;
+    badge_->setBadge(compact, tone);
+    badge_->setMaximumWidth(280);
 }
 
 void PageHeader::addAction(QWidget *widget)

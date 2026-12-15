@@ -2,18 +2,23 @@
 #include "content/Plugins.hpp"
 #include "server/ServerProcess.hpp"
 #include "services/CompanionInstaller.hpp"
+#include "services/LipManager.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "services/ServerInstaller.hpp"
+#include "services/UpdateRegistry.hpp"
 #include "ui/pages/ReleaseInfo.hpp"
 
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QTableWidget>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -23,33 +28,12 @@ QString tr(const char *message)
     return QCoreApplication::translate("UpdateCenter", message);
 }
 
-QStringList inspectVersions(const ServerDefinition &definition)
+QList<UpdateEntry> inspectServerUpdatesFull(const ServerDefinition &definition)
 {
-    const auto unavailable = tr("Unavailable");
-    const auto version = [&](const QString &value) { return value.isEmpty() ? unavailable : value; };
-    QStringList lines{tr("Bedrock Dedicated Server %1").arg(version(definition.minecraft))};
-    if (definition.leviLamina.isEmpty()) {
-        const auto recommended = ServerInstaller::recommendedRelease();
-        lines << tr("Endstone %1 · Manager’s tested setup target %2 with Bedrock %3")
-            .arg(version(definition.endstone), recommended.version, recommended.minecraft);
-#ifdef Q_OS_WIN
-        lines << companionInstallationStatus(inspectCompanion(definition));
-#endif
-        const auto stable = optimizerRuntimeSupported(definition)
-            ? tr("compatible with the configured runtime") : tr("requires Endstone 0.11.17 and Bedrock 26.70");
-        lines << tr("Endstone Optimizer v1.0.0 · %1 · %2").arg(stable,
-            optimizerBinaryPresent(definition) ? tr("native file present, see package version below") : tr("native file absent"));
-    } else {
-        lines << tr("LeviLamina %1 · review proposed update dependencies in the Mods page through Lip.")
-            .arg(definition.leviLamina);
-    }
-    const auto plugins = content::installedPlugins(definition, {});
-    if (!plugins.isEmpty()) lines << QString{} << tr("Installed packages");
-    for (const auto &entry : plugins) {
-        lines << tr("%1 · %2 · %3").arg(entry.name, version(entry.version), entry.error.isEmpty() ? entry.status : entry.error);
-        if (!entry.requiresPlugins.isEmpty()) lines << tr("Requires %1").arg(entry.requiresPlugins.join(", "));
-    }
-    return lines;
+    QList<LipInstalledPackage> lips;
+    if (!definition.leviLamina.isEmpty() && !definition.directory.isEmpty())
+        lips = listInstalledLipPackages(definition.directory);
+    return inspectServerUpdates(definition, lips);
 }
 }
 
@@ -59,19 +43,38 @@ void showUpdateCenter(QWidget *parent, ServerProcess *server, std::function<void
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(tr("Update Center"));
-    dialog->resize(760, 520);
+    dialog->resize(880, 580);
     auto *layout = new QVBoxLayout(dialog);
+    auto *topRow = new QHBoxLayout;
     auto *heading = new QLabel(tr("Endstone Manager %1").arg(QCoreApplication::applicationVersion()));
-    layout->addWidget(heading);
+    topRow->addWidget(heading, 1);
+    auto *categoryFilter = new QComboBox;
+    categoryFilter->addItem(tr("All update categories"), -1);
+    for (int i = 0; i <= static_cast<int>(UpdateCategory::MarketplaceAddon); ++i)
+        categoryFilter->addItem(updateCategoryLabel(static_cast<UpdateCategory>(i)), i);
+    topRow->addWidget(categoryFilter);
     auto *manager = new QPushButton(tr("Check official Manager releases"));
-    layout->addWidget(manager, 0, Qt::AlignLeft);
+    topRow->addWidget(manager);
+    layout->addLayout(topRow);
     QObject::connect(manager, &QPushButton::clicked, dialog, [dialog] { checkForAppUpdates(dialog, true); });
+
+    auto *table = new QTableWidget(0, 6);
+    table->setHorizontalHeaderLabels({tr("Component"), tr("Category"), tr("Installed"), tr("Available / Target"), tr("Compatibility"), tr("Notes")});
+    table->horizontalHeader()->setStretchLastSection(true);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setAlternatingRowColors(true);
+    layout->addWidget(table, 1);
+
     auto *details = new QPlainTextEdit;
     details->setReadOnly(true);
-    layout->addWidget(details, 1);
-    auto *notes = new QLabel(tr("Back up before runtime or package updates. Stop the server for installation. Review release notes, verified sources and dependency changes in the relevant workflow."));
+    details->setMaximumHeight(110);
+    layout->addWidget(details);
+
+    auto *notes = new QLabel(tr("Back up before runtime or package updates. Stop the server for installation. Incompatible runtime updates require explicit review."));
     notes->setWordWrap(true);
     layout->addWidget(notes);
+
     auto *actions = new QHBoxLayout;
     layout->addLayout(actions);
     const auto action = [&](const QString &title, const std::function<void()> &open) {
@@ -89,19 +92,44 @@ void showUpdateCenter(QWidget *parent, ServerProcess *server, std::function<void
     auto *close = new QDialogButtonBox(QDialogButtonBox::Close);
     layout->addWidget(close);
     QObject::connect(close, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+
+    auto allEntries = std::make_shared<QList<UpdateEntry>>();
+    const auto repopulate = [table, categoryFilter, allEntries]() {
+        const int want = categoryFilter->currentData().toInt();
+        QList<UpdateEntry> shown;
+        for (const auto &e : *allEntries) {
+            if (want < 0 || static_cast<int>(e.category) == want)
+                shown.append(e);
+        }
+        table->setRowCount(shown.size());
+        for (int r = 0; r < shown.size(); ++r) {
+            const auto &e = shown[r];
+            table->setItem(r, 0, new QTableWidgetItem(e.itemName));
+            table->setItem(r, 1, new QTableWidgetItem(e.categoryLabel));
+            table->setItem(r, 2, new QTableWidgetItem(e.installedVersion));
+            table->setItem(r, 3, new QTableWidgetItem(e.availableVersion));
+            table->setItem(r, 4, new QTableWidgetItem(e.compatibility));
+            table->setItem(r, 5, new QTableWidgetItem(e.changelogSummary));
+        }
+    };
+    QObject::connect(categoryFilter, &QComboBox::currentIndexChanged, dialog, repopulate);
+
     if (server) {
         const auto definition = server->definition();
-        details->setPlainText(tr("Reviewing installed versions for %1…").arg(definition.name));
-        auto *worker = new QFutureWatcher<QStringList>(dialog);
-        QObject::connect(worker, &QFutureWatcher<QStringList>::finished, dialog, [worker, details, definition] {
-            auto lines = worker->result();
+        details->setPlainText(tr("Inspecting unified update status for %1…").arg(definition.name));
+        auto *worker = new QFutureWatcher<QList<UpdateEntry>>(dialog);
+        QObject::connect(worker, &QFutureWatcher<QList<UpdateEntry>>::finished, dialog, [worker, details, definition, allEntries, repopulate] {
+            *allEntries = worker->result();
             worker->deleteLater();
-            lines.prepend(definition.name);
-            details->setPlainText(lines.join('\n'));
+            repopulate();
+            details->setPlainText(tr("Loaded %1 update entries across runtimes, companions, Optimizer, Lip mods, plugins, and Marketplace receipts for %2.")
+                .arg(allEntries->size()).arg(definition.name));
         });
-        worker->setFuture(QtConcurrent::run([definition] { return inspectVersions(definition); }));
+        worker->setFuture(QtConcurrent::run([definition] { return inspectServerUpdatesFull(definition); }));
     } else {
-        details->setPlainText(tr("Select a managed server to review its runtime and installed packages."));
+        *allEntries = inspectServerUpdates(ServerDefinition{});
+        repopulate();
+        details->setPlainText(tr("Select a managed server to review runtime, companion, plugin, and Marketplace updates."));
     }
     dialog->open();
 }

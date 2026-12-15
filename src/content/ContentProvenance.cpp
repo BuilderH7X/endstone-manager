@@ -5,6 +5,7 @@
 #include "content/ServerFiles.hpp"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -133,10 +134,22 @@ QList<BuiltinPackRef> builtinReferenceInventory()
     return refs;
 }
 
+QByteArray packManifestSha256(const Pack &pack)
+{
+    if (pack.path.isEmpty()) return {};
+    const auto bytes = boundedRead(QDir(pack.path).filePath("manifest.json"), 1024 * 1024);
+    if (bytes.isEmpty()) return {};
+    return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+}
+
 bool hasVerifiedBuiltinInventory(const QString &bedrockVersion, const BaselineInventory *baseline)
 {
-    if (baseline && !baseline->builtinKeys.isEmpty())
+    if (baseline && !baseline->builtinKeys.isEmpty()) {
+        if (!baseline->bedrockVersion.isEmpty() && !bedrockVersion.isEmpty()
+            && baseline->bedrockVersion != bedrockVersion)
+            return false; // Exact runtime-version baseline matching (reject stale baseline)
         return true;
+    }
     const auto parsed = engineVersion(bedrockVersion);
     if (parsed.isNull())
         return false;
@@ -150,8 +163,17 @@ bool isVerifiedBuiltinPack(const Pack &pack, const QString &bedrockVersion, cons
     if (!hasVerifiedBuiltinInventory(bedrockVersion, baseline))
         return false;
     const QString key = builtinKey(pack.uuid, pack.kind);
-    if (baseline && baseline->builtinKeys.contains(key))
+    if (baseline && baseline->builtinKeys.contains(key)) {
+        const QByteArray expectedHash = baseline->manifestHashes.value(key);
+        if (!expectedHash.isEmpty()) {
+            const QByteArray actualHash = packManifestSha256(pack);
+            if (actualHash.isEmpty() || actualHash != expectedHash)
+                return false; // Modified pack sharing official built-in UUID
+        }
         return true;
+    }
+    if (baseline && !baseline->builtinKeys.isEmpty())
+        return false; // Exact runtime baseline captured on disk, and this pack is not in it
 
     const auto parsed = engineVersion(bedrockVersion);
     if (parsed.isNull() || parsed < QVersionNumber(1, 20, 0) || parsed > QVersionNumber(1, 26, 999))
@@ -181,6 +203,11 @@ BaselineInventory loadServerBaseline(const QString &serverDirectory)
         const QString k = item.toString().toLower();
         if (!k.isEmpty()) result.builtinKeys.insert(k);
     }
+    const auto hashesObj = obj.value("manifestHashes").toObject();
+    for (auto it = hashesObj.constBegin(); it != hashesObj.constEnd(); ++it) {
+        if (it.value().isString())
+            result.manifestHashes.insert(it.key().toLower(), it.value().toString().toLatin1());
+    }
     return result;
 }
 
@@ -192,11 +219,17 @@ QString saveServerBaseline(const QString &serverDirectory, const BaselineInvento
         return trC("Could not create baseline storage directory.");
     QStringList keys = baseline.builtinKeys.values();
     std::sort(keys.begin(), keys.end());
+    QJsonObject hashesObj;
+    for (auto it = baseline.manifestHashes.constBegin(); it != baseline.manifestHashes.constEnd(); ++it) {
+        if (!it.value().isEmpty())
+            hashesObj.insert(it.key(), QString::fromLatin1(it.value()));
+    }
     const QByteArray payload = QJsonDocument(QJsonObject{
-        {"schemaVersion", 1},
+        {"schemaVersion", 2},
         {"bedrockVersion", baseline.bedrockVersion},
         {"runtimeSource", baseline.runtimeSource},
-        {"builtinKeys", QJsonArray::fromStringList(keys)}
+        {"builtinKeys", QJsonArray::fromStringList(keys)},
+        {"manifestHashes", hashesObj}
     }).toJson(QJsonDocument::Compact);
     if (!saveBytes(QDir(dirPath).filePath("bds-baseline.json"), payload))
         return trC("Could not save clean BDS baseline.");
@@ -254,7 +287,8 @@ QList<ClassifiedPack> classifyPacks(
             cp.hasReceipt = true;
         }
 
-        const bool hasBuiltinIdentity = isVerifiedBuiltinPack(p, server.minecraft, effectiveBaseline);
+        const bool hasBuiltinIdentity = isVerifiedBuiltinPack(p, server.minecraft, effectiveBaseline)
+            && !cp.hasReceipt;
         const bool isLegacyManagerFolder = QFileInfo(p.path).fileName().startsWith("em_", Qt::CaseInsensitive);
 
         if (hasBuiltinIdentity) {

@@ -300,7 +300,8 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
         lipInstall_ = addToolbarBtn(toolbar, tr("Install Lip mod…"), "plugins", "installLipModButton", [this] { promptInstallLipMod(); });
         lipInstall_->hide();
     }
-    auto *rollbackAction = addToolbarBtn(toolbar, tr("Rollback latest change"), "restart", packs ? "addonsRollbackButton" : "pluginsRollbackButton", [this] { rollback(); });
+    auto *rollbackAction = addToolbarBtn(toolbar, tr("Rollback"), "restart", packs ? "addonsRollbackButton" : "pluginsRollbackButton", [this] { rollback(); });
+    rollbackAction->setToolTip(tr("Rollback latest change"));
     if (!packs) endstoneActions_.append(rollbackAction);
     toolbar->addStretch();
     layout->addLayout(toolbar);

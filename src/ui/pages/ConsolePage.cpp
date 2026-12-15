@@ -1,5 +1,6 @@
 #include "ui/pages/ConsolePage.hpp"
 #include "console/LogExport.hpp"
+#include "services/CommandSchema.hpp"
 #include "services/Gamerules.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/pages/Dashboard.hpp"
@@ -995,6 +996,30 @@ void ConsolePage::updateSuggestions(const QString &text, bool show)
                     details.append(usage.toString().left(96).toHtmlEscaped());
                 details.removeAll(QString{});
                 description = details.join(QStringLiteral("<br>"));
+            }
+        }
+    }
+    if (server_) {
+        QStringList onlinePlayers;
+        const auto &companion = server_->companion();
+        if (companion.supports("players") && !companion.telemetryStale()) {
+            for (const auto &player : companion.snapshot().value("players").toArray()) {
+                const auto pname = player.toObject().value("name").toString();
+                if (!pname.isEmpty()) onlinePlayers.append(pname);
+            }
+        }
+        const auto schemaSuggestions = suggestConsoleCommands(
+            server_->definition(), text, onlinePlayers,
+            companion.supports("commands") ? companion.commands() : QJsonArray{},
+            history().mid(0, 15),
+            server_->state() == ServerProcess::State::Online && gamerulesSupported(server_->definition()));
+        for (const auto &entry : schemaSuggestions) {
+            if (!candidates.contains(entry.command, Qt::CaseInsensitive))
+                candidates.append(entry.command);
+            if (description.isEmpty() && entry.command.section(' ', 0, 0).compare(commandName, Qt::CaseInsensitive) == 0) {
+                description = entry.permissionHint.isEmpty()
+                    ? entry.description.toHtmlEscaped()
+                    : QStringLiteral("%1 (%2)").arg(entry.description, entry.permissionHint).toHtmlEscaped();
             }
         }
     }

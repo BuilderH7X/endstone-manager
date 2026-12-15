@@ -38,6 +38,7 @@ int runPhase13SetupNetwork();
 int runPhase14Performance();
 int runPhase15CompanionLip();
 int runPhase16CompatibilityBridge();
+int runPhase17AdvancedManagement();
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -196,6 +197,8 @@ int main(int argc, char *argv[])
         return runPhase15CompanionLip();
     if (arguments.value(1) == "--compatibility-bridge-test")
         return runPhase16CompatibilityBridge();
+    if (arguments.value(1) == "--advanced-management-test")
+        return runPhase17AdvancedManagement();
 #endif
 
     const QSettings settings;
