@@ -325,7 +325,11 @@ private:
 };
 }
 
+#ifdef _WIN32
 extern "C" __declspec(dllexport) int endstone_manager_sdk_0_11_17() { return 1; }
+#else
+extern "C" __attribute__((visibility("default"), used)) int endstone_manager_sdk_0_11_17() { return 1; }
+#endif
 
 ENDSTONE_PLUGIN("manager_bridge", ENDSTONE_MANAGER_BRIDGE_VERSION, BridgePlugin)
 {

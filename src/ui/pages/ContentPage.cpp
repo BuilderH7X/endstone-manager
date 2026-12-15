@@ -7,6 +7,7 @@
 #include "services/CompanionInstaller.hpp"
 #include "services/Downloads.hpp"
 #include "services/LeviLaminaPlan.hpp"
+#include "services/LipManager.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/SoundManager.hpp"
@@ -296,6 +297,8 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
         }));
         lipUpdate_ = addToolbarBtn(toolbar, tr("Preview Lip updates…"), "restart", {}, [this] { showLipPlan({}); });
         lipUpdate_->hide();
+        lipInstall_ = addToolbarBtn(toolbar, tr("Install Lip mod…"), "plugins", "installLipModButton", [this] { promptInstallLipMod(); });
+        lipInstall_->hide();
     }
     auto *rollbackAction = addToolbarBtn(toolbar, tr("Rollback latest change"), "restart", packs ? "addonsRollbackButton" : "pluginsRollbackButton", [this] { rollback(); });
     if (!packs) endstoneActions_.append(rollbackAction);
@@ -771,6 +774,7 @@ void ContentPage::setBusy(bool busy, const QString &status)
         heading_->setText(mods ? tr("Mods") : tr("Plugins & Mods"));
         for (auto *a : endstoneActions_) if (a) a->setVisible(!mods);
         if (lipUpdate_) lipUpdate_->setVisible(mods);
+        if (lipInstall_) lipInstall_->setVisible(mods);
         setAcceptDrops(!mods);
     }
 }
@@ -1987,21 +1991,115 @@ void ContentPage::mutate(std::function<QString()> work)
     });
 }
 
-void ContentPage::showLipPlan(const QString &packageId)
+void ContentPage::showLipPlan(const QString &packageId, int actionMode)
 {
     const auto *active = manager_.active();
     if (!active || busy_ || !displayingMods()) return;
-    const auto directory = active->definition().directory;
+    const auto server = active->definition();
+    const auto directory = server.directory;
     const auto cache = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("runtimes");
-    setBusy(true, tr("Resolving the Lip change plan…"));
-    runAsync(this, [cache, directory, packageId] { return previewLeviLaminaChanges(cache, directory, packageId); },
-        [this, packageId](const NetResult &result) {
-            const auto title = packageId.isEmpty() ? tr("Lip update plan") : tr("Lip removal plan");
-            const auto report = result.error.isEmpty() ? QString::fromUtf8(result.bytes) : result.error;
-            setBusy(false, result.error);
-            readOnlyReport(this, title, report, {});
+    LipOperationPlan::Action action = LipOperationPlan::Action::Update;
+    if (actionMode >= 0) {
+        action = static_cast<LipOperationPlan::Action>(actionMode);
+    } else if (!packageId.isEmpty()) {
+        action = LipOperationPlan::Action::Uninstall;
+    }
+
+    setBusy(true, tr("Resolving reviewed Lip dry-run plan…"));
+    runAsync(this, [cache, directory, action, packageId] {
+        return previewLipOperation(cache, directory, action, packageId);
+    }, [this, cache, server, action, packageId](const LipOperationPlan &plan) {
+        setBusy(false, plan.error);
+        const auto title = action == LipOperationPlan::Action::Install
+            ? tr("Review Lip install plan · %1").arg(packageId)
+            : (action == LipOperationPlan::Action::Uninstall
+                ? tr("Review Lip removal plan · %1").arg(packageId)
+                : tr("Review Lip update plan"));
+        if (!plan.error.isEmpty()) {
+            readOnlyReport(this, title, plan.error, {});
             refresh();
+            return;
+        }
+        QDialog dlg(this);
+        dlg.setWindowTitle(title);
+        dlg.resize(680, 440);
+        auto *lay = new QVBoxLayout(&dlg);
+        auto *note = label(tr("Dry-run plan resolved safely via verified lip.exe. Review changes before executing. Existing configuration and core bds/LeviLamina files remain protected."), "caption");
+        note->setWordWrap(true);
+        lay->addWidget(note);
+        auto *out = new QPlainTextEdit;
+        out->setReadOnly(true);
+        out->setPlainText(plan.dryRunOutput);
+        lay->addWidget(out, 1);
+        auto *box = new QDialogButtonBox(QDialogButtonBox::Close);
+        auto *execBtn = box->addButton(tr("Confirm & apply Lip change"), QDialogButtonBox::AcceptRole);
+        execBtn->setEnabled(manager_.active() && manager_.active()->definition().id == server.id && !manager_.active()->busy());
+        lay->addWidget(box);
+        connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        bool applyRequested = false;
+        connect(execBtn, &QPushButton::clicked, &dlg, [&] {
+            if (QMessageBox::question(&dlg, title,
+                    tr("Execute this Lip operation on %1? (.lip/state.json is backed up automatically before applying.)")
+                        .arg(server.name),
+                    QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes) {
+                applyRequested = true;
+                dlg.accept();
+            }
         });
+        dlg.exec();
+        if (applyRequested) {
+            setBusy(true, tr("Applying verified Lip plan…"));
+            runAsync(this, [cache, dir = server.directory, plan] {
+                return executeLipPlan(cache, dir, plan, true);
+            }, [this](const QString &execErr) {
+                setBusy(false, execErr);
+                if (!execErr.isEmpty())
+                    QMessageBox::warning(this, tr("Lip operation failed"), execErr);
+                else if (notify)
+                    notify(tr("Applied reviewed Lip package changes cleanly."));
+                refresh();
+            });
+        } else {
+            refresh();
+        }
+    });
+}
+
+void ContentPage::promptInstallLipMod()
+{
+    const auto *active = manager_.active();
+    if (!active || busy_ || !displayingMods()) return;
+
+    QStringList choices;
+    const auto curated = curatedLeviLaminaMods();
+    for (const auto &c : curated) {
+        choices << QStringLiteral("%1 (%2) — %3").arg(c.id, c.category, c.notes);
+    }
+    choices << tr("Custom GitHub Lip repository…");
+
+    bool ok = false;
+    const QString picked = QInputDialog::getItem(this, tr("Install verified LeviLamina mod via Lip"),
+        tr("Choose a reviewed mod (LeviOptimize, LeviAntiCheat, LeviStone Python-only bridge) or enter a github.com/owner/repo spec:"),
+        choices, 0, false, &ok);
+    if (!ok || picked.isEmpty()) return;
+
+    QString spec;
+    const int idx = choices.indexOf(picked);
+    if (idx >= 0 && idx < curated.size()) {
+        spec = curated.at(idx).id;
+    } else {
+        bool okSpec = false;
+        spec = QInputDialog::getText(this, tr("Custom Lip package"),
+            tr("Enter exact github.com/owner/repo[#variant][@version] package identifier:"),
+            QLineEdit::Normal, QStringLiteral("github.com/"), &okSpec).trimmed();
+        if (!okSpec || spec.isEmpty()) return;
+    }
+    QString err;
+    if (!validateLipPackageSpec(spec, &err)) {
+        QMessageBox::warning(this, tr("Invalid Lip package"), err);
+        return;
+    }
+    showLipPlan(spec, int(LipOperationPlan::Action::Install));
 }
 
 void ContentPage::worldEditor()

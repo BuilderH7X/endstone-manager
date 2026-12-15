@@ -52,7 +52,7 @@ jobs:
       - name: Install Linux runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libpulse0 libssl3t64 libva2 libva-drm2 libva-x11-2 \
+          sudo apt-get install -y --no-install-recommends clang libc++-dev libc++abi-dev libegl1 libgl1 libpulse0 libssl3t64 libva2 libva-drm2 libva-x11-2 \
             libwayland-cursor0 libwayland-egl1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxkbcommon-x11-0
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
         with:
@@ -62,6 +62,12 @@ jobs:
           aqtversion: '==3.3.0'
           archives: qtbase qtsvg qtwayland qtdeclarative qtmultimedia icu
           cache: true
+      - name: Build & test native Linux Endstone companion
+        run: |
+          cmake -S endstone-plugin -B build/companion -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build/companion --parallel 3
+          ctest --test-dir build/companion --output-on-failure
+          (cd build/companion && sha256sum endstone_manager_bridge.so > SHA256SUMS)
       - name: Build
         run: |
           cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DENDSTONE_RELEASE_BUILD=ON
@@ -112,7 +118,8 @@ jobs:
         run: build/linux/EndstoneManager --catalogue-test
       - name: Package and test Linux x86-64
         run: |
-          mkdir -p preview/lib preview/plugins
+          mkdir -p preview/lib preview/plugins preview/companion
+          cp build/companion/endstone_manager_bridge.so build/companion/SHA256SUMS preview/companion/
           pwsh -NoProfile -File installer/copy-notices.ps1 -Destination preview
           test -d preview/sbom
           cp build/linux/EndstoneManager installer/launch.sh installer/install-desktop.sh installer/*.desktop preview/
@@ -152,4 +159,11 @@ jobs:
         with:
           name: EndstoneManager-Linux-x86_64
           path: EndstoneManager-Linux-x86_64.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: endstone-manager-bridge-linux-x86_64
+          path: |
+            build/companion/endstone_manager_bridge.so
+            build/companion/SHA256SUMS
           if-no-files-found: error

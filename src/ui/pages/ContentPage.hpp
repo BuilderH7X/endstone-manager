@@ -86,7 +86,8 @@ private:
     void openPackage(const QString &file, const QString &replace = {}, const QString &source = {},
                      const QByteArray &expected = {}, std::shared_ptr<QTemporaryDir> temporary = {});
     void chooseRemote(bool update = false);
-    void showLipPlan(const QString &packageId);
+    void showLipPlan(const QString &packageId, int actionMode = -1);
+    void promptInstallLipMod();
     void removePluginOrToggle(const content::PluginInfo &plugin, bool remove);
     void uninstallAddonGroup(const content::AddonGroup &group);
     void confirmUnverifiedGroup(const content::AddonGroup &group);
@@ -186,5 +187,5 @@ private:
     ExpandableSection *detailAdvancedSection_ = nullptr;
 
     QList<ActionButton *> buttons_, endstoneActions_, packToolbarActions_;
-    ActionButton *lipUpdate_ = nullptr;
+    ActionButton *lipUpdate_ = nullptr, *lipInstall_ = nullptr;
 };

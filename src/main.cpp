@@ -36,6 +36,7 @@ int runPhase11ContentManagement();
 int runPhase12Configuration();
 int runPhase13SetupNetwork();
 int runPhase14Performance();
+int runPhase15CompanionLip();
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -190,6 +191,8 @@ int main(int argc, char *argv[])
         return runPhase13SetupNetwork();
     if (arguments.value(1) == "--performance-test")
         return runPhase14Performance();
+    if (arguments.value(1) == "--companion-lip-test")
+        return runPhase15CompanionLip();
 #endif
 
     const QSettings settings;

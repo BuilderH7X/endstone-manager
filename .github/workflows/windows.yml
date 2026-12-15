@@ -345,6 +345,15 @@ jobs:
           cmake --preset windows-clang "-DCMAKE_CXX_COMPILER=%ProgramFiles%/LLVM/bin/clang-cl.exe" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE=%SOURCE_ADAPTER_FIXTURE% || exit /b 1
           cmake --build --preset windows-clang-release || exit /b 1
           ctest --test-dir ../build/companion --output-on-failure || exit /b 1
+      - name: Build and test LeviLamina companion transport
+        shell: pwsh
+        run: |
+          cmake -S levilamina-companion -B build/levi-companion -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/levi-companion --config Release --parallel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build/levi-companion -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: github.event_name == 'workflow_dispatch' && inputs.source_bridge_test
         with:

@@ -1,0 +1,13 @@
+{
+  "name": "endstone-manager-levi-companion",
+  "entry": "endstone_manager_levi_companion.dll",
+  "version": "1.2.0",
+  "type": "native",
+  "description": "Original Apache-2.0 native LeviLamina companion providing Protocol v2 IPC telemetry and moderation capabilities.",
+  "dependencies": [
+    {
+      "name": "LeviLamina",
+      "version": ">=26.60.14 <27.0.0"
+    }
+  ]
+}

@@ -5,7 +5,11 @@
 class ServerProcess;
 
 inline constexpr char companionSdk[] = "0.11.17";
+#ifdef Q_OS_WIN
 inline constexpr char companionFileName[] = "endstone_manager_bridge.dll";
+#else
+inline constexpr char companionFileName[] = "endstone_manager_bridge.so";
+#endif
 
 enum class CompanionInstallation { Missing, Verified, Untrusted, Damaged, UnsupportedRuntime, UnsafePath };
 

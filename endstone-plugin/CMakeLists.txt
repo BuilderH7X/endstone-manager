@@ -1,16 +1,20 @@
-cmake_minimum_required(VERSION 3.29)
-project(EndstoneManagerBridge VERSION 0.6.0 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.25)
+project(EndstoneManagerBridge VERSION 0.7.0 LANGUAGES CXX)
 
-if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang"
-   OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR NOT CMAKE_GENERATOR MATCHES "^Ninja")
-    message(FATAL_ERROR "The Endstone 0.11.17 bridge requires Windows x64, Ninja, and clang-cl.")
+if(WIN32)
+    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+       OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR NOT CMAKE_GENERATOR MATCHES "^Ninja")
+        message(FATAL_ERROR "The Windows Endstone 0.11.17 bridge requires Windows x64, Ninja, and clang-cl.")
+    endif()
+    set(CMAKE_LINKER_TYPE LLD)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_LINKER_TYPE LLD)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+find_package(Threads REQUIRED)
 include(FetchContent)
 FetchContent_Declare(expected-lite
     GIT_REPOSITORY https://github.com/martinmoene/expected-lite.git
@@ -24,18 +28,31 @@ FetchContent_Declare(json
     GIT_TAG 55f93686c01528224f448c19128836e7df245f72)
 set(JSON_BuildTests OFF CACHE INTERNAL "")
 FetchContent_MakeAvailable(endstone json)
+
 configure_file(src/Version.hpp.in generated/Version.hpp @ONLY)
+
 add_library(bridge_transport OBJECT src/Pipe.cpp)
 target_include_directories(bridge_transport PUBLIC src ../shared)
-target_compile_definitions(bridge_transport PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
-target_link_libraries(bridge_transport PUBLIC nlohmann_json::nlohmann_json bcrypt advapi32)
+target_link_libraries(bridge_transport PUBLIC nlohmann_json::nlohmann_json Threads::Threads)
+if(WIN32)
+    target_compile_definitions(bridge_transport PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+    target_link_libraries(bridge_transport PUBLIC bcrypt advapi32)
+else()
+    target_compile_options(bridge_transport PUBLIC -fPIC -stdlib=libc++)
+    target_link_options(bridge_transport PUBLIC -stdlib=libc++)
+endif()
+
 endstone_add_plugin(manager_bridge src/BridgePlugin.cpp)
 target_include_directories(manager_bridge PRIVATE ../shared "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_compile_options(manager_bridge PRIVATE /W4 /utf-8)
+if(WIN32)
+    target_compile_options(manager_bridge PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(manager_bridge PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 target_link_libraries(manager_bridge PRIVATE bridge_transport)
 
 option(ENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE "Build the isolated source adapter fixture" OFF)
-if(ENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE)
+if(ENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE AND WIN32)
     endstone_add_plugin(manager_source_fixture experimental/SourceBridge.cpp)
     target_compile_options(manager_source_fixture PRIVATE /W4 /utf-8)
 endif()

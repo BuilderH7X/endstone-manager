@@ -30,6 +30,11 @@ public:
     void retry();
     bool telemetryStale() const { return telemetryStale_; }
     bool supports(const QString &capability) const { return state_ == State::Connected && capabilities_.contains(capability); }
+    int protocolVersion() const { return negotiatedVersion_; }
+    QString peerLoader() const { return peerLoader_; }
+    QString peerLoaderVersion() const { return peerLoaderVersion_; }
+    QString peerBdsVersion() const { return peerBdsVersion_; }
+    QString peerCompanionVersion() const { return peerCompanionVersion_; }
     const QJsonObject &snapshot() const { return snapshot_; }
     std::optional<int> onlinePlayers() const { return presence_.online(); }
     const QJsonArray &bans() const { return bans_; }
@@ -74,6 +79,8 @@ private:
     quint64 expectedSequence_ = 1, nextId_ = 0;
     qint64 deadline_ = 0, nextConnect_ = 0, nextHeartbeat_ = 0, lastTelemetry_ = 0;
     QString installationStatus_;
+    QString peerLoader_, peerLoaderVersion_, peerBdsVersion_, peerCompanionVersion_;
+    int negotiatedVersion_ = bridge::version;
     int backoff_ = 250, heartbeat_ = 2500, maxBackoff_ = 8000, requestedInterval_ = 1000;
     bool active_ = false, sentProof_ = false, telemetryStale_ = false;
 };
