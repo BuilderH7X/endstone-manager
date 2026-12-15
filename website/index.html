@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1117">
-  <meta name="description" content="Native desktop management for Minecraft Bedrock servers powered by Endstone.">
+  <meta name="description" content="Native C++20 / Qt 6 desktop management for Minecraft Bedrock servers powered by Endstone and LeviLamina.">
   <title>Endstone Manager</title>
   <link rel="icon" href="assets/favicon.ico">
   <link rel="stylesheet" href="styles.css">
@@ -14,7 +14,8 @@
   <header class="nav">
     <a class="brand" href="#"><img src="assets/icon.webp" alt="" width="34" height="34">Endstone Manager</a>
     <nav aria-label="Main">
-      <a href="surprise.html">Surprise Update</a>
+      <a href="simplicity.html">v1.2.0 Simplicity</a>
+      <a href="surprise.html">v1.1.0 Surprise</a>
       <a href="#features">Features</a>
       <a href="#platforms">Platforms</a>
       <a href="https://github.com/BuilderH7X/endstone-manager">GitHub ↗</a>
@@ -23,41 +24,41 @@
   <main id="main">
     <section class="hero">
       <div class="intro">
-        <p class="eyebrow">Native C++20 / Qt 6 desktop server management</p>
+        <p class="eyebrow">v1.2.0 · The Simplicity Update · Native C++20 / Qt 6</p>
         <h1>Your server.<br>Your world.<br><em>Your control.</em></h1>
-        <p>Manage Minecraft Bedrock servers powered by Endstone. See what happens in real time, review Optimizer reports, automate maintenance, and back up the world while it’s running.</p>
+        <p>Beginner-friendly Minecraft Bedrock server management without sacrificing native speed. Simplified 8-page workspace, card-based Marketplace &amp; content management, visual configuration, Network Doctor, per-core telemetry, and live backups.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/BuilderH7X/endstone-manager/releases/latest">Download</a>
-          <a class="secondary" href="surprise.html">What’s new in v1.1.0</a>
+          <a class="primary" href="https://github.com/BuilderH7X/endstone-manager/releases/latest">Download v1.2.0</a>
+          <a class="secondary" href="simplicity.html">What’s new in v1.2.0</a>
         </div>
       </div>
       <figure class="hero-window">
-        <img src="assets/dashboard.webp" alt="Endstone Manager dashboard showing measured Bedrock server TPS, MSPT, CPU and memory" width="1600" height="900" fetchpriority="high">
-        <figcaption>Live telemetry from a Bedrock integration server</figcaption>
+        <img src="assets/simplicity-dashboard.png" alt="Endstone Manager v1.2.0 dashboard with eight-destination sidebar and telemetry cards" width="1080" height="720" fetchpriority="high">
+        <figcaption>Endstone Manager v1.2.0 — The Simplicity Update workspace</figcaption>
       </figure>
     </section>
     <section class="section" id="features">
-      <h2>Run the server from one workspace</h2>
+      <h2>Everything your Bedrock server needs in eight destinations</h2>
       <div class="cards">
-        <article><img src="assets/console.webp" alt="" loading="lazy" width="800" height="480"><h3>See what’s running</h3><p>Search the live console, export logs, and monitor the server’s CPU, memory, and gameplay measurements.</p></article>
-        <article><img src="assets/addons.webp" alt="" loading="lazy" width="800" height="480"><h3>Manage your content</h3><p>Review plugins and add-on dependencies, manage worlds, and edit server files in the desktop app.</p></article>
-        <article><img src="assets/backup.webp" alt="" loading="lazy" width="800" height="480"><h3>Back up without a restart</h3><p>Schedule active-world database backups and inspect verification, retention, and recovery history.</p></article>
+        <article><img src="assets/simplicity-marketplace.png" alt="Unified Content and Native Marketplace card grid" loading="lazy" width="1080" height="720"><h3>Discover &amp; install as cards</h3><p>Search LeviMC, GitHub Releases, CurseForge, Bedrinth, and MCPEDL links, inspect compatibility, and hide built-in BDS packs automatically.</p></article>
+        <article><img src="assets/simplicity-configuration.png" alt="Visual Server Configuration workspace" loading="lazy" width="1080" height="720"><h3>Visual configuration &amp; setup</h3><p>Edit <code>server.properties</code>, NetherNet fields, performance presets, and game rules inline, or launch with the 8-step Create Server Wizard and Network Doctor.</p></article>
+        <article><img src="assets/simplicity-performance.png" alt="Performance and Multicore Telemetry workspace" loading="lazy" width="1080" height="720"><h3>Real telemetry &amp; backups</h3><p>Track true 250 ms TPS/MSPT, per-core CPU usage, Lag Incidents, live Endstone LevelDB snapshots, and staged cross-loader migrations.</p></article>
       </div>
-      <p class="muted">Feature cards use controlled test fixtures. <a href="https://github.com/BuilderH7X/endstone-manager/tree/main/docs/showcase">View the gallery and demonstrations ↗</a></p>
+      <p class="muted">Screenshots come from controlled automated fixtures. <a href="https://github.com/BuilderH7X/endstone-manager/tree/main/docs/showcase">View full showcase documentation ↗</a></p>
     </section>
     <section class="section split" id="platforms">
-      <div><h2>Available for Windows and Linux</h2><p>Use the Windows x64 installer or portable ZIP, or extract the Linux x86-64 package and register its desktop launcher.</p><p>Real TPS, MSPT, and player administration currently use the Windows companion for Endstone 0.11.17 and Bedrock 26.70.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/compatibility.md">View compatibility ↗</a></div>
-      <div><h2>Get your first server online</h2><ol><li>Download and launch Endstone Manager.</li><li>Choose Quick Setup or import a server.</li><li>Start the server and watch the console.</li></ol><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/installation.md">Installation and upgrades ↗</a></div>
+      <div><h2>Windows x64 &amp; Linux x86-64</h2><p>Includes native Windows Named Pipe and hardened Linux <code>AF_UNIX</code> Endstone companions (Protocol v1/v2), Windows LeviLamina support with reviewed Lip execution, and standalone installers/portable packages.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/compatibility.md">View compatibility matrix ↗</a></div>
+      <div><h2>Get online fast</h2><ol><li>Download Endstone Manager v1.2.0.</li><li>Run the guided Create Server Wizard or import your existing folder.</li><li>Run Network Doctor to check ports, firewall, and NetherNet settings.</li></ol><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/installation.md">Installation &amp; upgrade guide ↗</a></div>
     </section>
     <section class="section split">
-      <div><h2>65,000 console entries</h2><p>The Phase 9 Windows fixture processed a 65,000-entry burst in 736 ms with monitoring enabled. Timing comes from an offscreen benchmark.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/phase10.md#verification">See validation and benchmark conditions ↗</a></div>
-      <div><h2>Learn or contribute</h2><p>Read the documentation, report an issue, or help improve the desktop manager.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/CONTRIBUTING.md">Contribution guide ↗</a></div>
+      <div><h2>Measured native performance</h2><p>Whole-application Phase 10 optimizations cut 3-server working set to 54.0–54.3 MiB, startup to 45 ms (1,000 ms matched) and 65,000-row console burst to 516 ms with zero drops.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/docs/v1.2.0-final-validation.md">See final validation benchmarks ↗</a></div>
+      <div><h2>Twelve languages &amp; open source</h2><p>Synchronized localization across English, Arabic (RTL), French, German, Spanish, Italian, Portuguese (Brazil), Russian, Japanese, Korean, Simplified Chinese, and Traditional Chinese.</p><a href="https://github.com/BuilderH7X/endstone-manager/blob/main/CONTRIBUTING.md">Contribution guide ↗</a></div>
     </section>
     <section class="section faq">
       <h2>Common questions</h2>
-      <details><summary>Can I back up a running server?</summary><p>Yes. Choose an active-world database backup. Restore the database into its existing world while the server is stopped.</p></details>
-      <details><summary>Does the app upload my data?</summary><p>Server files and diagnostic bundles are stored locally. Quick Setup contacts upstream download sites, and update checks read public GitHub Releases metadata.</p></details>
-      <details><summary>Where can I report a problem?</summary><p>Use the project’s issue form. Review any diagnostics before sharing them.</p><a href="https://github.com/BuilderH7X/endstone-manager/issues/new/choose">Report a problem ↗</a></details>
+      <details><summary>Can I back up a running server?</summary><p>Yes on Endstone servers using verified hold/query/resume coordination. On LeviLamina, live hot database backups stay disabled until safe hold semantics are proven — use the offline backup workflow safely.</p></details>
+      <details><summary>Can I run unmodified LeviLamina DLLs on Endstone?</summary><p>No — unmodified third-party LeviLamina DLLs remain disabled and rejected for safety until BDS version, allocator, STL ABI, and hook boundaries align.</p></details>
+      <details><summary>Where can I report an issue?</summary><p>Use the project’s GitHub issue form and attach a sanitized F12 diagnostics bundle after reviewing it.</p><a href="https://github.com/BuilderH7X/endstone-manager/issues/new/choose">Report a problem ↗</a></details>
     </section>
   </main>
   <footer>Maintained by BuilderH7X and contributors · <a href="https://github.com/BuilderH7X/endstone-manager/blob/main/LICENSE">Apache 2.0 source</a> · <a href="https://github.com/BuilderH7X/endstone-manager/blob/main/BRANDING.md">Brand terms</a></footer>

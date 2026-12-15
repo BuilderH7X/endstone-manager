@@ -151,9 +151,11 @@ if(WIN32)
 endif()
 target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_VERSION="${PROJECT_VERSION}")
 if(MSVC)
-    target_compile_options(EndstoneManager PRIVATE /W4 /utf-8)
+    target_compile_options(EndstoneManager PRIVATE /W4 /utf-8 /Oi /Gy)
+    target_link_options(EndstoneManager PRIVATE $<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>)
 else()
-    target_compile_options(EndstoneManager PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(EndstoneManager PRIVATE -Wall -Wextra -Wpedantic $<$<CONFIG:Release>:-ffunction-sections;-fdata-sections>)
+    target_link_options(EndstoneManager PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections>)
 endif()
 
 qt_add_resources(EndstoneManager "interface"

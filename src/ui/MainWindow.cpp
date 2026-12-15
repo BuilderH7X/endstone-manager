@@ -282,9 +282,9 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         confirmForceStop(server);
     });
 
+    applyAppearance();
     navigate(Page::Dashboard);
     observeCompanion();
-    applyAppearance();
 
     if (dataDirectory.isEmpty() && !Diagnostics::safeMode() && manager_.error().isEmpty()
         && !settings_.value("onboarding/seen", false).toBool()
@@ -449,6 +449,7 @@ QWidget *MainWindow::makePage(Page page)
             dialog->open();
         };
         dashboard_->setServer(manager_.active());
+        dashboard_->setAppearance(theme_, animationsEnabled());
         scroll->setWidget(dashboard_);
         return scroll;
     }
@@ -681,12 +682,30 @@ void MainWindow::applyAppearance()
     const auto profile = settings_.value("appearance/effectsProfile", "balanced").toString();
     particleCount_ = profile == "minimal" ? 0 : profile == "cinematic" ? 32 : profile == "extreme" ? 48 : 20;
     if (!settings_.value("appearance/particles", true).toBool()) particleCount_ = 0;
-    theme_ = Theme::make(light_);
-    theme_.gradients = settings_.value("appearance/gradients", true).toBool()
+
+    const bool useGradients = settings_.value("appearance/gradients", true).toBool()
         && !lowResource_ && !Diagnostics::safeMode();
-    theme_.artwork = settings_.value("appearance/artwork", true).toBool()
+    const bool useArtwork = settings_.value("appearance/artwork", true).toBool()
         && !lowResource_ && !Diagnostics::safeMode();
     const auto accent = settings_.value("appearance/accent").toString();
+    const bool anim = animationsEnabled();
+    const QString appearanceKey = QStringLiteral("%1|%2|%3|%4|%5")
+        .arg(light_ ? '1' : '0')
+        .arg(useGradients ? '1' : '0')
+        .arg(useArtwork ? '1' : '0')
+        .arg(accent)
+        .arg(anim ? '1' : '0');
+    if (lastAppearanceKey_ == appearanceKey) {
+        if (settingsDialog_) theme_.apply(settingsDialog_);
+        if (filesDialog_) theme_.apply(filesDialog_);
+        updateStatus();
+        return;
+    }
+    lastAppearanceKey_ = appearanceKey;
+
+    theme_ = Theme::make(light_);
+    theme_.gradients = useGradients;
+    theme_.artwork = useArtwork;
     if (accent == "blue" || accent == "purple") {
         theme_.accent = accent == "blue" ? theme_.info : QColor(light_ ? "#6940A0" : "#A994F5");
         theme_.hoverAccent = theme_.accent.lighter(112);
@@ -698,16 +717,16 @@ void MainWindow::applyAppearance()
     minimize_->setIcon(interfaceIcon("minimize", theme_.muted));
     close_->setIcon(interfaceIcon("close", theme_.muted));
     updateMaximizeButton();
-    sidebar_->setAppearance(theme_, animationsEnabled());
-    if (dashboard_) dashboard_->setAppearance(theme_, animationsEnabled());
-    if (console_) console_->setAppearance(theme_, animationsEnabled());
-    if (serversPage_) serversPage_->setAppearance(theme_, animationsEnabled());
+    sidebar_->setAppearance(theme_, anim);
+    if (dashboard_) dashboard_->setAppearance(theme_, anim);
+    if (console_) console_->setAppearance(theme_, anim);
+    if (serversPage_) serversPage_->setAppearance(theme_, anim);
     if (auto *players = static_cast<PlayersPage *>(pages_[static_cast<int>(Page::Players)]))
-        players->setAppearance(theme_, animationsEnabled());
-    if (perfWorkspace_) perfWorkspace_->setAppearance(theme_, animationsEnabled());
-    if (contentWorkspace_) contentWorkspace_->setAppearance(theme_, animationsEnabled());
-    if (configWorkspace_) configWorkspace_->setAppearance(theme_, animationsEnabled());
-    if (worldsWorkspace_) worldsWorkspace_->setAppearance(theme_, animationsEnabled());
+        players->setAppearance(theme_, anim);
+    if (perfWorkspace_) perfWorkspace_->setAppearance(theme_, anim);
+    if (contentWorkspace_) contentWorkspace_->setAppearance(theme_, anim);
+    if (configWorkspace_) configWorkspace_->setAppearance(theme_, anim);
+    if (worldsWorkspace_) worldsWorkspace_->setAppearance(theme_, anim);
     updateStatus();
 }
 

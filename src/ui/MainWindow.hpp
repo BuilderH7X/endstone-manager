@@ -98,6 +98,7 @@ private:
     ServerProcess::State feedbackState_ = ServerProcess::State::Offline;
     bool restartFeedback_ = false;
     int particleCount_ = 20;
+    QString lastAppearanceKey_;
     Dashboard *dashboard_ = nullptr;
     ConsolePage *console_ = nullptr;
     ServersPage *serversPage_ = nullptr;
