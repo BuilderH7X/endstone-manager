@@ -31,6 +31,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -251,9 +252,9 @@ QWidget *MarketplacePage::buildCatalogView()
     installedOnly_ = new QCheckBox(tr("Installed"), page);
     installedOnly_->setObjectName("marketplaceInstalledOnly");
 
-    filterBar->addWidget(providerFilter_);
+    providerFilter_->hide();
+    categoryFilter_->hide();
     filterBar->addWidget(kindFilter_);
-    filterBar->addWidget(categoryFilter_);
     filterBar->addWidget(sortCombo_);
     filterBar->addWidget(compatibleOnly_);
     filterBar->addWidget(installedOnly_);
@@ -303,16 +304,42 @@ QWidget *MarketplacePage::buildCatalogView()
     cfInlineKeyEdit_->setObjectName("curseForgeInlineApiKeyEdit");
     cfInlineKeyEdit_->setEchoMode(QLineEdit::Password);
     cfInlineKeyEdit_->setPlaceholderText(tr("Paste CurseForge v1 x-api-key…"));
+    cfTestKeyBtn_ = new ActionButton(tr("Test Connection"), "restart", false);
+    cfTestKeyBtn_->setObjectName("curseForgeTestKeyBtn");
     cfSaveKeyBtn_ = new ActionButton(tr("Save & Connect"), "start", true);
     cfSaveKeyBtn_->setObjectName("curseForgeSaveKeyBtn");
     cfGetKeyBtn_ = new ActionButton(tr("Get API Key…"), "search", false);
     cfGetKeyBtn_->setObjectName("curseForgeGetKeyBtn");
     cfRow->addWidget(cfInlineKeyEdit_, 1);
+    cfRow->addWidget(cfTestKeyBtn_);
     cfRow->addWidget(cfSaveKeyBtn_);
     cfRow->addWidget(cfGetKeyBtn_);
     cfLayout->addLayout(cfRow);
+    cfTestStatus_ = label({}, "caption", curseForgeSetupPanel_);
+    cfTestStatus_->setObjectName("curseForgeTestStatus");
+    cfTestStatus_->setWordWrap(true);
+    cfTestStatus_->hide();
+    cfLayout->addWidget(cfTestStatus_);
     layout->addWidget(curseForgeSetupPanel_);
 
+    connect(cfTestKeyBtn_, &QPushButton::clicked, this, [this] {
+        const QString key = cfInlineKeyEdit_->text().trimmed();
+        if (key.isEmpty()) {
+            cfTestStatus_->setText(tr("Enter a personal CurseForge v1 x-api-key to test."));
+            cfTestStatus_->show();
+            return;
+        }
+        cfTestKeyBtn_->setEnabled(false);
+        cfTestStatus_->setText(tr("Testing CurseForge API key…"));
+        cfTestStatus_->show();
+        service_.testCurseForgeKey(key, this, [this](bool ok, const QString &message) {
+            if (cfTestKeyBtn_) cfTestKeyBtn_->setEnabled(true);
+            if (cfTestStatus_) {
+                cfTestStatus_->setText(ok ? tr("✓ %1").arg(message) : tr("✗ %1").arg(message));
+                cfTestStatus_->show();
+            }
+        });
+    });
     connect(cfSaveKeyBtn_, &QPushButton::clicked, this, [this] {
         const QString key = cfInlineKeyEdit_->text().trimmed();
         if (key.isEmpty()) return;
@@ -321,6 +348,7 @@ QWidget *MarketplacePage::buildCatalogView()
         service_.saveConfig(cfg);
         service_.setProviderEnabled(ProviderId::CurseForge, true);
         cfInlineKeyEdit_->clear();
+        if (cfTestStatus_) cfTestStatus_->hide();
         updateProviderBanner();
         refresh(true);
     });
@@ -463,7 +491,16 @@ QWidget *MarketplacePage::buildDetailView()
     auto *navBar = new QHBoxLayout;
     backBtn_ = new ActionButton(tr("Back to results"), "chevron");
     backBtn_->setObjectName("marketplaceDetailBack");
-    connect(backBtn_, &QPushButton::clicked, this, [this] { stack_->setCurrentWidget(catalogView_); });
+    connect(backBtn_, &QPushButton::clicked, this, [this] {
+        stack_->setCurrentWidget(catalogView_);
+        if (cardsScroll_ && cardsScroll_->verticalScrollBar()) {
+            const int savedPos = catalogScrollPos_;
+            QTimer::singleShot(0, this, [this, savedPos] {
+                if (cardsScroll_ && cardsScroll_->verticalScrollBar())
+                    cardsScroll_->verticalScrollBar()->setValue(savedPos);
+            });
+        }
+    });
     navBar->addWidget(backBtn_);
     navBar->addStretch();
     outer->addLayout(navBar);
@@ -513,6 +550,14 @@ QWidget *MarketplacePage::buildDetailView()
     detailNotice_ = new InlineNotice(NoticeTone::Info, body);
     detailNotice_->setObjectName("marketplaceDetailNotice");
     layout->addWidget(detailNotice_);
+
+    detailCompatSection_ = new ExpandableSection(tr("Compatibility review & metadata"), false, body);
+    detailCompatSection_->setObjectName("marketplaceDetailCompatSection");
+    detailCompatInfo_ = label({}, "caption", detailCompatSection_);
+    detailCompatInfo_->setWordWrap(true);
+    detailCompatInfo_->setTextFormat(Qt::PlainText);
+    detailCompatSection_->bodyLayout()->addWidget(detailCompatInfo_);
+    layout->addWidget(detailCompatSection_);
 
     auto *installCard = panel("card");
     auto *installLayout = new QVBoxLayout(installCard);
@@ -578,22 +623,7 @@ QWidget *MarketplacePage::buildDetailView()
     outer->addWidget(scroll, 1);
 
     connect(releaseCombo_, &QComboBox::currentIndexChanged, this, [this] {
-        const auto *server = manager_.active();
-        const int rIdx = releaseCombo_->currentIndex();
-        const MarketplaceRelease *rel = (rIdx >= 0 && rIdx < activeDetail_.releases.size())
-            ? &activeDetail_.releases.at(rIdx) : nullptr;
-        const auto compat = evaluateCompatibility(activeDetail_, rel, server ? &server->definition() : nullptr, installedPackageIds_);
-        detailCompatBadge_->setBadge(compat.badgeText, compatibilityTone(compat.status));
-        detailCompatBadge_->setAppearance(theme_);
-        if (rel) {
-            const QString shaText = rel->publisherSha256.isEmpty()
-                ? tr("Publisher SHA-256 not provided (local archive inspection runs before install)")
-                : tr("Publisher SHA-256 provided (%1…)").arg(QString::fromLatin1(rel->publisherSha256.toHex()).left(12));
-            const QString sizeText = rel->fileSizeBytes > 0 ? formatBytes(quint64(rel->fileSizeBytes)) : tr("Unknown size");
-            releaseInfo_->setText(tr("Version: %1 · File: %2 · %3 · %4")
-                .arg(rel->version, rel->fileName.isEmpty() ? tr("Package") : rel->fileName, sizeText, shaText));
-            detailChangelog_->setPlainText(rel->changelog.isEmpty() ? tr("No release changelog provided by author.") : rel->changelog);
-        }
+        renderDetails(false);
     });
     connect(primaryInstallBtn_, &QPushButton::clicked, this, [this] {
         const int rIdx = releaseCombo_->currentIndex();
@@ -915,7 +945,8 @@ void MarketplacePage::rebuildCards()
 
     for (int i = start; i < end; ++i) {
         const auto &item = filtered_.at(i);
-        const MarketplaceRelease *firstRel = item.releases.isEmpty() ? nullptr : &item.releases.first();
+        const int bestRelIdx = selectBestCompatibleRelease(item, def, installedPackageIds_);
+        const MarketplaceRelease *firstRel = bestRelIdx >= 0 ? &item.releases.at(bestRelIdx) : nullptr;
         const auto compat = evaluateCompatibility(item, firstRel, def, installedPackageIds_);
         const auto inst = matchInstalledContent(item, def, receipts_, pluginVersions_, packVersions_, lipVersions_);
 
@@ -1047,14 +1078,16 @@ void MarketplacePage::rebuildCards()
 
 void MarketplacePage::openDetails(const MarketplaceListing &listing)
 {
+    if (cardsScroll_ && cardsScroll_->verticalScrollBar())
+        catalogScrollPos_ = cardsScroll_->verticalScrollBar()->value();
     activeDetail_ = listing;
     stack_->setCurrentWidget(detailView_);
-    renderDetails();
+    renderDetails(true);
     if (listing.provider == ProviderId::LeviMc || listing.provider == ProviderId::Bedrinth)
         service_.loadDetails(listing);
 }
 
-void MarketplacePage::renderDetails()
+void MarketplacePage::renderDetails(bool selectBestRelease)
 {
     const auto &l = activeDetail_;
     const auto *server = manager_.active();
@@ -1081,6 +1114,7 @@ void MarketplacePage::renderDetails()
     detailProviderBadge_->setBadge(providerDisplayName(l.provider), NoticeTone::Info);
     detailProviderBadge_->setAppearance(theme_);
 
+    int selectedRelIdx = releaseCombo_->currentIndex();
     {
         const QSignalBlocker block(releaseCombo_);
         releaseCombo_->clear();
@@ -1092,9 +1126,17 @@ void MarketplacePage::renderDetails()
                 labelText += tr(" (prerelease)");
             releaseCombo_->addItem(labelText, rel.id);
         }
+        if (!l.releases.isEmpty()) {
+            if (selectBestRelease || selectedRelIdx < 0 || selectedRelIdx >= l.releases.size())
+                selectedRelIdx = qMax(0, selectBestCompatibleRelease(l, def, installedPackageIds_));
+            releaseCombo_->setCurrentIndex(selectedRelIdx);
+        } else {
+            selectedRelIdx = -1;
+        }
     }
 
-    const MarketplaceRelease *rel = l.releases.isEmpty() ? nullptr : &l.releases.first();
+    const MarketplaceRelease *rel = (selectedRelIdx >= 0 && selectedRelIdx < l.releases.size())
+        ? &l.releases.at(selectedRelIdx) : nullptr;
     const auto compat = evaluateCompatibility(l, rel, def, installedPackageIds_);
     detailCompatBadge_->setBadge(compat.badgeText, compatibilityTone(compat.status));
     detailCompatBadge_->setAppearance(theme_);
@@ -1113,6 +1155,35 @@ void MarketplacePage::renderDetails()
     detailNotice_->setNotice(compatibilityTone(compat.status), compat.badgeText, compat.reason);
     detailNotice_->setAppearance(theme_, animated_);
     detailNotice_->show();
+
+    if (detailCompatInfo_) {
+        const QString serverVer = def && !def->minecraft.isEmpty() ? def->minecraft : tr("Unknown");
+        const QString loaderName = !def ? tr("None selected")
+            : !def->leviLamina.isEmpty() ? tr("LeviLamina %1").arg(def->leviLamina)
+            : !def->endstone.isEmpty() ? tr("Endstone %1").arg(def->endstone)
+            : tr("Bedrock Dedicated Server");
+        const QString minV = rel && !rel->minBedrockVersion.isEmpty() ? rel->minBedrockVersion : l.minBedrockVersion;
+        const QString maxV = rel && !rel->maxBedrockVersion.isEmpty() ? rel->maxBedrockVersion : l.maxBedrockVersion;
+        const QStringList tested = rel && !rel->bedrockVersions.isEmpty() ? rel->bedrockVersions : l.supportedBedrockVersions;
+        const QString nextAction = !compat.installable
+            ? (rel && rel->downloadMode == DownloadMode::ExternalBrowserOnly
+                ? tr("Open Provider Website, download the package, and import it in Add-on Manager.")
+                : tr("Select a compatible release candidate or matching server loader."))
+            : (compat.status == CompatibilityStatus::RequiresExperimental
+                ? tr("Download & Install, then enable matching Experimental / Beta APIs in Configuration if needed.")
+                : tr("Safe to proceed with Download & Install or local Add-on Manager inspection."));
+        QStringList reviewLines{
+            tr("Installed BDS Version: %1").arg(serverVer),
+            tr("Selected Server Loader: %1").arg(loaderName),
+            tr("Content Type: %1").arg(contentKindLabel(l.kind)),
+            tr("Minimum Engine Version: %1%2").arg(minV.isEmpty() ? tr("Unspecified") : minV,
+                maxV.isEmpty() ? QString{} : tr(" · Max: %1").arg(maxV)),
+            tr("Provider Tested Versions: %1").arg(tested.isEmpty() ? tr("Unspecified") : tested.join(", ")),
+            tr("Assessment Reason: %1").arg(compat.reason),
+            tr("Recommended Action: %1").arg(nextAction)
+        };
+        detailCompatInfo_->setText(reviewLines.join('\n'));
+    }
 
     detailDescription_->setPlainText(l.fullDescription.isEmpty() ? l.summary : l.fullDescription);
     if (rel) {
@@ -1410,7 +1481,7 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
     lastRenderSignature_.clear();
     for (auto *btn : {refreshBtn_, addRepoBtn_, downloadsBtn_, settingsBtn_, backBtn_,
                       primaryInstallBtn_, openProviderBtn_, importFallbackBtn_,
-                      cfSaveKeyBtn_, cfGetKeyBtn_, externalPortalOpenBtn_, externalPortalImportBtn_}) {
+                      cfTestKeyBtn_, cfSaveKeyBtn_, cfGetKeyBtn_, externalPortalOpenBtn_, externalPortalImportBtn_}) {
         if (btn) btn->setAppearance(theme, animated);
     }
     for (auto *pill : providerPills_) {
@@ -1421,6 +1492,7 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
     }
     if (providerNotice_) providerNotice_->setAppearance(theme, animated);
     if (detailNotice_) detailNotice_->setAppearance(theme, animated);
+    if (detailCompatSection_) detailCompatSection_->setAppearance(theme);
     if (emptyState_) emptyState_->setAppearance(theme, animated);
     if (detailProviderBadge_) detailProviderBadge_->setAppearance(theme);
     if (detailCompatBadge_) detailCompatBadge_->setAppearance(theme);

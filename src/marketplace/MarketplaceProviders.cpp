@@ -1243,8 +1243,9 @@ QList<MarketplaceListing> MarketplaceService::filterAndSort(
                 continue;
 
             if (query.compatibleOnly) {
-                const MarketplaceRelease *firstRel = item.releases.isEmpty() ? nullptr : &item.releases.first();
-                const auto compat = evaluateCompatibility(item, firstRel, server, installedPackages);
+                const int bestIdx = selectBestCompatibleRelease(item, server, installedPackages);
+                const MarketplaceRelease *bestRel = bestIdx >= 0 ? &item.releases.at(bestIdx) : nullptr;
+                const auto compat = evaluateCompatibility(item, bestRel, server, installedPackages);
                 if (compat.status == CompatibilityStatus::Incompatible)
                     continue;
             }
@@ -1305,6 +1306,43 @@ void MarketplaceService::clearAllCaches()
 {
     metadataCache_.clearAll();
     thumbnailCache_.clearAll();
+}
+
+void MarketplaceService::testCurseForgeKey(
+    const QString &apiKey, QObject *owner, std::function<void(bool ok, const QString &message)> done)
+{
+    const QString trimmed = apiKey.trimmed();
+    if (trimmed.isEmpty()) {
+        if (done) done(false, trP("Enter your personal CurseForge x-api-key first."));
+        return;
+    }
+    AsyncHttpTransport transport = customTransport_
+        ? customTransport_
+        : [this](const HttpRequest &req, QObject *o, HttpCallback cb) { defaultHttpGet(req, o, std::move(cb)); };
+
+    HttpRequest req;
+    req.url = QUrl(QStringLiteral("https://api.curseforge.com/v1/categories?gameId=78022"));
+    req.headers = {
+        {QByteArrayLiteral("x-api-key"), trimmed.toUtf8()},
+        {QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json")}
+    };
+    req.timeoutMs = 10000;
+
+    transport(req, owner ? owner : this, [done = std::move(done)](const HttpResponse &resp) mutable {
+        if (!done) return;
+        if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty()) {
+            done(true, trP("Connected to CurseForge v1 Bedrock API."));
+        } else if (resp.statusCode == 401 || resp.statusCode == 403) {
+            done(false, trP("Authentication rejected (HTTP %1). Verify your CurseForge x-api-key.").arg(resp.statusCode));
+        } else if (resp.statusCode == 429) {
+            done(false, trP("Rate-limited by CurseForge API (HTTP 429). Retry shortly."));
+        } else {
+            const QString err = resp.error.isEmpty()
+                ? trP("HTTP %1").arg(resp.statusCode)
+                : redactCredentials(resp.error);
+            done(false, trP("CurseForge connection failed: %1").arg(err));
+        }
+    });
 }
 
 void MarketplaceService::cancelAll()

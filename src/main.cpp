@@ -41,7 +41,7 @@ int runPhase15CompanionLip();
 int runPhase16CompatibilityBridge();
 int runPhase17AdvancedManagement();
 int runPhase18Stage1Fixes();
-int runPhase19Stage2ContentRepair();
+int runPhase19Stage2ContentRepair(const QString &screenshotDir = {});
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -204,8 +204,10 @@ int main(int argc, char *argv[])
         return runPhase17AdvancedManagement();
     if (arguments.value(1) == "--stage1-test")
         return runPhase18Stage1Fixes();
-    if (arguments.value(1) == "--stage2-test")
-        return runPhase19Stage2ContentRepair();
+    if (arguments.value(1) == "--stage2-test") {
+        const int ssIdx = arguments.indexOf(QStringLiteral("--stage2-screenshots"));
+        return runPhase19Stage2ContentRepair(ssIdx >= 0 ? arguments.value(ssIdx + 1) : QString{});
+    }
 #endif
 
     const QSettings settings;

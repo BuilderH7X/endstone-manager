@@ -8,6 +8,8 @@
 #include "ui/pages/LeviCataloguePage.hpp"
 #include "ui/pages/MarketplacePage.hpp"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -187,17 +189,36 @@ QWidget *ContentWorkspace::buildExtensionsView()
         repairBtn->setObjectName(QStringLiteral("repairExtension_%1").arg(desc.key));
         diagBtn->setObjectName(QStringLiteral("diagExtension_%1").arg(desc.key));
 
+        status->setWordWrap(true);
         card->addAction(badge);
         card->addAction(status);
-        card->addAction(open);
-        card->addAction(change);
-        card->addAction(settingsBtn);
-        card->addAction(refreshBtn);
-        card->addAction(clearCacheBtn);
-        card->addAction(repairBtn);
-        card->addAction(diagBtn);
-        if (remove)
-            card->addAction(remove);
+        if (auto *cardLayout = qobject_cast<QVBoxLayout *>(card->layout())) {
+            auto *btnBar = new QWidget(card);
+            auto *btnRow = new QHBoxLayout(btnBar);
+            btnRow->setContentsMargins(0, 4, 0, 0);
+            btnRow->setSpacing(6);
+            btnRow->addWidget(open);
+            btnRow->addWidget(change);
+            btnRow->addWidget(settingsBtn);
+            btnRow->addWidget(refreshBtn);
+            btnRow->addWidget(clearCacheBtn);
+            btnRow->addWidget(repairBtn);
+            btnRow->addWidget(diagBtn);
+            if (remove)
+                btnRow->addWidget(remove);
+            btnRow->addStretch();
+            cardLayout->addWidget(btnBar);
+        } else {
+            card->addAction(open);
+            card->addAction(change);
+            card->addAction(settingsBtn);
+            card->addAction(refreshBtn);
+            card->addAction(clearCacheBtn);
+            card->addAction(repairBtn);
+            card->addAction(diagBtn);
+            if (remove)
+                card->addAction(remove);
+        }
         layout->addWidget(card);
 
         ExtensionWidgets widgets;
@@ -292,6 +313,12 @@ QWidget *ContentWorkspace::buildExtensionsView()
             view->setReadOnly(true);
             dl->addWidget(view, 1);
             auto *bb = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+            auto *copyBtn = bb->addButton(tr("Copy Sanitized Report"), QDialogButtonBox::ActionRole);
+            connect(copyBtn, &QPushButton::clicked, &dlg, [report, copyBtn] {
+                if (auto *cb = QApplication::clipboard())
+                    cb->setText(report);
+                copyBtn->setText(tr("Copied"));
+            });
             connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
             dl->addWidget(bb);
             dlg.exec();

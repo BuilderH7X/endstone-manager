@@ -40,6 +40,11 @@ CompatibilityResult evaluateCompatibility(
     const ServerDefinition *server,
     const QStringList &installedPackageIds = {});
 
+int selectBestCompatibleRelease(
+    const MarketplaceListing &listing,
+    const ServerDefinition *server,
+    const QStringList &installedPackageIds = {});
+
 QList<ResolvedDependency> resolveDependencies(
     const MarketplaceListing &listing,
     const MarketplaceRelease *release,

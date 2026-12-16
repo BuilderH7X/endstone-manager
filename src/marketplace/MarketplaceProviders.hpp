@@ -108,6 +108,8 @@ public:
                 const QStringList &installedPackages, const QHash<QString, QString> &pluginVersions,
                 const QHash<QString, QString> &packVersions, const QHash<QString, QString> &lipVersions);
     void loadDetails(const MarketplaceListing &listing);
+    void testCurseForgeKey(const QString &apiKey, QObject *owner,
+                           std::function<void(bool ok, const QString &message)> done);
 
     QList<MarketplaceListing> filterAndSort(
         const MarketplaceQuery &query,

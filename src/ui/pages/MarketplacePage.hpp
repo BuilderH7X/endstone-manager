@@ -13,6 +13,7 @@
 class ActionButton;
 class ContentCard;
 class EmptyState;
+class ExpandableSection;
 class InlineNotice;
 class QCheckBox;
 class QComboBox;
@@ -69,7 +70,7 @@ private:
     void updateProviderBanner();
     void updateGuidedPanels();
     void openDetails(const marketplace::MarketplaceListing &listing);
-    void renderDetails();
+    void renderDetails(bool selectBestRelease = false);
     void installSelectedRelease();
     void reviewLipPlan();
     void openSettingsDialog();
@@ -87,6 +88,7 @@ private:
     int currentPage_ = 0;
     int columns_ = 2;
     quint64 installedSnapshotGen_ = 0;
+    int catalogScrollPos_ = 0;
     QString installedSnapshotServerId_;
     QString lastRenderSignature_;
 
@@ -114,7 +116,9 @@ private:
     QFrame *curseForgeSetupPanel_ = nullptr;
     QLineEdit *cfInlineKeyEdit_ = nullptr;
     ActionButton *cfSaveKeyBtn_ = nullptr;
+    ActionButton *cfTestKeyBtn_ = nullptr;
     ActionButton *cfGetKeyBtn_ = nullptr;
+    QLabel *cfTestStatus_ = nullptr;
     QFrame *externalPortalPanel_ = nullptr;
     QLabel *externalPortalTitle_ = nullptr;
     QLabel *externalPortalBody_ = nullptr;
@@ -139,6 +143,8 @@ private:
     StatusBadge *detailCompatBadge_ = nullptr;
     StatusBadge *detailInstallBadge_ = nullptr;
     InlineNotice *detailNotice_ = nullptr;
+    ExpandableSection *detailCompatSection_ = nullptr;
+    QLabel *detailCompatInfo_ = nullptr;
     QComboBox *releaseCombo_ = nullptr;
     QLabel *releaseInfo_ = nullptr;
     QPlainTextEdit *detailDescription_ = nullptr;

@@ -396,6 +396,39 @@ CompatibilityResult evaluateCompatibility(
     return res;
 }
 
+int selectBestCompatibleRelease(
+    const MarketplaceListing &listing,
+    const ServerDefinition *server,
+    const QStringList &installedPackageIds)
+{
+    if (listing.releases.isEmpty())
+        return -1;
+    const auto rank = [](CompatibilityStatus s) -> int {
+        switch (s) {
+        case CompatibilityStatus::Compatible: return 7;
+        case CompatibilityStatus::CompatibleWithWarnings: return 6;
+        case CompatibilityStatus::RequiresExperimental: return 5;
+        case CompatibilityStatus::NotTestedOnVersion: return 4;
+        case CompatibilityStatus::UnknownCompatibility: return 3;
+        case CompatibilityStatus::DependencyRequired: return 2;
+        case CompatibilityStatus::ManualReviewRequired: return 1;
+        case CompatibilityStatus::Incompatible:
+        default: return 0;
+        }
+    };
+    int bestIndex = 0;
+    int bestRank = -1;
+    for (int i = 0; i < listing.releases.size(); ++i) {
+        const auto compat = evaluateCompatibility(listing, &listing.releases.at(i), server, installedPackageIds);
+        const int r = rank(compat.status);
+        if (r > bestRank) {
+            bestRank = r;
+            bestIndex = i;
+        }
+    }
+    return bestIndex;
+}
+
 QList<ResolvedDependency> resolveDependencies(
     const MarketplaceListing &listing,
     const MarketplaceRelease *release,

@@ -1,5 +1,7 @@
 #include "services/ExtensionRegistry.hpp"
 #include "marketplace/MarketplaceProviders.hpp"
+#include "marketplace/MarketplaceSecurity.hpp"
+#include "monitoring/ResourceSample.hpp"
 #include "services/Diagnostics.hpp"
 
 #include <QCoreApplication>
@@ -337,10 +339,12 @@ QString ExtensionRegistry::diagnosticsReport(ExtensionId id, marketplace::Market
     };
     if (st.listingCount > 0)
         lines << trE("Indexed Listings: %1").arg(st.listingCount);
+    if (st.cacheBytes > 0)
+        lines << trE("Cache Size: %1").arg(formatBytes(quint64(st.cacheBytes)));
     if (st.lastRefresh.isValid())
         lines << trE("Last Refresh (UTC): %1").arg(st.lastRefresh.toUTC().toString(Qt::ISODate));
     if (!st.lastError.isEmpty())
-        lines << trE("Last Notice: %1").arg(st.lastError);
+        lines << trE("Last Notice: %1").arg(marketplace::redactCredentials(st.lastError));
     lines << trE("No private tokens or API keys are included in this report.");
     return lines.join('\n');
 }
