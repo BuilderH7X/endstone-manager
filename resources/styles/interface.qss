@@ -1,7 +1,14 @@
 QWidget { color: @TEXT@; font-family: "Segoe UI"; font-size: 13px; }
-QWidget#shell, QWidget#pageHost, QWidget#pageRoot, QStackedWidget#pageStack { background: @BACKGROUND@; }
+QWidget#shell, QWidget#pageHost, QWidget#pageRoot, QStackedWidget#pageStack, QWidget#updatesPage, QWidget#updatesCardsHost, QWidget#updatesOpLogHost, QWidget#updatesPrefHost, QStackedWidget#updatesSectionStack { background: @BACKGROUND@; }
+QTextBrowser, QListWidget {
+    background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 8px; padding: 6px;
+}
+QListWidget::item { padding: 6px 8px; border-radius: 6px; }
+QListWidget::item:selected { background: @SELECTION@; color: @TEXT@; }
 QWidget#wizardPageHost { background: @CARD@; }
-QDialog#diagnosticsCenter, QDialog#diagnosticsBundle, QDialog#soundSettings, QDialog#productDialog { background: @BACKGROUND@; }
+QDialog#diagnosticsCenter, QDialog#diagnosticsBundle, QDialog#soundSettings, QDialog#productDialog,
+QDialog#applicationSettingsDialog, QDialog#whatsNewDialog, QDialog#managerSelfUpdateDialog,
+QDialog#runtimeUpdateReviewDialog, QDialog#runtimeRollbackDialog, QDialog#releaseNotesDialog { background: @BACKGROUND@; }
 QDialog#soundSettings QTimeEdit, QLineEdit#diagnosticsSearch {
     background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; padding: 5px 8px;
 }

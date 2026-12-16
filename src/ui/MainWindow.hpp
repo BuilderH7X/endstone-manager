@@ -29,10 +29,16 @@ class QLabel;
 class QMenu;
 class QStackedWidget;
 class QToolButton;
+class SectionTabs;
 class ServersPage;
 class SoundManager;
 class StatusDot;
+class UpdatesPage;
 class WorldsWorkspace;
+
+namespace updates {
+class UpdateEngine;
+}
 
 class MainWindow final : public QMainWindow {
 public:
@@ -40,6 +46,7 @@ public:
     ~MainWindow() override;
 
     static Page migrateLegacyPageName(const QString &legacyName, QString *section = nullptr);
+    void runStartupUpdateFlow();
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -52,6 +59,7 @@ private:
     friend int runPhase9Interaction(const QString &fixture, int seconds);
     friend int runPhase18Stage1Fixes();
     friend int runPhase19Stage2ContentRepair(const QString &screenshotDir);
+    friend int runPhase20Stage3Updates(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();
@@ -63,7 +71,7 @@ private:
     void lifecycleFeedback(ServerProcess::State state);
     void observeCompanion();
     void openDiagnostics();
-    void openApplicationSettings();
+    void openApplicationSettings(const QString &initialTab = {});
     void openFilesDialog();
     void openSettingsMenu(const QPoint &where);
     void updateMaximizeButton();
@@ -110,6 +118,10 @@ private:
     WorldsWorkspace *worldsWorkspace_ = nullptr;
     QPointer<QDialog> settingsDialog_, filesDialog_;
     QPointer<FilesPage> filesPage_;
+    QPointer<UpdatesPage> updatesPage_;
+    SectionTabs *settingsTabs_ = nullptr;
+    updates::UpdateEngine *startupUpdates_ = nullptr;
+    QString startupCheckBannerVersion_;
     QMenu *settingsMenu_ = nullptr;
     QMenu *serverMenu_ = nullptr;
     bool consoleFullScreen_ = false, beforeConsoleMaximized_ = false;

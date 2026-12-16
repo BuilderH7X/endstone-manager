@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — 1.3.0 — The Experience Update
+
+- **Updates Hub (`Settings → Updates`):** Added live upstream checks for Endstone Manager, Endstone (GitHub & PyPI), Microsoft Bedrock Dedicated Server, LeviLamina, Companion Bridge, and Endstone Optimizer, plus safe Manager self-updates (`EndstoneManagerUpdater`), paired server runtime upgrades with verified backups/rollback, Release History, and a sanitized What's New dialog.
+- **Native Marketplace & Compatibility Repair:** Added native MCPEDL catalog browsing and direct downloads, improved CurseForge Bedrock class filtering (`4984`/`6913`/`6929`/`6940`) and file selection, added PlayFab Catalog V2 support, rebuilt the 7-card Extensions hub with sanitized diagnostics, and fixed false incompatible badges on Bedrock add-ons.
+- **Navigation & Content Performance:** Eliminated the flashing window bug during tab switches (`TopLevelWindowGuard` / `max Win32 HWNDs = 1`) and introduced a shared asynchronous `ContentInventoryService` eliminating repetitive disk scans.
+
+[v1.3.0 Roadmap](docs/v1.3.0-roadmap.md) · [Draft Release Notes](docs/v1.3.0-release-notes.md)
+
 ## 1.2.0 — The Simplicity Update
 
 - **Phase 1 (Navigation & Visual System):** Consolidated sidebar into 8 primary destinations (`Dashboard`, `Servers`, `Console`, `Players`, `Performance`, `Content`, `Configuration`, `Worlds & Backups`) plus compact `Settings & Tools` menu, `WorkspaceKit` reusable cards/headers/tabs, legacy preference migration, and compact icon / Arabic RTL modes.

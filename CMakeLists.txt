@@ -74,6 +74,14 @@ qt_add_executable(EndstoneManager WIN32
     src/services/LoaderCapabilities.cpp
     src/services/CompatibilityBridge.cpp
     src/services/UpdateRegistry.cpp
+    src/services/ReleaseNotesSanitizer.cpp
+    src/services/ReleaseNotesSanitizer.hpp
+    src/services/UpdateEngine.cpp
+    src/services/UpdateEngine.hpp
+    src/services/SelfUpdater.cpp
+    src/services/SelfUpdater.hpp
+    src/services/RuntimeUpdater.cpp
+    src/services/RuntimeUpdater.hpp
     src/services/ExtensionRegistry.cpp
     src/services/CommandSchema.cpp
     src/services/HookDiagnostics.cpp
@@ -125,6 +133,10 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/WorldPreparation.cpp
     src/ui/pages/DownloadQueue.cpp
     src/ui/pages/UpdateCenter.cpp
+    src/ui/pages/UpdatesPage.cpp
+    src/ui/pages/UpdatesPage.hpp
+    src/ui/pages/WhatsNewDialog.cpp
+    src/ui/pages/WhatsNewDialog.hpp
     src/ui/pages/GamerulesPage.cpp
     src/ui/pages/MonitoringSettings.cpp
     src/ui/pages/Players.cpp
@@ -151,7 +163,7 @@ if(WIN32)
     target_include_directories(EndstoneManager PRIVATE resources/branding)
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/application.rc" PROPERTIES
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/branding/endstone_manager.ico")
-    target_link_libraries(EndstoneManager PRIVATE psapi bcrypt iphlpapi ws2_32 ole32 advapi32)
+    target_link_libraries(EndstoneManager PRIVATE psapi bcrypt iphlpapi ws2_32 ole32 advapi32 wintrust)
 endif()
 target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_VERSION="${PROJECT_VERSION}")
 if(MSVC)
@@ -160,6 +172,21 @@ if(MSVC)
 else()
     target_compile_options(EndstoneManager PRIVATE -Wall -Wextra -Wpedantic $<$<CONFIG:Release>:-ffunction-sections;-fdata-sections>)
     target_link_options(EndstoneManager PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections>)
+endif()
+
+add_executable(EndstoneManagerUpdater src/updater/PortableUpdaterMain.cpp)
+set_target_properties(EndstoneManagerUpdater PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF)
+if(WIN32)
+    target_compile_definitions(EndstoneManagerUpdater PRIVATE UNICODE _UNICODE)
+endif()
+if(MSVC)
+    target_compile_options(EndstoneManagerUpdater PRIVATE /W4 /utf-8 /Oi /Gy)
+    target_link_options(EndstoneManagerUpdater PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup $<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>)
+else()
+    target_compile_options(EndstoneManagerUpdater PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 qt_add_resources(EndstoneManager "interface"
@@ -190,7 +217,8 @@ if(BUILD_TESTING)
         tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp tests/Phase10Marketplace.cpp
         tests/Phase11ContentManagement.cpp tests/Phase12Configuration.cpp tests/Phase13SetupNetwork.cpp
         tests/Phase14Performance.cpp tests/Phase15CompanionLip.cpp tests/Phase16CompatibilityBridge.cpp
-        tests/Phase17AdvancedManagement.cpp tests/Phase18Stage1Fixes.cpp tests/Phase19Stage2ContentRepair.cpp)
+        tests/Phase17AdvancedManagement.cpp tests/Phase18Stage1Fixes.cpp tests/Phase19Stage2ContentRepair.cpp
+        tests/Phase20Stage3Updates.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -222,7 +250,8 @@ if(BUILD_TESTING)
     add_test(NAME phase17-advanced-management COMMAND EndstoneManager --advanced-management-test)
     add_test(NAME phase18-stage1-fixes COMMAND EndstoneManager --stage1-test)
     add_test(NAME phase19-stage2-content-repair COMMAND EndstoneManager --stage2-test)
-    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase20-stage3-updates COMMAND EndstoneManager --stage3-test $<TARGET_FILE:EndstoneServerFixture> $<TARGET_FILE:EndstoneManagerUpdater>)
+    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

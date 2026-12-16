@@ -72,8 +72,10 @@ QIcon interfaceIcon(const QString &name, const QColor &color)
     static QHash<QString, QIcon> cache;
     static const QHash<QString, QString> aliases{
         {"addons", "worlds"}, {"content", "plugins"}, {"performance", "cpu"},
-        {"download", "files"}, {"extensions", "plugins"}, {"catalogue", "search"},
-        {"optimization", "cpu"}, {"gamerules", "configuration"}
+        {"download", "files"}, {"downloads", "files"}, {"extensions", "plugins"}, {"catalogue", "search"},
+        {"optimization", "cpu"}, {"gamerules", "configuration"},
+        {"updates", "clock"}, {"refresh", "restart"}, {"releases", "clock"},
+        {"history", "files"}, {"backup", "backups"}
     };
     const int maxScale = (qGuiApp && qGuiApp->devicePixelRatio() > 2.0) ? 3 : 2;
     const QString key = QStringLiteral("%1|%2|%3").arg(name, color.name(QColor::HexArgb)).arg(maxScale);

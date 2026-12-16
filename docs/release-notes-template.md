@@ -1,10 +1,10 @@
-# Endstone Manager vX.Y.Z — Release Title
+# Endstone Manager vX.Y.Z — Release Name
 
-> Short 2–3 sentence introduction explaining what this release focuses on for Minecraft Bedrock server owners.
+> Short introduction explaining the release and its main benefits for Minecraft Bedrock server owners.
 
 ---
 
-## ✨ Major Highlights
+## ✨ Highlights
 
 - **[Highlight 1]**: Clear user-facing benefit in one or two sentences.
 - **[Highlight 2]**: Clear user-facing benefit in one or two sentences.
@@ -13,11 +13,11 @@
 
 - Feature name and what problem it solves for server owners.
 
-## 🎨 UI & Design Improvements
+## 🎨 UI & Design
 
 - Visual, layout, readability, or navigation improvements.
 
-## 🎬 Animation & Responsiveness Improvements
+## 🎬 Animations
 
 - Smooth motion, interruptibility, reduced-motion profile, and visual polish improvements.
 
@@ -25,7 +25,7 @@
 
 | Metric | Previous Version | This Release | Measured Change |
 | --- | --- | --- | --- |
-| Startup / Tab Latency | *Measured ms* | *Measured ms* | *Delta* |
+| Navigation / Workspace Latency | *Measured ms* | *Measured ms* | *Delta* |
 | Active Memory Footprint | *Measured MiB* | *Measured MiB* | *Delta* |
 
 ## 🐛 Bug Fixes
@@ -44,17 +44,17 @@
 
 - Honest list of unsupported workflows, experimental features, or external platform boundaries.
 
-## 📦 Download & Installation
+## 📦 Downloads
 
-- **Windows Installer (`Setup.exe`)**: Recommended for most Windows 10/11 users.
-- **Windows Portable (`.zip`)**: Extract and run without installation.
-- **Linux x86-64 (`.tar.gz`)**: Extract and run `./launch.sh`.
-- Always verify downloads against `SHA256SUMS`.
+- **Windows Installer (`EndstoneManager-X.Y.Z-Windows-x64-Setup.exe`)**: Recommended for most Windows 10/11 users.
+- **Windows Portable (`EndstoneManager-X.Y.Z-Windows-x64-Portable.zip`)**: Extract and run without installation.
+- **Linux x86-64 (`EndstoneManager-X.Y.Z-Linux-x86_64.tar.gz`)**: Extract and run `./launch.sh`.
+- Always verify downloaded packages against `SHA256SUMS`.
 
-## 🔄 Upgrade Guidance
+## 🔄 Upgrade Instructions
 
 - Back up your server worlds and configuration files before upgrading.
-- Notes on upgrading from the previous stable version.
+- Notes on upgrading from the previous stable release (preserving registered servers, settings, and custom fonts).
 
 ## 📜 Full Changelog
 

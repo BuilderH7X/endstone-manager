@@ -122,7 +122,7 @@ jobs:
           cp build/companion/endstone_manager_bridge.so build/companion/SHA256SUMS preview/companion/
           pwsh -NoProfile -File installer/copy-notices.ps1 -Destination preview
           test -d preview/sbom
-          cp build/linux/EndstoneManager installer/launch.sh installer/install-desktop.sh installer/*.desktop preview/
+          cp build/linux/EndstoneManager build/linux/EndstoneManagerUpdater installer/launch.sh installer/install-desktop.sh installer/*.desktop preview/
           cp resources/branding/icon_256.png preview/io.github.BuilderH7X.EndstoneManager.png
           for file in "$QT_ROOT_DIR"/lib/libicu*.so.*; do
             if test -f "$file"; then cp -L "$file" preview/lib/; fi

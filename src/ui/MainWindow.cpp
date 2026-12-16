@@ -1,10 +1,13 @@
 #include "ui/MainWindow.hpp"
 #include "ipc/CompanionConnection.hpp"
+#include "services/SelfUpdater.hpp"
+#include "services/UpdateEngine.hpp"
 #include "ui/animations/FeedbackParticles.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/components/Artwork.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/SoundManager.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/CompanionSettings.hpp"
 #include "ui/pages/ConfigurationWorkspace.hpp"
 #include "ui/pages/ConsolePage.hpp"
@@ -12,6 +15,7 @@
 #include "ui/pages/ContentWorkspace.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/pages/DiagnosticsCenter.hpp"
+#include "ui/pages/DownloadQueue.hpp"
 #include "ui/pages/Files.hpp"
 #include "ui/pages/MonitoringSettings.hpp"
 #include "ui/pages/NetworkDoctorDialog.hpp"
@@ -22,6 +26,8 @@
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
 #include "ui/pages/UpdateCenter.hpp"
+#include "ui/pages/UpdatesPage.hpp"
+#include "ui/pages/WhatsNewDialog.hpp"
 #include "ui/pages/WorldsWorkspace.hpp"
 
 #include <QCheckBox>
@@ -141,7 +147,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     auto *mute = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")), this);
     connect(mute, &QShortcut::activated, [this] { if (sounds_) sounds_->toggleMute(); });
     auto *prefsShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+,")), this);
-    connect(prefsShortcut, &QShortcut::activated, this, &MainWindow::openApplicationSettings);
+    connect(prefsShortcut, &QShortcut::activated, this, [this] { openApplicationSettings(); });
     for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
         const Page target = static_cast<Page>(i);
         auto *navShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(i + 1)), this);
@@ -563,7 +569,7 @@ void MainWindow::openSettingsMenu(const QPoint &where)
     settingsMenu_->setObjectName("appSettingsMenu");
     settingsMenu_->clear();
 
-    auto *prefs = settingsMenu_->addAction(tr("Application Settings…"), this, &MainWindow::openApplicationSettings);
+    auto *prefs = settingsMenu_->addAction(tr("Application Settings…"), this, [this] { openApplicationSettings(); });
     prefs->setObjectName("openApplicationSettingsAction");
     settingsMenu_->addAction(light_ ? tr("Switch to Dark Theme") : tr("Switch to Light Theme"), this, [this] {
         light_ = !light_;
@@ -572,7 +578,11 @@ void MainWindow::openSettingsMenu(const QPoint &where)
         showToast(light_ ? tr("Light theme applied") : tr("Dark theme applied"));
     });
     settingsMenu_->addSeparator();
-    settingsMenu_->addAction(tr("Check for Updates…"), this, [this] {
+    auto *updatesAct = settingsMenu_->addAction(tr("Updates…"), this, [this] {
+        openApplicationSettings(QStringLiteral("updates"));
+    });
+    updatesAct->setObjectName(QStringLiteral("openUpdatesSettingsAction"));
+    settingsMenu_->addAction(tr("Legacy Update Center…"), this, [this] {
         showUpdateCenter(this, manager_.active(),
             [this] { navigate(Page::Servers); },
             [this] { navigate(Page::Content, QStringLiteral("plugins")); },
@@ -583,9 +593,11 @@ void MainWindow::openSettingsMenu(const QPoint &where)
     settingsMenu_->popup(where);
 }
 
-void MainWindow::openApplicationSettings()
+void MainWindow::openApplicationSettings(const QString &initialTab)
 {
     if (settingsDialog_) {
+        if (settingsTabs_ && !initialTab.isEmpty())
+            settingsTabs_->setCurrentId(initialTab, true);
         settingsDialog_->show();
         settingsDialog_->raise();
         settingsDialog_->activateWindow();
@@ -597,11 +609,26 @@ void MainWindow::openApplicationSettings()
     dialog->setObjectName("applicationSettingsDialog");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(tr("Application Settings"));
-    dialog->resize(820, 740);
+    dialog->resize(900, 760);
 
     auto *outer = new QVBoxLayout(dialog);
-    outer->setContentsMargins(0, 0, 0, 8);
-    auto *scroll = new QScrollArea(dialog);
+    outer->setContentsMargins(16, 12, 16, 10);
+    outer->setSpacing(10);
+
+    auto *appTabs = new SectionTabs(dialog);
+    settingsTabs_ = appTabs;
+    connect(dialog, &QObject::destroyed, this, [this] { settingsTabs_ = nullptr; });
+    appTabs->setObjectName(QStringLiteral("appSettingsSectionTabs"));
+    appTabs->addTab(QStringLiteral("general"), tr("General & Appearance"), QStringLiteral("settings"));
+    appTabs->addTab(QStringLiteral("updates"), tr("Updates"), QStringLiteral("updates"));
+    appTabs->setAppearance(theme_);
+    outer->addWidget(appTabs);
+
+    auto *stack = new QStackedWidget(dialog);
+    stack->setObjectName(QStringLiteral("appSettingsSectionStack"));
+    outer->addWidget(stack, 1);
+
+    auto *scroll = new QScrollArea(stack);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->viewport()->setAutoFillBackground(false);
@@ -622,21 +649,94 @@ void MainWindow::openApplicationSettings()
             showToast(tr("Companion settings saved"));
         },
         [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
-        [this] { showAbout(this); }, [this] {
-            showUpdateCenter(this, manager_.active(),
-                [this] { navigate(Page::Servers); },
-                [this] { navigate(Page::Content, QStringLiteral("plugins")); },
-                [this] { navigate(Page::Content, QStringLiteral("extensions")); });
+        [this] { showAbout(this); }, [appTabs] {
+            appTabs->setCurrentId(QStringLiteral("updates"), true);
         }));
-    outer->addWidget(scroll, 1);
+    stack->addWidget(scroll);
+
+    auto *updatesWidget = new UpdatesPage(manager_, theme_, animationsEnabled(), stack);
+    updatesPage_ = updatesWidget;
+    updatesWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    updatesWidget->onOpenDownloads = [this, dialog] { showDownloadQueue(dialog); };
+    updatesWidget->onOpenServers = [this, dialog] { dialog->close(); navigate(Page::Servers); };
+    updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("extensions")); };
+    stack->addWidget(updatesWidget);
+
+    appTabs->currentChanged = [stack](const QString &id) {
+        stack->setCurrentIndex(id == QStringLiteral("updates") ? 1 : 0);
+    };
+    const QString targetTab = (initialTab == QStringLiteral("updates")) ? QStringLiteral("updates") : QStringLiteral("general");
+    appTabs->setCurrentId(targetTab, true);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
-    buttons->setContentsMargins(16, 0, 16, 0);
+    buttons->setContentsMargins(0, 0, 0, 0);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::close);
     outer->addWidget(buttons);
 
     theme_.apply(dialog);
+    appTabs->setAppearance(theme_);
+    updatesWidget->setAppearance(theme_, animationsEnabled());
     dialog->show();
+}
+
+void MainWindow::runStartupUpdateFlow()
+{
+    if (Diagnostics::safeMode() || qEnvironmentVariableIsSet("ENDSTONE_SKIP_STARTUP_UPDATES"))
+        return;
+
+    // 1. Report any self-update completed by EndstoneManagerUpdater on previous exit + show What's New once.
+    const auto prevResult = updates::consumeLastSelfUpdateResult();
+    if (prevResult.present) {
+        if (prevResult.succeeded)
+            showToast(tr("Endstone Manager updated cleanly to %1.").arg(prevResult.newVersion));
+        else if (prevResult.rolledBack)
+            showDiagnosticToast(tr("Manager update failed and rolled back safely to %1.").arg(prevResult.previousVersion), theme_.warning);
+    }
+
+    const QString installed = QCoreApplication::applicationVersion().isEmpty()
+        ? QStringLiteral(ENDSTONE_VERSION) : QCoreApplication::applicationVersion();
+    const auto prefs = updates::UpdatePreferences::load();
+
+    if (!startupUpdates_)
+        startupUpdates_ = new updates::UpdateEngine(QString{}, this);
+    startupUpdates_->loadCache();
+
+    if (prevResult.present && prevResult.succeeded && WhatsNewDialog::shouldShowOnStartup(installed)) {
+        updates::ManagerReleaseInfo rel;
+        for (const auto &r : startupUpdates_->snapshot().managerReleases) {
+            if (r.version == installed) { rel = r; break; }
+        }
+        if (rel.version.isEmpty()) {
+            rel.version = installed;
+            rel.tagName = QStringLiteral("v") + installed;
+            rel.title = tr("Endstone Manager %1").arg(rel.tagName);
+            rel.rawNotes = tr("Endstone Manager has been updated cleanly to %1.").arg(installed);
+        }
+        auto *dlg = new WhatsNewDialog(rel, theme_, this);
+        dlg->onViewFullChangelog = [this] { openApplicationSettings(QStringLiteral("updates")); };
+        theme_.apply(dlg);
+        dlg->open();
+    }
+
+    if (!prefs.autoCheck)
+        return;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (prefs.lastCheckUtc.isValid() && prefs.lastCheckUtc.secsTo(now) < prefs.intervalHours * 3600LL)
+        return;
+
+    connect(startupUpdates_, &updates::UpdateEngine::checkFinished, this, [this, installed](bool ok) {
+        if (!ok || !startupUpdates_)
+            return;
+        const auto curPrefs = updates::UpdatePreferences::load();
+        const auto *target = updates::selectTargetManagerRelease(
+            startupUpdates_->snapshot().managerReleases, installed, curPrefs.channel);
+        if (!target || target->version == curPrefs.dismissedVersion || !curPrefs.notifications)
+            return;
+        startupCheckBannerVersion_ = target->version;
+        showToast(tr("Update available: Endstone Manager %1 — open Settings → Updates to review.")
+            .arg(target->tagName));
+    }, Qt::SingleShotConnection);
+    startupUpdates_->checkAll(true, prefs.channel);
 }
 
 void MainWindow::openFilesDialog()
@@ -697,6 +797,7 @@ void MainWindow::applyAppearance()
         .arg(anim ? '1' : '0');
     if (lastAppearanceKey_ == appearanceKey) {
         if (settingsDialog_) theme_.apply(settingsDialog_);
+        if (updatesPage_) updatesPage_->setAppearance(theme_, anim);
         if (filesDialog_) theme_.apply(filesDialog_);
         updateStatus();
         return;
@@ -711,7 +812,12 @@ void MainWindow::applyAppearance()
         theme_.hoverAccent = theme_.accent.lighter(112);
     }
     theme_.apply(this);
-    if (settingsDialog_) theme_.apply(settingsDialog_);
+    if (settingsDialog_) {
+        theme_.apply(settingsDialog_);
+        if (settingsTabs_)
+            settingsTabs_->setAppearance(theme_);
+    }
+    if (updatesPage_) updatesPage_->setAppearance(theme_, anim);
     if (filesDialog_) theme_.apply(filesDialog_);
     logo_->setPixmap(QIcon(":/branding/logo.svg").pixmap(QSize(24, 24), devicePixelRatioF()));
     minimize_->setIcon(interfaceIcon("minimize", theme_.muted));

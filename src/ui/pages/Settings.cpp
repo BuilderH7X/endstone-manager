@@ -140,7 +140,8 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     auto *audio = new ActionButton(tr("Audio and sound effects"));
     auto *diagnostics = new ActionButton(tr("Diagnostics Center (F12)"));
     auto *product = new ActionButton(tr("About"));
-    auto *updateCenter = new ActionButton(tr("Update Center"));
+    auto *updateCenter = new ActionButton(tr("Updates"));
+    updateCenter->setObjectName(QStringLiteral("settingsOpenUpdatesButton"));
     connect(audio, &QPushButton::clicked, this, std::move(audioSettings));
     connect(diagnostics, &QPushButton::clicked, this, std::move(diagnosticsCenter));
     connect(product, &QPushButton::clicked, this, std::move(about));

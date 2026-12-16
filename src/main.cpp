@@ -42,6 +42,7 @@ int runPhase16CompatibilityBridge();
 int runPhase17AdvancedManagement();
 int runPhase18Stage1Fixes();
 int runPhase19Stage2ContentRepair(const QString &screenshotDir = {});
+int runPhase20Stage3Updates(const QStringList &arguments);
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -208,6 +209,8 @@ int main(int argc, char *argv[])
         const int ssIdx = arguments.indexOf(QStringLiteral("--stage2-screenshots"));
         return runPhase19Stage2ContentRepair(ssIdx >= 0 ? arguments.value(ssIdx + 1) : QString{});
     }
+    if (arguments.value(1) == "--stage3-test")
+        return runPhase20Stage3Updates(arguments);
 #endif
 
     const QSettings settings;
@@ -234,7 +237,7 @@ int main(int argc, char *argv[])
         windowGuard.attach(&application);
     }
     window.show();
-    if (!Diagnostics::safeMode() && settings.value("updates/automatic", false).toBool())
-        QTimer::singleShot(4000, &window, [&window] { checkForAppUpdates(&window, false); });
+    if (!Diagnostics::safeMode())
+        QTimer::singleShot(4000, &window, [&window] { window.runStartupUpdateFlow(); });
     return application.exec();
 }
