@@ -72,11 +72,22 @@ QString formatDownloads(qint64 count)
 } // namespace
 
 MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDirectory, QWidget *parent)
+    : MarketplacePage(manager, cacheDirectory, nullptr, parent)
+{
+}
+
+MarketplacePage::MarketplacePage(ServerManager &manager,
+                                 const QString &cacheDirectory,
+                                 content::ContentInventoryService *inventory,
+                                 QWidget *parent)
     : QWidget(parent)
     , manager_(manager)
     , service_(cacheDirectory.isEmpty() ? defaultCacheRoot() : cacheDirectory, this)
+    , inventory_(inventory ? inventory : new content::ContentInventoryService(this))
 {
     setObjectName("marketplacePage");
+    if (inventory == nullptr && !cacheDirectory.isEmpty())
+        inventory_->setCacheDirectory(cacheDirectory);
 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -97,10 +108,25 @@ MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDir
         applyFiltersAndRender();
     });
 
+    connect(inventory_, &content::ContentInventoryService::snapshotReady, this,
+        [this](const QString &serverId, quint64) {
+            auto *active = manager_.active();
+            if (!active || active->definition().id != serverId)
+                return;
+            if (const auto *snap = inventory_->cached(serverId)) {
+                if (applyCachedInventorySnapshot(*snap)) {
+                    applyFiltersAndRender();
+                    if (stack_->currentWidget() == detailView_)
+                        renderDetails();
+                }
+            }
+        });
+
     connect(&service_, &MarketplaceService::searchFinished, this, [this](quint64) {
         searching_ = false;
         refreshBtn_->setEnabled(true);
-        refreshInstalledSnapshot();
+        lastRenderSignature_.clear();
+        refreshInstalledSnapshot(true);
         applyFiltersAndRender();
         updateProviderBanner();
     });
@@ -117,7 +143,8 @@ MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDir
     });
 
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
-        refreshInstalledSnapshot();
+        lastRenderSignature_.clear();
+        refreshInstalledSnapshot(true);
         applyFiltersAndRender();
         if (stack_->currentWidget() == detailView_)
             renderDetails();
@@ -129,7 +156,7 @@ MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDir
 
 QWidget *MarketplacePage::buildCatalogView()
 {
-    auto *page = new QWidget;
+    auto *page = new QWidget(stack_);
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 4, 0, 0);
     layout->setSpacing(8);
@@ -206,22 +233,22 @@ QWidget *MarketplacePage::buildCatalogView()
     filterBar->addStretch();
     layout->addLayout(filterBar);
 
-    providerNotice_ = new InlineNotice(NoticeTone::Info);
+    providerNotice_ = new InlineNotice(NoticeTone::Info, page);
     providerNotice_->setObjectName("marketplaceProviderNotice");
     providerNotice_->hide();
     layout->addWidget(providerNotice_);
 
-    summaryLabel_ = label(tr("Ready to browse Endstone plugins, LeviLamina mods, Bedrock packs and GitHub releases."), "caption");
+    summaryLabel_ = label(tr("Ready to browse Endstone plugins, LeviLamina mods, Bedrock packs and GitHub releases."), "caption", page);
     summaryLabel_->setWordWrap(true);
     layout->addWidget(summaryLabel_);
 
-    cardsScroll_ = new QScrollArea;
+    cardsScroll_ = new QScrollArea(page);
     cardsScroll_->setObjectName("marketplaceCardsScroll");
     cardsScroll_->setWidgetResizable(true);
     cardsScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     cardsScroll_->viewport()->setAutoFillBackground(false);
 
-    cardsHost_ = new QWidget;
+    cardsHost_ = new QWidget(cardsScroll_);
     cardsHost_->setObjectName("pageRoot");
     cardsHost_->setAttribute(Qt::WA_StyledBackground);
     cardsHost_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::MinimumExpanding);
@@ -230,7 +257,7 @@ QWidget *MarketplacePage::buildCatalogView()
     hostLayout->setSpacing(10);
 
     emptyState_ = new EmptyState("search", tr("No listings match your filters"),
-        tr("Try clearing filters, enabling additional providers in Settings, or refreshing online sources."));
+        tr("Try clearing filters, enabling additional providers in Settings, or refreshing online sources."), cardsHost_);
     emptyState_->setPrimaryAction(tr("Refresh Marketplace"), "restart", [this] { refresh(true); });
     hostLayout->addWidget(emptyState_);
 
@@ -290,7 +317,7 @@ QWidget *MarketplacePage::buildCatalogView()
 
 QWidget *MarketplacePage::buildDetailView()
 {
-    auto *page = new QWidget;
+    auto *page = new QWidget(stack_);
     auto *outer = new QVBoxLayout(page);
     outer->setContentsMargins(0, 4, 0, 0);
     outer->setSpacing(10);
@@ -303,40 +330,40 @@ QWidget *MarketplacePage::buildDetailView()
     navBar->addStretch();
     outer->addLayout(navBar);
 
-    auto *scroll = new QScrollArea;
+    auto *scroll = new QScrollArea(page);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->viewport()->setAutoFillBackground(false);
 
-    auto *body = new QWidget;
+    auto *body = new QWidget(scroll);
     body->setObjectName("pageRoot");
     body->setAttribute(Qt::WA_StyledBackground);
     auto *layout = new QVBoxLayout(body);
     layout->setContentsMargins(2, 4, 4, 14);
     layout->setSpacing(10);
 
-    auto *headerCard = panel("card");
+    auto *headerCard = panel("card", body);
     auto *hdrLayout = new QHBoxLayout(headerCard);
     hdrLayout->setContentsMargins(16, 14, 16, 14);
     hdrLayout->setSpacing(14);
-    detailThumb_ = label({});
+    detailThumb_ = label({}, nullptr, headerCard);
     detailThumb_->setFixedSize(72, 72);
     detailThumb_->setAlignment(Qt::AlignCenter);
     hdrLayout->addWidget(detailThumb_, 0, Qt::AlignTop);
 
     auto *titleCol = new QVBoxLayout;
     titleCol->setSpacing(4);
-    detailTitle_ = label({}, "heading");
+    detailTitle_ = label({}, "heading", headerCard);
     detailTitle_->setWordWrap(true);
     titleCol->addWidget(detailTitle_);
-    detailMeta_ = label({}, "caption");
+    detailMeta_ = label({}, "caption", headerCard);
     detailMeta_->setWordWrap(true);
     titleCol->addWidget(detailMeta_);
     auto *badges = new QHBoxLayout;
     badges->setSpacing(6);
-    detailProviderBadge_ = new StatusBadge;
-    detailCompatBadge_ = new StatusBadge;
-    detailInstallBadge_ = new StatusBadge;
+    detailProviderBadge_ = new StatusBadge({}, NoticeTone::Muted, headerCard);
+    detailCompatBadge_ = new StatusBadge({}, NoticeTone::Muted, headerCard);
+    detailInstallBadge_ = new StatusBadge({}, NoticeTone::Muted, headerCard);
     badges->addWidget(detailProviderBadge_);
     badges->addWidget(detailCompatBadge_);
     badges->addWidget(detailInstallBadge_);
@@ -345,7 +372,7 @@ QWidget *MarketplacePage::buildDetailView()
     hdrLayout->addLayout(titleCol, 1);
     layout->addWidget(headerCard);
 
-    detailNotice_ = new InlineNotice(NoticeTone::Info);
+    detailNotice_ = new InlineNotice(NoticeTone::Info, body);
     detailNotice_->setObjectName("marketplaceDetailNotice");
     layout->addWidget(detailNotice_);
 
@@ -473,11 +500,13 @@ void MarketplacePage::refresh(bool forceRemote)
     if (searching_ && !forceRemote) return;
     searching_ = true;
     refreshBtn_->setEnabled(false);
-    refreshInstalledSnapshot();
+    refreshInstalledSnapshot(true);
     const auto q = currentQuery();
     const auto *server = manager_.active();
     service_.search(q, server ? &server->definition() : nullptr,
                     installedPackageIds_, pluginVersions_, packVersions_, lipVersions_);
+    if (filtered_.isEmpty())
+        rebuildCards();
 }
 
 void MarketplacePage::setOfflineModeForTesting(bool offline)
@@ -491,43 +520,59 @@ void MarketplacePage::renderSeededForTesting()
 {
     searching_ = false;
     refreshBtn_->setEnabled(true);
-    refreshInstalledSnapshot();
+    lastRenderSignature_.clear();
+    refreshInstalledSnapshot(false);
     applyFiltersAndRender();
 }
 
-void MarketplacePage::refreshInstalledSnapshot()
+bool MarketplacePage::applyCachedInventorySnapshot(const content::ServerInventorySnapshot &snap)
 {
-    installedPackageIds_.clear();
-    pluginVersions_.clear();
-    packVersions_.clear();
-    lipVersions_.clear();
-    receipts_.clear();
+    if (!snap.valid)
+        return false;
+    if (installedSnapshotServerId_ == snap.serverId && installedSnapshotGen_ == snap.generation)
+        return false;
+    installedSnapshotServerId_ = snap.serverId;
+    installedSnapshotGen_ = snap.generation;
+    installedPackageIds_ = snap.installedPackageIds;
+    pluginVersions_ = snap.pluginVersions;
+    packVersions_ = snap.packVersions;
+    lipVersions_ = snap.lipVersions;
+    receipts_ = snap.receipts;
+    lastRenderSignature_.clear();
+    return true;
+}
 
+void MarketplacePage::refreshInstalledSnapshot(bool requestBackground)
+{
     auto *server = manager_.active();
-    if (!server) return;
-    const auto &def = server->definition();
-    receipts_ = loadProvenanceReceipts(def.directory);
-    for (const auto &r : receipts_) {
-        if (!r.listingId.isEmpty()) installedPackageIds_.append(r.listingId);
-        if (!r.manifestUuid.isEmpty()) installedPackageIds_.append(r.manifestUuid);
-        if (!r.packageId.isEmpty()) installedPackageIds_.append(r.packageId);
+    if (!server) {
+        installedSnapshotServerId_.clear();
+        installedSnapshotGen_ = 0;
+        installedPackageIds_.clear();
+        pluginVersions_.clear();
+        packVersions_.clear();
+        lipVersions_.clear();
+        receipts_.clear();
+        return;
     }
 
-    const auto plugins = content::installedPlugins(def, server->companion().plugins());
-    for (const auto &p : plugins) {
-        const QString idKey = (p.packageId.isEmpty() ? p.name : p.packageId).toCaseFolded();
-        if (!idKey.isEmpty()) {
-            pluginVersions_.insert(idKey, p.version);
-            lipVersions_.insert(idKey, p.version);
-            installedPackageIds_.append(p.packageId.isEmpty() ? p.name : p.packageId);
-        }
+    const auto &def = server->definition();
+    if (const auto *cached = inventory_->cached(def.id)) {
+        applyCachedInventorySnapshot(*cached);
+    } else if (installedSnapshotServerId_ != def.id) {
+        installedSnapshotServerId_.clear();
+        installedSnapshotGen_ = 0;
+        installedPackageIds_.clear();
+        pluginVersions_.clear();
+        packVersions_.clear();
+        lipVersions_.clear();
+        receipts_.clear();
     }
-    const auto packs = content::installedPacks(def);
-    for (const auto &pk : packs) {
-        if (!pk.uuid.isEmpty()) {
-            packVersions_.insert(pk.uuid.toCaseFolded(), pk.version);
-            installedPackageIds_.append(pk.uuid);
-        }
+
+    if (requestBackground) {
+        const QJsonArray companionPlugins = server->companion().supports("plugins")
+            ? server->companion().plugins() : QJsonArray{};
+        inventory_->requestRefresh(def, companionPlugins, false);
     }
 }
 
@@ -602,9 +647,41 @@ bool MarketplacePage::inDetailView() const
 
 void MarketplacePage::rebuildCards()
 {
+    const auto *server = manager_.active();
+    const ServerDefinition *def = server ? &server->definition() : nullptr;
+    const int targetCols = responsiveColumns();
+    const bool offline = service_.loadConfig().offlineMode;
+
+    const QString renderSig = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10")
+        .arg(def ? def->id : QString{})
+        .arg(installedSnapshotGen_)
+        .arg(searching_ ? 1 : 0)
+        .arg(currentPage_)
+        .arg(targetCols)
+        .arg(filtered_.size())
+        .arg(offline ? 1 : 0)
+        .arg(theme_.background.rgb(), 0, 16)
+        .arg(theme_.accent.rgb(), 0, 16)
+        .arg(animated_ ? 1 : 0)
+        + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7")
+            .arg(searchEdit_->text())
+            .arg(providerFilter_->currentIndex())
+            .arg(kindFilter_->currentIndex())
+            .arg(categoryFilter_->currentIndex())
+            .arg(sortCombo_->currentIndex())
+            .arg(compatibleOnly_->isChecked() ? 1 : 0)
+            .arg(installedOnly_->isChecked() ? 1 : 0);
+    if (!renderSig.isEmpty() && renderSig == lastRenderSignature_)
+        return;
+    lastRenderSignature_ = renderSig;
+
+    cardsHost_->setUpdatesEnabled(false);
+
     while (QLayoutItem *child = cardsGrid_->takeAt(0)) {
-        if (auto *w = child->widget())
+        if (auto *w = child->widget()) {
+            w->hide();
             w->deleteLater();
+        }
         delete child;
     }
 
@@ -622,17 +699,38 @@ void MarketplacePage::rebuildCards()
     prevPageBtn_->setEnabled(currentPage_ > 0);
     nextPageBtn_->setEnabled(end < total);
 
-    emptyState_->setVisible(total == 0);
-    if (total == 0) {
-        cardsHost_->setMinimumHeight(0);
+    const bool showSkeleton = searching_ && total == 0;
+    emptyState_->setVisible(total == 0 && !showSkeleton);
+    columns_ = targetCols;
+
+    if (showSkeleton) {
+        for (int i = 0; i < columns_; ++i) {
+            auto *skel = new QFrame(cardsHost_);
+            skel->setObjectName("marketplaceCard");
+            skel->setProperty("marketplaceCard", true);
+            skel->setMinimumHeight(188);
+            auto *sl = new QVBoxLayout(skel);
+            sl->setContentsMargins(14, 12, 14, 12);
+            sl->setSpacing(8);
+            sl->addWidget(label(tr("Loading marketplace catalog…"), "section", skel));
+            sl->addWidget(label(tr("Fetching provider metadata in the background while your workspace stays interactive."), "caption", skel));
+            sl->addStretch();
+            cardsGrid_->addWidget(skel, 0, i);
+        }
+        for (int c = 0; c < columns_; ++c)
+            cardsGrid_->setColumnStretch(c, 1);
+        cardsGrid_->invalidate();
         cardsHost_->updateGeometry();
+        cardsHost_->setUpdatesEnabled(true);
         return;
     }
 
-    columns_ = responsiveColumns();
-    const auto *server = manager_.active();
-    const ServerDefinition *def = server ? &server->definition() : nullptr;
-    const bool offline = service_.loadConfig().offlineMode;
+    if (total == 0) {
+        cardsHost_->setMinimumHeight(0);
+        cardsHost_->updateGeometry();
+        cardsHost_->setUpdatesEnabled(true);
+        return;
+    }
 
     for (int i = start; i < end; ++i) {
         const auto &item = filtered_.at(i);
@@ -640,7 +738,7 @@ void MarketplacePage::rebuildCards()
         const auto compat = evaluateCompatibility(item, firstRel, def, installedPackageIds_);
         const auto inst = matchInstalledContent(item, def, receipts_, pluginVersions_, packVersions_, lipVersions_);
 
-        auto *card = new QFrame;
+        auto *card = new QFrame(cardsHost_);
         card->setObjectName("marketplaceCard");
         card->setProperty("marketplaceCard", true);
         card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
@@ -651,7 +749,7 @@ void MarketplacePage::rebuildCards()
 
         auto *head = new QHBoxLayout;
         head->setSpacing(10);
-        auto *thumb = label({});
+        auto *thumb = label({}, nullptr, card);
         thumb->setFixedSize(44, 44);
         thumb->setAlignment(Qt::AlignCenter);
         const QPixmap fallbackPix = interfaceIcon("plugins", theme_.accent).pixmap(QSize(28, 28), devicePixelRatioF());
@@ -667,23 +765,23 @@ void MarketplacePage::rebuildCards()
 
         auto *metaCol = new QVBoxLayout;
         metaCol->setSpacing(2);
-        auto *titleLbl = label(item.title, "section");
+        auto *titleLbl = label(item.title, "section", card);
         titleLbl->setWordWrap(true);
         metaCol->addWidget(titleLbl);
         const QString authorText = item.author.isEmpty() ? providerDisplayName(item.provider)
             : QString("%1 · %2").arg(item.author, providerDisplayName(item.provider));
-        metaCol->addWidget(label(authorText, "caption"));
+        metaCol->addWidget(label(authorText, "caption", card));
         head->addLayout(metaCol, 1);
         cardLayout->addLayout(head);
 
-        auto *descLbl = label(item.summary.left(180), "caption");
+        auto *descLbl = label(item.summary.left(180), "caption", card);
         descLbl->setWordWrap(true);
         cardLayout->addWidget(descLbl);
 
         auto *badgeRow = new QHBoxLayout;
         badgeRow->setSpacing(5);
-        auto *kindBadge = new StatusBadge(contentKindLabel(item.kind), NoticeTone::Muted);
-        auto *compatBadge = new StatusBadge(compat.badgeText, compatibilityTone(compat.status));
+        auto *kindBadge = new StatusBadge(contentKindLabel(item.kind), NoticeTone::Muted, card);
+        auto *compatBadge = new StatusBadge(compat.badgeText, compatibilityTone(compat.status), card);
         kindBadge->setAppearance(theme_);
         compatBadge->setAppearance(theme_);
         badgeRow->addWidget(kindBadge);
@@ -691,7 +789,7 @@ void MarketplacePage::rebuildCards()
         if (inst.installed) {
             auto *instBadge = new StatusBadge(inst.updateAvailable ? tr("Update %1").arg(inst.availableVersion)
                                                                    : tr("Installed"),
-                                              inst.updateAvailable ? NoticeTone::Warning : NoticeTone::Accent);
+                                              inst.updateAvailable ? NoticeTone::Warning : NoticeTone::Accent, card);
             instBadge->setAppearance(theme_);
             badgeRow->addWidget(instBadge);
         }
@@ -704,7 +802,7 @@ void MarketplacePage::rebuildCards()
         if (item.downloadCount >= 0) stats << tr("%1 downloads").arg(formatDownloads(item.downloadCount));
         if (firstRel && firstRel->fileSizeBytes > 0) stats << formatBytes(quint64(firstRel->fileSizeBytes));
         if (!stats.isEmpty())
-            cardLayout->addWidget(label(stats.join(QStringLiteral(" · ")), "muted"));
+            cardLayout->addWidget(label(stats.join(QStringLiteral(" · ")), "muted", card));
 
         auto *actions = new QHBoxLayout;
         actions->setSpacing(6);
@@ -754,6 +852,7 @@ void MarketplacePage::rebuildCards()
         hostLayout->activate();
     }
     cardsHost_->updateGeometry();
+    cardsHost_->setUpdatesEnabled(true);
 }
 
 void MarketplacePage::openDetails(const MarketplaceListing &listing)
@@ -854,13 +953,13 @@ void MarketplacePage::renderDetails()
             else if (d.state == DependencyState::Missing || d.state == DependencyState::OptionalMissing) dTone = NoticeTone::Warning;
             else dTone = NoticeTone::Error;
 
-            auto *row = new QWidget;
+            auto *row = new QWidget(depsContainer_);
             auto *hl = new QHBoxLayout(row);
             hl->setContentsMargins(0, 2, 0, 2);
-            auto *badge = new StatusBadge(d.name, dTone);
+            auto *badge = new StatusBadge(d.name, dTone, row);
             badge->setAppearance(theme_);
             hl->addWidget(badge);
-            hl->addWidget(label(QString("%1 %2").arg(d.requiredVersion, d.note).trimmed(), "caption"), 1);
+            hl->addWidget(label(QString("%1 %2").arg(d.requiredVersion, d.note).trimmed(), "caption", row), 1);
             depsLayout_->addWidget(row);
         }
     }
@@ -1007,7 +1106,11 @@ void MarketplacePage::installSelectedRelease()
             receipt.installedAt = QDateTime::currentDateTimeUtc();
             recordProvenanceReceipt(destDef.directory, receipt);
 
-            refreshInstalledSnapshot();
+            inventory_->invalidate(destDef.id);
+            const QJsonArray destCompanion = (destServer && destServer->companion().supports("plugins"))
+                ? destServer->companion().plugins() : QJsonArray{};
+            inventory_->requestRefresh(destDef, destCompanion, true);
+            refreshInstalledSnapshot(false);
             applyFiltersAndRender();
             if (stack_->currentWidget() == detailView_)
                 renderDetails();
@@ -1114,6 +1217,7 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
 {
     theme_ = theme;
     animated_ = animated;
+    lastRenderSignature_.clear();
     for (auto *btn : {refreshBtn_, addRepoBtn_, downloadsBtn_, settingsBtn_, backBtn_,
                       primaryInstallBtn_, openProviderBtn_, importFallbackBtn_}) {
         if (btn) btn->setAppearance(theme, animated);
@@ -1131,7 +1235,7 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
 void MarketplacePage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    refreshInstalledSnapshot();
+    refreshInstalledSnapshot(true);
     if (!initialLoaded_) {
         initialLoaded_ = true;
         refresh(false);

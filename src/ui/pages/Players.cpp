@@ -126,8 +126,8 @@ private:
     int mode_ = 0;
 };
 
-PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool plugins)
-    : manager_(manager), records_(records), plugins_(plugins)
+PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool plugins, QWidget *parent)
+    : QWidget(parent), manager_(manager), records_(records), plugins_(plugins)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 23, 28, 24);

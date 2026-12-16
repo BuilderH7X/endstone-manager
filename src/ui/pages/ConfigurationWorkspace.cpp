@@ -244,12 +244,12 @@ ConfigurationWorkspace::ConfigurationWorkspace(ServerManager &manager, QWidget *
     connect(&searchTimer_, &QTimer::timeout, this, &ConfigurationWorkspace::updateSearchResults);
 
     // Dirty banner
-    dirtyBar_ = new QFrame;
+    dirtyBar_ = new QFrame(this);
     dirtyBar_->setObjectName("configDirtyBar");
     auto *dirtyLayout = new QHBoxLayout(dirtyBar_);
     dirtyLayout->setContentsMargins(12, 8, 12, 8);
     dirtyLayout->setSpacing(8);
-    dirtyBadge_ = new StatusBadge(tr("0 unsaved"), NoticeTone::Accent);
+    dirtyBadge_ = new StatusBadge(tr("0 unsaved"), NoticeTone::Accent, dirtyBar_);
     dirtyText_ = label(tr("Changes apply when saved."), "smallStrong");
     reviewSaveBtn_ = new ActionButton(tr("Review & Save…"), "configuration", true);
     reviewSaveBtn_->setObjectName("configReviewSaveButton");

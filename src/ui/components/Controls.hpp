@@ -9,8 +9,8 @@ class QFrame;
 class QLabel;
 class QToolButton;
 
-QLabel *label(const QString &text, const char *style = nullptr);
-QFrame *panel(const char *style = "card");
+QLabel *label(const QString &text, const char *style = nullptr, QWidget *parent = nullptr);
+QFrame *panel(const char *style = "card", QWidget *parent = nullptr);
 QToolButton *iconButton(const QString &name, const QString &description, const QColor &color);
 
 class ActionButton final : public QPushButton {

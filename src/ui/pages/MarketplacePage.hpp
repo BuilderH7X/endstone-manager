@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/ContentInventory.hpp"
 #include "marketplace/MarketplaceProviders.hpp"
 #include "ui/themes/Theme.hpp"
 
@@ -31,6 +32,8 @@ class StatusBadge;
 class MarketplacePage final : public QWidget {
 public:
     MarketplacePage(ServerManager &manager, const QString &cacheDirectory = {}, QWidget *parent = nullptr);
+    MarketplacePage(ServerManager &manager, const QString &cacheDirectory,
+                    content::ContentInventoryService *inventory, QWidget *parent = nullptr);
 
     void setAppearance(const Theme &theme, bool animated);
     void refresh(bool forceRemote = false);
@@ -57,7 +60,8 @@ private:
     QWidget *buildDetailView();
 
     marketplace::MarketplaceQuery currentQuery() const;
-    void refreshInstalledSnapshot();
+    void refreshInstalledSnapshot(bool requestBackground = true);
+    bool applyCachedInventorySnapshot(const content::ServerInventorySnapshot &snap);
     void applyFiltersAndRender();
     void rebuildCards();
     void updateProviderBanner();
@@ -71,6 +75,7 @@ private:
 
     ServerManager &manager_;
     marketplace::MarketplaceService service_;
+    content::ContentInventoryService *inventory_ = nullptr;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
     bool initialLoaded_ = false;
@@ -78,6 +83,9 @@ private:
     int activeDownloads_ = 0;
     int currentPage_ = 0;
     int columns_ = 2;
+    quint64 installedSnapshotGen_ = 0;
+    QString installedSnapshotServerId_;
+    QString lastRenderSignature_;
 
     QTimer searchDebounce_;
     QStackedWidget *stack_ = nullptr;

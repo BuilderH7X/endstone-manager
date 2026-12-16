@@ -60,10 +60,13 @@ qt_add_executable(EndstoneManager WIN32
     src/services/Gamerules.cpp
     src/services/CompanionInstaller.cpp
     src/services/Diagnostics.cpp
+    src/services/WindowWatchdog.cpp
     src/content/PackageArchive.cpp
     src/content/ContentTransaction.cpp
     src/content/BedrockPacks.cpp
     src/content/ContentProvenance.cpp
+    src/content/ContentInventory.hpp
+    src/content/ContentInventory.cpp
     src/content/DependencyGraph.cpp
     src/content/Plugins.cpp
     src/services/Downloads.cpp
@@ -186,7 +189,7 @@ if(BUILD_TESTING)
         tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp tests/Phase10Marketplace.cpp
         tests/Phase11ContentManagement.cpp tests/Phase12Configuration.cpp tests/Phase13SetupNetwork.cpp
         tests/Phase14Performance.cpp tests/Phase15CompanionLip.cpp tests/Phase16CompatibilityBridge.cpp
-        tests/Phase17AdvancedManagement.cpp)
+        tests/Phase17AdvancedManagement.cpp tests/Phase18Stage1Fixes.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -216,7 +219,8 @@ if(BUILD_TESTING)
     add_test(NAME phase15-companion-lip COMMAND EndstoneManager --companion-lip-test)
     add_test(NAME phase16-compatibility-bridge COMMAND EndstoneManager --compatibility-bridge-test)
     add_test(NAME phase17-advanced-management COMMAND EndstoneManager --advanced-management-test)
-    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase18-stage1-fixes COMMAND EndstoneManager --stage1-test)
+    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

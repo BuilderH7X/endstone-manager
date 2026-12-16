@@ -39,7 +39,7 @@ QString loaderDisplayName(const ServerDefinition &def)
 }
 
 ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
-    : QWidget(parent), manager_(manager)
+    : QWidget(parent), manager_(manager), inventory_(this)
 {
     setObjectName("pageRoot");
     setAttribute(Qt::WA_StyledBackground);
@@ -49,7 +49,7 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
     layout->setSpacing(10);
 
     header_ = new PageHeader(tr("Content"),
-        tr("Manage marketplace listings, server plugins or mods, add-ons, extensions and local imports."));
+        tr("Manage marketplace listings, server plugins or mods, add-ons, extensions and local imports."), this);
     importButton_ = new ActionButton(tr("Import Content"), "download", true);
     importButton_->setObjectName("importContentButton");
     importButton_->setToolTip(tr("Inspect and import a local world, add-on, or plugin package"));
@@ -57,7 +57,7 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
     header_->addAction(importButton_);
     layout->addWidget(header_);
 
-    tabs_ = new SectionTabs;
+    tabs_ = new SectionTabs(this);
     tabs_->setObjectName("contentSectionTabs");
     tabs_->addTab("marketplace", tr("Marketplace"), "search", tr("Browse server mods and marketplace content"));
     tabs_->addTab("plugins", tr("Plugins & Mods"), "plugins", tr("Manage Endstone plugins or LeviLamina mods"));
@@ -66,19 +66,19 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
     tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
     layout->addWidget(tabs_);
 
-    importBar_ = new QWidget;
+    importBar_ = new QWidget(this);
     auto *barLayout = new QHBoxLayout(importBar_);
     barLayout->setContentsMargins(0, 0, 0, 0);
     barLayout->setSpacing(8);
     backFromImport_ = new ActionButton(tr("Back to Content"), "chevron");
     barLayout->addWidget(backFromImport_);
-    barLayout->addWidget(label(tr("Contextual Import — drop or browse a local package for the active server"), "caption"));
+    barLayout->addWidget(label(tr("Contextual Import — drop or browse a local package for the active server"), "caption", importBar_));
     barLayout->addStretch();
     connect(backFromImport_, &QPushButton::clicked, this, [this] { openSection("plugins"); });
     importBar_->hide();
     layout->addWidget(importBar_);
 
-    stack_ = new QStackedWidget;
+    stack_ = new QStackedWidget(this);
     stack_->setObjectName("contentWorkspaceStack");
     layout->addWidget(stack_, 1);
 
@@ -99,12 +99,12 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
 
 QWidget *ContentWorkspace::buildMarketplaceHost()
 {
-    auto *host = new QWidget;
+    auto *host = new QWidget(stack_);
     auto *layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
 
-    loaderNotice_ = new InlineNotice(NoticeTone::Info);
+    loaderNotice_ = new InlineNotice(NoticeTone::Info, host);
     loaderNotice_->setObjectName("contentMarketplaceNotice");
     loaderNotice_->hide();
     layout->addWidget(loaderNotice_);
@@ -114,13 +114,13 @@ QWidget *ContentWorkspace::buildMarketplaceHost()
 
 QWidget *ContentWorkspace::buildImportHost()
 {
-    auto *host = new QWidget;
+    auto *host = new QWidget(stack_);
     auto *layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
     importDisabled_ = new EmptyState("download", tr("Import Center Disabled"),
-        tr("Enable the Import Center extension in Extensions to inspect and stage local .mcaddon, .mcpack, .mcworld and plugin files."));
+        tr("Enable the Import Center extension in Extensions to inspect and stage local .mcaddon, .mcpack, .mcworld and plugin files."), host);
     importDisabled_->setPrimaryAction(tr("Enable Import Center"), "extensions", [this] {
         applyExtensionState("extensions/importCenter", "enabled");
     });
@@ -147,12 +147,12 @@ QWidget *ContentWorkspace::buildExtensionsView()
     layout->addWidget(intro);
 
     for (const auto &meta : bundledExtensions) {
-        auto *card = new ContentCard(tr(meta.title), tr(meta.description));
+        auto *card = new ContentCard(tr(meta.title), tr(meta.description), center);
         card->setMetadata(tr("Bundled extension 1.0 · Manager extension API %1 · Updates come with Endstone Manager")
             .arg(ExtensionPage::interfaceVersion));
 
-        auto *badge = new StatusBadge({}, NoticeTone::Muted);
-        auto *status = label({}, "caption");
+        auto *badge = new StatusBadge({}, NoticeTone::Muted, card);
+        auto *status = label({}, "caption", card);
         status->setTextFormat(Qt::PlainText);
 
         auto *open = new ActionButton(tr("Open"), "plugins");
@@ -267,7 +267,7 @@ void ContentWorkspace::ensureSection(const QString &id)
 {
     const QSettings settings;
     if (id == "plugins" && !plugins_) {
-        plugins_ = new ContentPage(manager_, false);
+        plugins_ = new ContentPage(manager_, false, &inventory_, stack_);
         plugins_->setAppearance(theme_, animated_);
         plugins_->openPerformance = [this] { if (openPerformance) openPerformance(); };
         plugins_->openOptimization = [this] { if (openOptimization) openOptimization(); };
@@ -277,14 +277,14 @@ void ContentWorkspace::ensureSection(const QString &id)
         plugins_->notify = [this](const QString &text) { if (notify) notify(text); };
         stack_->addWidget(plugins_);
     } else if (id == "addons" && !addons_) {
-        addons_ = new ContentPage(manager_, true);
+        addons_ = new ContentPage(manager_, true, &inventory_, stack_);
         addons_->setAppearance(theme_, animated_);
         addons_->openPerformance = [this] { if (openPerformance) openPerformance(); };
         addons_->openMarketplace = [this] { openSection("marketplace"); };
         addons_->notify = [this](const QString &text) { if (notify) notify(text); };
         stack_->addWidget(addons_);
     } else if (id == "marketplace" && !marketplace_) {
-        marketplace_ = new MarketplacePage(manager_);
+        marketplace_ = new MarketplacePage(manager_, {}, &inventory_, marketplaceHost_);
         marketplace_->setAppearance(theme_, animated_);
         marketplace_->openImportCenter = [this] { openSection("import"); };
         marketplace_->openPluginsTab = [this] { openSection("plugins"); };
@@ -346,7 +346,16 @@ void ContentWorkspace::selectWorld(const QString &world)
 
 void ContentWorkspace::updateContext()
 {
-    const auto *server = manager_.active();
+    auto *server = manager_.active();
+    if (isVisible()) {
+        if (server) {
+            const QJsonArray companionPlugins = server->companion().supports("plugins")
+                ? server->companion().plugins() : QJsonArray{};
+            inventory_.setActiveObservation(true, server->definition(), companionPlugins);
+        } else {
+            inventory_.setActiveObservation(false);
+        }
+    }
     if (!server) {
         header_->setContextBadge(tr("No server selected"), NoticeTone::Muted);
         header_->setSubtitle(tr("Select or create a server to manage plugins, mods, add-ons and local imports."));
@@ -415,4 +424,10 @@ void ContentWorkspace::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
     refreshExtensionStates();
     updateContext();
+}
+
+void ContentWorkspace::hideEvent(QHideEvent *event)
+{
+    inventory_.setActiveObservation(false);
+    QWidget::hideEvent(event);
 }

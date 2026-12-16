@@ -23,11 +23,15 @@ public:
     void setBadge(const QString &text, NoticeTone tone);
     void setAppearance(const Theme &theme);
 
+protected:
+    void changeEvent(QEvent *event) override;
+
 private:
     void applyStyle();
 
     NoticeTone tone_ = NoticeTone::Muted;
     Theme theme_ = Theme::make(false);
+    bool hasText_ = false;
 };
 
 class PageHeader final : public QFrame {

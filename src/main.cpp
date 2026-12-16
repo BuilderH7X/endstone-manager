@@ -1,6 +1,7 @@
 #include "ui/MainWindow.hpp"
 #include "ui/Language.hpp"
 #include "services/Diagnostics.hpp"
+#include "services/WindowWatchdog.hpp"
 #include "services/LeviLaminaPlan.hpp"
 #include "services/LeviCatalogue.hpp"
 #include <QTemporaryDir>
@@ -39,6 +40,7 @@ int runPhase14Performance();
 int runPhase15CompanionLip();
 int runPhase16CompatibilityBridge();
 int runPhase17AdvancedManagement();
+int runPhase18Stage1Fixes();
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -199,6 +201,8 @@ int main(int argc, char *argv[])
         return runPhase16CompatibilityBridge();
     if (arguments.value(1) == "--advanced-management-test")
         return runPhase17AdvancedManagement();
+    if (arguments.value(1) == "--stage1-test")
+        return runPhase18Stage1Fixes();
 #endif
 
     const QSettings settings;
@@ -219,6 +223,11 @@ int main(int argc, char *argv[])
     icon.addFile(":/branding/icon_256.png");
     application.setWindowIcon(icon);
     MainWindow window;
+    TopLevelWindowGuard windowGuard(&application);
+    if (qEnvironmentVariableIsSet("ENDSTONE_WINDOW_DIAGNOSTICS")) {
+        windowGuard.allow(&window);
+        windowGuard.attach(&application);
+    }
     window.show();
     if (!Diagnostics::safeMode() && settings.value("updates/automatic", false).toBool())
         QTimer::singleShot(4000, &window, [&window] { checkForAppUpdates(&window, false); });

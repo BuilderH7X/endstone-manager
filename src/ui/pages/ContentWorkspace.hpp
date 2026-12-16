@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/ContentInventory.hpp"
 #include "ui/themes/Theme.hpp"
 
 #include <QWidget>
@@ -32,8 +33,11 @@ public:
 
     bool busy() const;
     ImportPage *importPage() const { return import_; }
+    ContentPage *pluginsPage() const { return plugins_; }
+    ContentPage *addonsPage() const { return addons_; }
     LeviCataloguePage *cataloguePage() const { return catalogue_; }
     MarketplacePage *marketplacePage() const { return marketplace_; }
+    content::ContentInventoryService &inventory() { return inventory_; }
     void refreshExtensionStates();
 
     std::function<void()> openPerformance;
@@ -44,6 +48,7 @@ public:
 
 protected:
     void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     void switchTab(const QString &id);
@@ -55,6 +60,7 @@ private:
     QWidget *buildImportHost();
 
     ServerManager &manager_;
+    content::ContentInventoryService inventory_;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
 

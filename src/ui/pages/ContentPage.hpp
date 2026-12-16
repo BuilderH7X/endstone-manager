@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/BedrockPacks.hpp"
+#include "content/ContentInventory.hpp"
 #include "content/ContentProvenance.hpp"
 #include "content/DependencyGraph.hpp"
 #include "content/Plugins.hpp"
@@ -41,6 +42,7 @@ class ContentPage final : public QWidget {
 public:
     void selectWorld(const QString &world);
     ContentPage(ServerManager &manager, bool packs, QWidget *parent = nullptr);
+    ContentPage(ServerManager &manager, bool packs, content::ContentInventoryService *inventory, QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
 
     int visibleCardCount() const;
@@ -72,7 +74,8 @@ protected:
 
 private:
     QString preferredWorld_;
-    void refresh();
+    void refresh(bool force = true);
+    void applyInventorySnapshot(const content::ServerInventorySnapshot &snapshot);
     void applyFiltersAndRender();
     void rebuildCards();
     void updateTable();
@@ -104,6 +107,7 @@ private:
     QString findUpdateVersion(const QString &identity, const QString &uuid, const QString &installedVer) const;
 
     ServerManager &manager_;
+    content::ContentInventoryService *inventory_ = nullptr;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
     bool packs_ = false;
@@ -116,12 +120,15 @@ private:
     int currentPage_ = 0;
     int activeDetailIndex_ = -1;
     quint64 scanGeneration_ = 0;
+    QString loadedServerId_;
+    QString lastRenderSignature_;
 
     QList<content::Pack> rawAddons_;
     QList<content::ClassifiedPack> classifiedAddons_;
     QList<content::AddonGroup> addonGroups_;
     QHash<QString, content::WorldPacks> worldsData_;
     QList<content::PluginInfo> plugins_;
+    QHash<QString, QStringList> pluginConfigFiles_;
     QList<marketplace::ProvenanceReceipt> receipts_;
     QHash<QString, marketplace::MarketplaceListing> marketCatalogIndex_;
     content::InventoryCounts addonCounts_;

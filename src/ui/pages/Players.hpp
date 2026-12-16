@@ -18,7 +18,7 @@ class ActionButton;
 
 class PlayersPage final : public QWidget {
 public:
-    PlayersPage(ServerManager &manager, PlayerRecords &records, bool plugins = false);
+    PlayersPage(ServerManager &manager, PlayerRecords &records, bool plugins = false, QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
 
 protected:

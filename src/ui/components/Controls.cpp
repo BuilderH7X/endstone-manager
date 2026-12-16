@@ -15,18 +15,18 @@ QColor blend(const QColor &a, const QColor &b, double amount)
 }
 }
 
-QLabel *label(const QString &text, const char *style)
+QLabel *label(const QString &text, const char *style, QWidget *parent)
 {
-    auto *result = new QLabel(text);
+    auto *result = new QLabel(text, parent);
     result->setTextFormat(Qt::PlainText);
     if (style)
         result->setObjectName(QString::fromLatin1(style));
     return result;
 }
 
-QFrame *panel(const char *style)
+QFrame *panel(const char *style, QWidget *parent)
 {
-    auto *frame = new QFrame;
+    auto *frame = new QFrame(parent);
     frame->setObjectName(QString::fromLatin1(style));
     return frame;
 }

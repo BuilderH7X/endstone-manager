@@ -1,6 +1,7 @@
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/components/Controls.hpp"
 
+#include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -50,22 +51,35 @@ void repolish(QWidget *widget)
 }
 
 StatusBadge::StatusBadge(const QString &text, NoticeTone tone, QWidget *parent)
-    : QLabel(text, parent), tone_(tone)
+    : QLabel(text, parent), tone_(tone), hasText_(!text.isEmpty())
 {
     setObjectName("statusBadge");
     setTextFormat(Qt::PlainText);
     setAlignment(Qt::AlignCenter);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    setVisible(!text.isEmpty());
+    // Never call setVisible(true) while parentless: Qt on Windows creates a flashing native HWND.
+    if (!hasText_)
+        hide();
     applyStyle();
 }
 
 void StatusBadge::setBadge(const QString &text, NoticeTone tone)
 {
     tone_ = tone;
+    hasText_ = !text.isEmpty();
     setText(text);
-    setVisible(!text.isEmpty());
+    if (!hasText_)
+        hide();
+    else if (parentWidget())
+        setVisible(true);
     applyStyle();
+}
+
+void StatusBadge::changeEvent(QEvent *event)
+{
+    QLabel::changeEvent(event);
+    if (event->type() == QEvent::ParentChange && parentWidget())
+        setVisible(hasText_);
 }
 
 void StatusBadge::setAppearance(const Theme &theme)
@@ -98,14 +112,14 @@ PageHeader::PageHeader(const QString &title, const QString &subtitle, QWidget *p
     left->setSpacing(3);
     auto *titleRow = new QHBoxLayout;
     titleRow->setSpacing(10);
-    title_ = label(title, "heading");
-    badge_ = new StatusBadge({}, NoticeTone::Muted);
+    title_ = label(title, "heading", this);
+    badge_ = new StatusBadge({}, NoticeTone::Muted, this);
     titleRow->addWidget(title_);
     titleRow->addWidget(badge_);
     titleRow->addStretch();
     left->addLayout(titleRow);
 
-    subtitle_ = label(subtitle, "caption");
+    subtitle_ = label(subtitle, "caption", this);
     subtitle_->setWordWrap(true);
     subtitle_->setVisible(!subtitle.isEmpty());
     left->addWidget(subtitle_);
@@ -264,19 +278,19 @@ ContentCard::ContentCard(const QString &title, const QString &description, QWidg
 
     auto *header = new QHBoxLayout;
     header->setSpacing(10);
-    title_ = label(title, "section");
+    title_ = label(title, "section", this);
     title_->setWordWrap(true);
-    badge_ = new StatusBadge({}, NoticeTone::Muted);
+    badge_ = new StatusBadge({}, NoticeTone::Muted, this);
     header->addWidget(title_, 1);
     header->addWidget(badge_);
     layout->addLayout(header);
 
-    description_ = label(description, "caption");
+    description_ = label(description, "caption", this);
     description_->setWordWrap(true);
     description_->setVisible(!description.isEmpty());
     layout->addWidget(description_);
 
-    metadata_ = label({}, "muted");
+    metadata_ = label({}, "muted", this);
     metadata_->setWordWrap(true);
     metadata_->hide();
     layout->addWidget(metadata_);
@@ -389,11 +403,11 @@ SettingsRow::SettingsRow(const QString &title, const QString &explanation, QWidg
 
     auto *text = new QVBoxLayout;
     text->setSpacing(2);
-    auto *heading = label(title, "smallStrong");
+    auto *heading = label(title, "smallStrong", this);
     heading->setWordWrap(true);
     text->addWidget(heading);
     if (!explanation.isEmpty()) {
-        auto *hint = label(explanation, "caption");
+        auto *hint = label(explanation, "caption", this);
         hint->setWordWrap(true);
         text->addWidget(hint);
     }

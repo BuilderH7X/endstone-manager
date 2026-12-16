@@ -420,11 +420,11 @@ QWidget *MainWindow::makeStatusBar()
 QWidget *MainWindow::makePage(Page page)
 {
     if (page == Page::Dashboard) {
-        auto *scroll = new QScrollArea;
+        auto *scroll = new QScrollArea(stack_);
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->viewport()->setAutoFillBackground(false);
-        dashboard_ = new Dashboard(monitoring_);
+        dashboard_ = new Dashboard(monitoring_, scroll);
         dashboard_->setObjectName("pageRoot");
         dashboard_->notify = [this](const QString &message) { showToast(message); };
         dashboard_->configureAlerts = [this](const QString &id) { resourceSettings(id); };
@@ -454,7 +454,7 @@ QWidget *MainWindow::makePage(Page page)
         return scroll;
     }
     if (page == Page::Servers) {
-        serversPage_ = new ServersPage(manager_, monitoring_);
+        serversPage_ = new ServersPage(manager_, monitoring_, stack_);
         serversPage_->openConsole = [this] { navigate(Page::Console); };
         serversPage_->openFiles = [this] { openFilesDialog(); };
         serversPage_->notify = [this](const QString &text) { showToast(text); };
@@ -463,7 +463,7 @@ QWidget *MainWindow::makePage(Page page)
         return serversPage_;
     }
     if (page == Page::Console) {
-        console_ = new ConsolePage(manager_);
+        console_ = new ConsolePage(manager_, stack_);
         console_->notify = [this](const QString &message) { showToast(message); };
         console_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
         console_->openSettings = [this] { consoleSettings(); };
@@ -472,17 +472,17 @@ QWidget *MainWindow::makePage(Page page)
         return console_;
     }
     if (page == Page::Players) {
-        auto *players = new PlayersPage(manager_, playerRecords_);
+        auto *players = new PlayersPage(manager_, playerRecords_, false, stack_);
         players->setAppearance(theme_, animationsEnabled());
         return players;
     }
     if (page == Page::Performance) {
-        perfWorkspace_ = new PerformanceWorkspace(manager_, monitoring_);
+        perfWorkspace_ = new PerformanceWorkspace(manager_, monitoring_, stack_);
         perfWorkspace_->setAppearance(theme_, animationsEnabled());
         return perfWorkspace_;
     }
     if (page == Page::Content) {
-        contentWorkspace_ = new ContentWorkspace(manager_);
+        contentWorkspace_ = new ContentWorkspace(manager_, stack_);
         contentWorkspace_->setAppearance(theme_, animationsEnabled());
         contentWorkspace_->openPerformance = [this] { navigate(Page::Performance, QStringLiteral("metrics")); };
         contentWorkspace_->openOptimization = [this] { navigate(Page::Performance, QStringLiteral("optimization")); };
@@ -495,7 +495,7 @@ QWidget *MainWindow::makePage(Page page)
         return contentWorkspace_;
     }
     if (page == Page::Configuration) {
-        configWorkspace_ = new ConfigurationWorkspace(manager_);
+        configWorkspace_ = new ConfigurationWorkspace(manager_, stack_);
         configWorkspace_->setAppearance(theme_, animationsEnabled());
         configWorkspace_->openAdvancedFiles = [this] { openFilesDialog(); };
         configWorkspace_->openWorlds = [this] { navigate(Page::Worlds, QStringLiteral("worlds")); };
@@ -505,7 +505,7 @@ QWidget *MainWindow::makePage(Page page)
         return configWorkspace_;
     }
     if (page == Page::Worlds) {
-        worldsWorkspace_ = new WorldsWorkspace(manager_, maintenance_);
+        worldsWorkspace_ = new WorldsWorkspace(manager_, maintenance_, stack_);
         worldsWorkspace_->setAppearance(theme_, animationsEnabled());
         worldsWorkspace_->openWorldPacks = [this](const QString &world) {
             navigate(Page::Content, QStringLiteral("addons"));
