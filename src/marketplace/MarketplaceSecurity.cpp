@@ -62,14 +62,39 @@ bool bedrockVersionsOverlap(const QString &serverBedrock, const QStringList &sup
     if (target.isNull())
         return false;
     for (const auto &candidate : supported) {
-        const auto parsed = content::engineVersion(candidate);
+        const QString c = candidate.trimmed();
+        if (c.contains(QLatin1Char('-'))) {
+            const auto parts = c.split(QLatin1Char('-'), Qt::SkipEmptyParts);
+            if (parts.size() == 2) {
+                const auto lo = content::engineVersion(parts[0]);
+                const auto hi = content::engineVersion(parts[1]);
+                if (!lo.isNull() && !hi.isNull() && target >= lo && target <= hi)
+                    return true;
+            }
+        }
+        const auto parsed = content::engineVersion(c);
         if (!parsed.isNull() && parsed.majorVersion() == target.majorVersion()
             && parsed.minorVersion() == target.minorVersion())
             return true;
     }
     return false;
 }
+
+bool isNativePluginArtifact(const MarketplaceListing &listing, const MarketplaceRelease *release)
+{
+    if (listing.kind == ContentKind::LeviLaminaMod)
+        return true;
+    if (!release)
+        return false;
+    const QString lower = release->fileName.trimmed().toLower();
+    return lower.endsWith(QStringLiteral(".dll")) || lower.endsWith(QStringLiteral(".so"));
+}
 } // namespace
+
+QVersionNumber normalizeBedrockVersion(const QString &raw)
+{
+    return content::engineVersion(raw);
+}
 
 bool isSafeProviderUrl(const QUrl &url)
 {
@@ -166,7 +191,7 @@ CompatibilityResult evaluateCompatibility(
     const QString reqLoader = (release && !release->loaderRequirement.isEmpty()
         ? release->loaderRequirement : listing.loaderRequirement).trimmed().toLower();
 
-    // Never treat LeviLamina native mods as Endstone-compatible!
+    // 1. Strict native binary / loader rules (never loosened for binary ABI safety)
     if (listing.kind == ContentKind::LeviLaminaMod || reqLoader == QStringLiteral("levilamina")) {
         if (!isLeviServer) {
             res.status = CompatibilityStatus::Incompatible;
@@ -196,7 +221,7 @@ CompatibilityResult evaluateCompatibility(
         }
     }
 
-    // Check required dependencies if any missing
+    // 2. Check required dependencies if any missing
     const auto &deps = release && !release->dependencies.isEmpty() ? release->dependencies : listing.dependencies;
     for (const auto &dep : deps) {
         if (!dep.optional && !dep.id.isEmpty()) {
@@ -215,12 +240,124 @@ CompatibilityResult evaluateCompatibility(
         }
     }
 
-    // Check Bedrock server compatibility explicitly; do NOT silently convert unknown into Compatible.
+    const QString minVerStr = release && !release->minBedrockVersion.isEmpty() ? release->minBedrockVersion : listing.minBedrockVersion;
+    const QString maxVerStr = release && !release->maxBedrockVersion.isEmpty() ? release->maxBedrockVersion : listing.maxBedrockVersion;
+    const QVersionNumber minVer = content::engineVersion(minVerStr);
+    const QVersionNumber maxVer = content::engineVersion(maxVerStr);
+    const QVersionNumber targetVer = content::engineVersion(server->minecraft);
     const QStringList bedrockList = release && !release->bedrockVersions.isEmpty()
         ? release->bedrockVersions : listing.supportedBedrockVersions;
+    const bool experimental = listing.requiresExperimental || (release && release->requiresExperimental);
 
+    // 3. Separate rules for Bedrock content (packs, add-ons, worlds, world templates)
+    const bool isBedrockContent = listing.kind == ContentKind::BehaviorPack
+        || listing.kind == ContentKind::ResourcePack
+        || listing.kind == ContentKind::Addon
+        || listing.kind == ContentKind::World
+        || listing.kind == ContentKind::WorldTemplate;
+
+    if (isBedrockContent) {
+        if (listing.requiresManualVisit || (release && release->downloadMode == DownloadMode::ExternalBrowserOnly)) {
+            res.status = CompatibilityStatus::ManualReviewRequired;
+            res.badgeText = compatibilityLabel(res.status);
+            res.reason = trS("Available on provider website; inspect downloaded .mcpack/.mcaddon/.mcworld via Add-on Manager.");
+            res.installable = false;
+            return res;
+        }
+        if (!targetVer.isNull()) {
+            if (!minVer.isNull() && targetVer < minVer) {
+                res.status = CompatibilityStatus::Incompatible;
+                res.badgeText = compatibilityLabel(res.status);
+                res.reason = trS("Requires Bedrock %1 or newer; server runs %2.").arg(minVerStr, server->minecraft);
+                res.installable = false;
+                return res;
+            }
+            if (!maxVer.isNull() && targetVer > maxVer) {
+                res.status = CompatibilityStatus::Incompatible;
+                res.badgeText = compatibilityLabel(res.status);
+                res.reason = trS("Declared maximum Bedrock version is %1; server runs %2.").arg(maxVerStr, server->minecraft);
+                res.installable = false;
+                return res;
+            }
+            if (!bedrockList.isEmpty()) {
+                if (bedrockVersionsOverlap(server->minecraft, bedrockList)) {
+                    if (experimental) {
+                        res.status = CompatibilityStatus::RequiresExperimental;
+                        res.badgeText = compatibilityLabel(res.status);
+                        res.reason = trS("Matches Bedrock %1, with experimental features required.").arg(server->minecraft);
+                    } else {
+                        res.status = CompatibilityStatus::Compatible;
+                        res.badgeText = compatibilityLabel(res.status);
+                        res.reason = trS("Verified match for Bedrock %1.").arg(server->minecraft);
+                    }
+                    res.installable = true;
+                    return res;
+                }
+                QVersionNumber minListed, maxListed;
+                for (const auto &v : bedrockList) {
+                    const auto pv = content::engineVersion(v);
+                    if (pv.isNull()) continue;
+                    if (minListed.isNull() || pv < minListed) minListed = pv;
+                    if (maxListed.isNull() || pv > maxListed) maxListed = pv;
+                }
+                if (!minListed.isNull() && minListed > targetVer && minVer.isNull()) {
+                    res.status = CompatibilityStatus::Incompatible;
+                    res.badgeText = compatibilityLabel(res.status);
+                    res.reason = trS("Targets newer Bedrock %1; server runs %2.").arg(bedrockList.join(", "), server->minecraft);
+                    res.installable = false;
+                    return res;
+                }
+                if (!maxListed.isNull() && maxListed < targetVer) {
+                    // Older Bedrock packs (e.g. 1.20 / 1.21) frequently run cleanly on newer servers (1.26.x); do not reject as Incompatible!
+                    res.status = experimental ? CompatibilityStatus::RequiresExperimental : CompatibilityStatus::NotTestedOnVersion;
+                    res.badgeText = compatibilityLabel(res.status);
+                    res.reason = experimental
+                        ? trS("Tested on Bedrock %1 with experimental APIs; review before activating on %2.").arg(bedrockList.join(", "), server->minecraft)
+                        : trS("Tested on Bedrock %1 (older than %2); safe to download and inspect manifest.").arg(bedrockList.join(", "), server->minecraft);
+                    res.installable = true;
+                    return res;
+                }
+            }
+            if (!minVer.isNull()) {
+                if (experimental) {
+                    res.status = CompatibilityStatus::RequiresExperimental;
+                    res.badgeText = compatibilityLabel(res.status);
+                    res.reason = trS("Requires experimental Bedrock toggles or Beta APIs on %1.").arg(server->minecraft);
+                    res.installable = true;
+                    return res;
+                }
+                res.status = CompatibilityStatus::Compatible;
+                res.badgeText = compatibilityLabel(res.status);
+                res.reason = trS("Meets minimum Bedrock engine %1 for server %2.").arg(minVerStr, server->minecraft);
+                res.installable = true;
+                return res;
+            }
+        }
+        if (experimental) {
+            res.status = CompatibilityStatus::RequiresExperimental;
+            res.badgeText = compatibilityLabel(res.status);
+            res.reason = trS("Requires experimental Bedrock gameplay features or Beta Script APIs.");
+            res.installable = true;
+            return res;
+        }
+        res.status = CompatibilityStatus::UnknownCompatibility;
+        res.badgeText = compatibilityLabel(res.status);
+        res.reason = trS("Bedrock version was not pinned in provider metadata; inspect downloaded manifest before installing.");
+        res.installable = true;
+        return res;
+    }
+
+    // 4. LeviLamina native mods & Endstone plugins/tools
+    const bool nativeBinary = isNativePluginArtifact(listing, release);
     if (!bedrockList.isEmpty() && !server->minecraft.isEmpty()) {
-        if (!bedrockVersionsOverlap(server->minecraft, bedrockList)) {
+        if (bedrockVersionsOverlap(server->minecraft, bedrockList)) {
+            res.status = experimental ? CompatibilityStatus::RequiresExperimental : CompatibilityStatus::Compatible;
+            res.badgeText = compatibilityLabel(res.status);
+            res.reason = trS("Verified match for Bedrock %1.").arg(server->minecraft);
+            res.installable = true;
+            return res;
+        }
+        if (listing.kind == ContentKind::LeviLaminaMod || nativeBinary) {
             res.status = CompatibilityStatus::Incompatible;
             res.badgeText = compatibilityLabel(res.status);
             res.reason = trS("Targets Bedrock %1, whereas active server runs Bedrock %2.")
@@ -228,31 +365,12 @@ CompatibilityResult evaluateCompatibility(
             res.installable = false;
             return res;
         }
-        res.status = CompatibilityStatus::Compatible;
+        res.status = CompatibilityStatus::NotTestedOnVersion;
         res.badgeText = compatibilityLabel(res.status);
-        res.reason = trS("Verified match for Bedrock %1.").arg(server->minecraft);
-        res.installable = true;
+        res.reason = trS("Tested on Bedrock %1; server runs %2. Inspect plugin compatibility before enabling.")
+            .arg(bedrockList.join(", "), server->minecraft);
+        res.installable = (release && release->downloadMode == DownloadMode::DirectDownload);
         return res;
-    }
-
-    // If Bedrock pack or Endstone plugin explicitly declares target loader without version mismatch:
-    if (listing.kind == ContentKind::BehaviorPack || listing.kind == ContentKind::ResourcePack
-        || listing.kind == ContentKind::Addon || listing.kind == ContentKind::World
-        || listing.kind == ContentKind::WorldTemplate) {
-        if (listing.requiresManualVisit || (release && release->downloadMode == DownloadMode::ExternalBrowserOnly)) {
-            res.status = CompatibilityStatus::ManualReviewRequired;
-            res.badgeText = compatibilityLabel(res.status);
-            res.reason = trS("Available on provider website; inspect downloaded .mcpack/.mcaddon/.mcworld via Import Center.");
-            res.installable = false;
-            return res;
-        }
-        if (bedrockList.isEmpty()) {
-            res.status = CompatibilityStatus::UnknownCompatibility;
-            res.badgeText = compatibilityLabel(res.status);
-            res.reason = trS("Minimum Bedrock engine version was not declared; inspect manifest before installing.");
-            res.installable = true;
-            return res;
-        }
     }
 
     if (listing.kind == ContentKind::EndstonePlugin && isEndstoneServer && bedrockList.isEmpty()) {
@@ -273,7 +391,7 @@ CompatibilityResult evaluateCompatibility(
 
     res.status = CompatibilityStatus::UnknownCompatibility;
     res.badgeText = compatibilityLabel(res.status);
-    res.reason = trS("Compatibility metadata is incomplete; review release assets carefully.");
+    res.reason = trS("Compatibility metadata is incomplete; inspect release assets carefully.");
     res.installable = (release && release->downloadMode == DownloadMode::DirectDownload);
     return res;
 }

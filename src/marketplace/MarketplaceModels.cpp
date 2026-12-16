@@ -61,6 +61,9 @@ QJsonObject releaseToJson(const MarketplaceRelease &rel)
         {"publishedAt", rel.publishedAt.isValid() ? rel.publishedAt.toUTC().toString(Qt::ISODate) : QString{}},
         {"prerelease", rel.prerelease},
         {"sourceArchive", rel.sourceArchive},
+        {"requiresExperimental", rel.requiresExperimental},
+        {"minBedrockVersion", rel.minBedrockVersion},
+        {"maxBedrockVersion", rel.maxBedrockVersion},
         {"downloadMode", static_cast<int>(rel.downloadMode)}
     };
 }
@@ -89,6 +92,9 @@ MarketplaceRelease releaseFromJson(const QJsonObject &obj)
     rel.publishedAt = QDateTime::fromString(obj.value("publishedAt").toString(), Qt::ISODate);
     rel.prerelease = obj.value("prerelease").toBool();
     rel.sourceArchive = obj.value("sourceArchive").toBool();
+    rel.requiresExperimental = obj.value("requiresExperimental").toBool();
+    rel.minBedrockVersion = obj.value("minBedrockVersion").toString();
+    rel.maxBedrockVersion = obj.value("maxBedrockVersion").toString();
     const int mode = obj.value("downloadMode").toInt(static_cast<int>(DownloadMode::ExternalBrowserOnly));
     rel.downloadMode = (mode >= 0 && mode <= static_cast<int>(DownloadMode::Unavailable))
         ? static_cast<DownloadMode>(mode) : DownloadMode::ExternalBrowserOnly;
@@ -176,9 +182,12 @@ QString compatibilityLabel(CompatibilityStatus status)
 {
     switch (status) {
     case CompatibilityStatus::Compatible: return trM("Compatible");
+    case CompatibilityStatus::CompatibleWithWarnings: return trM("Compatible with warnings");
+    case CompatibilityStatus::DependencyRequired: return trM("Requires dependency");
+    case CompatibilityStatus::RequiresExperimental: return trM("Requires experimental feature");
+    case CompatibilityStatus::NotTestedOnVersion: return trM("Not tested on this version");
+    case CompatibilityStatus::ManualReviewRequired: return trM("Requires package inspection");
     case CompatibilityStatus::Incompatible: return trM("Incompatible");
-    case CompatibilityStatus::DependencyRequired: return trM("Dependency required");
-    case CompatibilityStatus::ManualReviewRequired: return trM("Manual review required");
     case CompatibilityStatus::UnknownCompatibility:
     default: return trM("Compatibility unknown");
     }
@@ -270,8 +279,11 @@ QJsonObject listingToJson(const MarketplaceListing &l)
         {"isFeatured", l.isFeatured},
         {"isEditorial", l.isEditorial},
         {"requiresManualVisit", l.requiresManualVisit},
+        {"requiresExperimental", l.requiresExperimental},
         {"javaEditionOnly", l.javaEditionOnly},
         {"clientOnly", l.clientOnly},
+        {"minBedrockVersion", l.minBedrockVersion},
+        {"maxBedrockVersion", l.maxBedrockVersion},
         {"manifestUuid", l.manifestUuid},
         {"lipPackageId", l.lipPackageId}
     };
@@ -312,8 +324,11 @@ MarketplaceListing listingFromJson(const QJsonObject &obj)
     l.isFeatured = obj.value("isFeatured").toBool();
     l.isEditorial = obj.value("isEditorial").toBool();
     l.requiresManualVisit = obj.value("requiresManualVisit").toBool();
+    l.requiresExperimental = obj.value("requiresExperimental").toBool();
     l.javaEditionOnly = obj.value("javaEditionOnly").toBool();
     l.clientOnly = obj.value("clientOnly").toBool();
+    l.minBedrockVersion = obj.value("minBedrockVersion").toString();
+    l.maxBedrockVersion = obj.value("maxBedrockVersion").toString();
     l.manifestUuid = obj.value("manifestUuid").toString();
     l.lipPackageId = obj.value("lipPackageId").toString();
     return l;

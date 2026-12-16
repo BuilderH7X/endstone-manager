@@ -301,6 +301,13 @@ int runPhase7Workspace()
     auto *enable = window.findChild<QPushButton *>("changeImportExtension");
     if (!importButton || !enable) return fail("Extension controls or contextual import action missing.");
     importButton->click();
+    if (!window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Default-enabled Add-on Manager did not open ImportPage.");
+    contentTabs->setCurrentId("extensions", true);
+    enable->click();
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    if (window.findChild<QPlainTextEdit *>("importReviewDetails"))
+        return fail("Disabling the import extension retained its page.");
+    importButton->click();
     if (window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Disabled import extension unexpectedly loaded ImportPage.");
     contentTabs->setCurrentId("extensions", true);
     enable->click();

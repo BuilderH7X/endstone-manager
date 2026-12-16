@@ -51,6 +51,7 @@ private:
 #ifdef ENDSTONE_SMOKE_TEST
     friend int runPhase9Interaction(const QString &fixture, int seconds);
     friend int runPhase18Stage1Fixes();
+    friend int runPhase19Stage2ContentRepair();
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();

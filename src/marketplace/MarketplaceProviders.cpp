@@ -800,6 +800,12 @@ public:
         QUrl url(QStringLiteral("https://api.curseforge.com/v1/mods/search"));
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("gameId"), QStringLiteral("78022")); // Minecraft Bedrock
+        if (query.kindFilter == ContentKind::Addon || query.kindFilter == ContentKind::BehaviorPack)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("4559")); // Addons
+        else if (query.kindFilter == ContentKind::ResourcePack)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("4557")); // Resource Packs
+        else if (query.kindFilter == ContentKind::World || query.kindFilter == ContentKind::WorldTemplate)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("4558")); // Worlds
         q.addQueryItem(QStringLiteral("pageSize"), QString::number(qBound(10, query.pageSize, 50)));
         q.addQueryItem(QStringLiteral("index"), QString::number(qMax(0, query.page * query.pageSize)));
         if (!query.searchText.trimmed().isEmpty())
@@ -1015,8 +1021,8 @@ void MarketplaceService::saveConfig(const ProviderConfig &config)
 
 bool MarketplaceService::isProviderEnabled(ProviderId id) const
 {
-    // CurseForge (API key) and Bedrinth (mirrors LeviMC index) are opt-in in Settings to avoid duplicate cards by default.
-    const bool defEnabled = (id != ProviderId::CurseForge && id != ProviderId::Bedrinth);
+    // Bedrinth duplicates LeviMC by default and remains opt-in; CurseForge & MCPEDL/Marketplace show guided setup/portals cleanly.
+    const bool defEnabled = (id != ProviderId::Bedrinth);
     return QSettings().value(QStringLiteral("marketplace/providers/%1/enabled").arg(providerKey(id)), defEnabled).toBool();
 }
 

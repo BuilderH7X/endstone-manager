@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/ContentInventory.hpp"
+#include "services/ExtensionRegistry.hpp"
 #include "ui/themes/Theme.hpp"
 
 #include <QWidget>
@@ -86,13 +87,20 @@ private:
     ImportPage *import_ = nullptr;
 
     struct ExtensionWidgets {
+        extensions::ExtensionId id = extensions::ExtensionId::AddonManager;
         QString key;
         QString sectionId;
+        QString providerKey;
         StatusBadge *badge = nullptr;
         QLabel *status = nullptr;
-        ActionButton *change = nullptr;
-        ActionButton *remove = nullptr;
         ActionButton *open = nullptr;
+        ActionButton *change = nullptr;
+        ActionButton *settingsBtn = nullptr;
+        ActionButton *refreshBtn = nullptr;
+        ActionButton *clearCacheBtn = nullptr;
+        ActionButton *repairBtn = nullptr;
+        ActionButton *diagBtn = nullptr;
+        ActionButton *remove = nullptr;
     };
     QList<ExtensionWidgets> extWidgets_;
 };

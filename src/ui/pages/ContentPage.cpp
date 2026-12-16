@@ -343,7 +343,8 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, content::ContentInv
     compatibility_ = new QComboBox(catalogView_);
     compatibility_->setObjectName(packs ? "addonsCompatFilter" : "pluginsCompatFilter");
     if (packs)
-        compatibility_->addItems({tr("All checks"), tr("Checks Passed"), tr("Compatible with Warnings"), tr("Missing Dependency"),
+        compatibility_->addItems({tr("All checks"), tr("Checks Passed"), tr("Compatible with Warnings"),
+                                  tr("Requires Experimental"), tr("Missing Dependency"),
                                   tr("Potential Conflict"), tr("Incompatible"), tr("Unsupported"), tr("Unknown")});
     else
         compatibility_->addItems({tr("All checks"), tr("Compatible / Verified"), tr("Issues or warnings"), tr("Protected")});

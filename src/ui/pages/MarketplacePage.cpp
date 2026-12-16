@@ -55,8 +55,11 @@ NoticeTone compatibilityTone(CompatibilityStatus status)
     switch (status) {
     case CompatibilityStatus::Compatible: return NoticeTone::Accent;
     case CompatibilityStatus::Incompatible: return NoticeTone::Error;
+    case CompatibilityStatus::CompatibleWithWarnings:
     case CompatibilityStatus::DependencyRequired:
+    case CompatibilityStatus::RequiresExperimental:
     case CompatibilityStatus::ManualReviewRequired: return NoticeTone::Warning;
+    case CompatibilityStatus::NotTestedOnVersion:
     case CompatibilityStatus::UnknownCompatibility:
     default: return NoticeTone::Info;
     }
@@ -102,10 +105,16 @@ MarketplacePage::MarketplacePage(ServerManager &manager,
     outer->addWidget(stack_, 1);
 
     searchDebounce_.setSingleShot(true);
-    searchDebounce_.setInterval(220);
+    searchDebounce_.setInterval(260);
     connect(&searchDebounce_, &QTimer::timeout, this, [this] {
         currentPage_ = 0;
         applyFiltersAndRender();
+        const QString prov = providerFilter_->currentData().toString();
+        const auto cfg = service_.loadConfig();
+        if (!cfg.offlineMode && !searchEdit_->text().trimmed().isEmpty()
+            && prov == QStringLiteral("curseforge") && !cfg.curseForgeApiKey.trimmed().isEmpty()) {
+            refresh(true);
+        }
     });
 
     connect(inventory_, &content::ContentInventoryService::snapshotReady, this,
@@ -185,17 +194,35 @@ QWidget *MarketplacePage::buildCatalogView()
     topBar->addWidget(settingsBtn_);
     layout->addLayout(topBar);
 
+    providerStripWidget_ = new QWidget(page);
+    providerStripWidget_->setObjectName("marketplaceProviderStrip");
+    auto *providerStripLayout = new QHBoxLayout(providerStripWidget_);
+    providerStripLayout->setContentsMargins(0, 0, 0, 0);
+    providerStripLayout->setSpacing(6);
+    const auto addProviderPill = [&](const QString &labelText, const QString &key, const QString &icon) {
+        auto *pill = new ActionButton(labelText, icon, key.isEmpty());
+        pill->setObjectName(QStringLiteral("providerPill_%1").arg(key.isEmpty() ? QStringLiteral("all") : key));
+        connect(pill, &QPushButton::clicked, this, [this, key] { selectProvider(key); });
+        providerStripLayout->addWidget(pill);
+        providerPills_.insert(key, pill);
+    };
+    addProviderPill(tr("All Sources"), {}, "search");
+    for (const auto &cap : service_.allCapabilities())
+        addProviderPill(cap.displayName, cap.key, cap.key == "github" ? "download" : "plugins");
+    providerStripLayout->addStretch();
+    layout->addWidget(providerStripWidget_);
+
     // Filters + Sort bar
     auto *filterBar = new QHBoxLayout;
     filterBar->setSpacing(8);
-    providerFilter_ = new QComboBox;
+    providerFilter_ = new QComboBox(page);
     providerFilter_->setObjectName("marketplaceProviderFilter");
     providerFilter_->setAccessibleName(tr("Provider filter"));
     providerFilter_->addItem(tr("All providers"), QString{});
     for (const auto &cap : service_.allCapabilities())
         providerFilter_->addItem(cap.displayName, cap.key);
 
-    kindFilter_ = new QComboBox;
+    kindFilter_ = new QComboBox(page);
     kindFilter_->setObjectName("marketplaceKindFilter");
     kindFilter_->setAccessibleName(tr("Content type filter"));
     for (int k = 0; k <= static_cast<int>(ContentKind::UtilityTool); ++k) {
@@ -203,7 +230,7 @@ QWidget *MarketplacePage::buildCatalogView()
         kindFilter_->addItem(contentKindLabel(kind), k);
     }
 
-    categoryFilter_ = new QComboBox;
+    categoryFilter_ = new QComboBox(page);
     categoryFilter_->setObjectName("marketplaceCategoryFilter");
     categoryFilter_->setAccessibleName(tr("Category filter"));
     for (int c = 0; c <= static_cast<int>(ContentCategory::DevelopmentTools); ++c) {
@@ -211,7 +238,7 @@ QWidget *MarketplacePage::buildCatalogView()
         categoryFilter_->addItem(categoryLabel(cat), c);
     }
 
-    sortCombo_ = new QComboBox;
+    sortCombo_ = new QComboBox(page);
     sortCombo_->setObjectName("marketplaceSortCombo");
     sortCombo_->setAccessibleName(tr("Sort order"));
     sortCombo_->addItem(tr("Sort: Relevance"), static_cast<int>(SortOrder::Relevance));
@@ -219,9 +246,9 @@ QWidget *MarketplacePage::buildCatalogView()
     sortCombo_->addItem(tr("Sort: Recently updated"), static_cast<int>(SortOrder::Updated));
     sortCombo_->addItem(tr("Sort: Downloads"), static_cast<int>(SortOrder::Downloads));
 
-    compatibleOnly_ = new QCheckBox(tr("Compatible only"));
+    compatibleOnly_ = new QCheckBox(tr("Compatible only"), page);
     compatibleOnly_->setObjectName("marketplaceCompatibleOnly");
-    installedOnly_ = new QCheckBox(tr("Installed"));
+    installedOnly_ = new QCheckBox(tr("Installed"), page);
     installedOnly_->setObjectName("marketplaceInstalledOnly");
 
     filterBar->addWidget(providerFilter_);
@@ -232,6 +259,108 @@ QWidget *MarketplacePage::buildCatalogView()
     filterBar->addWidget(installedOnly_);
     filterBar->addStretch();
     layout->addLayout(filterBar);
+
+    categoryStripWidget_ = new QWidget(page);
+    categoryStripWidget_->setObjectName("marketplaceCategoryStrip");
+    auto *catStripLayout = new QHBoxLayout(categoryStripWidget_);
+    catStripLayout->setContentsMargins(0, 0, 0, 0);
+    catStripLayout->setSpacing(6);
+    const QList<QPair<QString, int>> quickCats{
+        {tr("All Categories"), static_cast<int>(ContentCategory::All)},
+        {tr("Endstone Plugins"), static_cast<int>(ContentCategory::EndstonePlugins)},
+        {tr("LeviLamina Mods"), static_cast<int>(ContentCategory::LeviLaminaMods)},
+        {tr("Add-ons"), static_cast<int>(ContentCategory::Addons)},
+        {tr("Resource Packs"), static_cast<int>(ContentCategory::ResourcePacks)},
+        {tr("Worlds"), static_cast<int>(ContentCategory::Worlds)},
+        {tr("Performance"), static_cast<int>(ContentCategory::Performance)}
+    };
+    for (const auto &entry : quickCats) {
+        auto *pill = new ActionButton(entry.first, {}, entry.second == static_cast<int>(ContentCategory::All));
+        pill->setObjectName(QStringLiteral("categoryPill_%1").arg(entry.second));
+        connect(pill, &QPushButton::clicked, this, [this, catVal = entry.second] {
+            const int idx = categoryFilter_->findData(catVal);
+            if (idx >= 0) categoryFilter_->setCurrentIndex(idx);
+        });
+        catStripLayout->addWidget(pill);
+        categoryPills_.insert(entry.second, pill);
+    }
+    catStripLayout->addStretch();
+    layout->addWidget(categoryStripWidget_);
+
+    curseForgeSetupPanel_ = panel("card", page);
+    curseForgeSetupPanel_->setObjectName("curseForgeSetupPanel");
+    curseForgeSetupPanel_->hide();
+    auto *cfLayout = new QVBoxLayout(curseForgeSetupPanel_);
+    cfLayout->setContentsMargins(14, 12, 14, 12);
+    cfLayout->setSpacing(8);
+    cfLayout->addWidget(label(tr("Connect your personal CurseForge API key"), "section", curseForgeSetupPanel_));
+    auto *cfDesc = label(tr("CurseForge requires an official v1 x-api-key header. Endstone Manager never embeds a hardcoded key — enter your own key from console.curseforge.com to search and install Bedrock add-ons and worlds."), "caption", curseForgeSetupPanel_);
+    cfDesc->setWordWrap(true);
+    cfLayout->addWidget(cfDesc);
+    auto *cfRow = new QHBoxLayout;
+    cfRow->setSpacing(8);
+    cfInlineKeyEdit_ = new QLineEdit(curseForgeSetupPanel_);
+    cfInlineKeyEdit_->setObjectName("curseForgeInlineApiKeyEdit");
+    cfInlineKeyEdit_->setEchoMode(QLineEdit::Password);
+    cfInlineKeyEdit_->setPlaceholderText(tr("Paste CurseForge v1 x-api-key…"));
+    cfSaveKeyBtn_ = new ActionButton(tr("Save & Connect"), "start", true);
+    cfSaveKeyBtn_->setObjectName("curseForgeSaveKeyBtn");
+    cfGetKeyBtn_ = new ActionButton(tr("Get API Key…"), "search", false);
+    cfGetKeyBtn_->setObjectName("curseForgeGetKeyBtn");
+    cfRow->addWidget(cfInlineKeyEdit_, 1);
+    cfRow->addWidget(cfSaveKeyBtn_);
+    cfRow->addWidget(cfGetKeyBtn_);
+    cfLayout->addLayout(cfRow);
+    layout->addWidget(curseForgeSetupPanel_);
+
+    connect(cfSaveKeyBtn_, &QPushButton::clicked, this, [this] {
+        const QString key = cfInlineKeyEdit_->text().trimmed();
+        if (key.isEmpty()) return;
+        auto cfg = service_.loadConfig();
+        cfg.curseForgeApiKey = key;
+        service_.saveConfig(cfg);
+        service_.setProviderEnabled(ProviderId::CurseForge, true);
+        cfInlineKeyEdit_->clear();
+        updateProviderBanner();
+        refresh(true);
+    });
+    connect(cfGetKeyBtn_, &QPushButton::clicked, this, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://console.curseforge.com/")));
+    });
+
+    externalPortalPanel_ = panel("card", page);
+    externalPortalPanel_->setObjectName("externalPortalPanel");
+    externalPortalPanel_->hide();
+    auto *epLayout = new QVBoxLayout(externalPortalPanel_);
+    epLayout->setContentsMargins(14, 12, 14, 12);
+    epLayout->setSpacing(8);
+    externalPortalTitle_ = label(tr("External content portal"), "section", externalPortalPanel_);
+    epLayout->addWidget(externalPortalTitle_);
+    externalPortalBody_ = label({}, "caption", externalPortalPanel_);
+    externalPortalBody_->setWordWrap(true);
+    epLayout->addWidget(externalPortalBody_);
+    auto *epRow = new QHBoxLayout;
+    epRow->setSpacing(8);
+    externalPortalOpenBtn_ = new ActionButton(tr("Open Website…"), "search", true);
+    externalPortalOpenBtn_->setObjectName("externalPortalOpenBtn");
+    externalPortalImportBtn_ = new ActionButton(tr("Open Add-on Manager…"), "files", false);
+    externalPortalImportBtn_->setObjectName("externalPortalImportBtn");
+    epRow->addWidget(externalPortalOpenBtn_);
+    epRow->addWidget(externalPortalImportBtn_);
+    epRow->addStretch();
+    epLayout->addLayout(epRow);
+    layout->addWidget(externalPortalPanel_);
+
+    connect(externalPortalOpenBtn_, &QPushButton::clicked, this, [this] {
+        const QString prov = providerFilter_->currentData().toString();
+        const QUrl url = prov == QStringLiteral("mcpedl")
+            ? QUrl(QStringLiteral("https://mcpedl.com/"))
+            : QUrl(QStringLiteral("https://www.minecraft.net/en-us/marketplace"));
+        QDesktopServices::openUrl(url);
+    });
+    connect(externalPortalImportBtn_, &QPushButton::clicked, this, [this] {
+        if (openImportCenter) openImportCenter();
+    });
 
     providerNotice_ = new InlineNotice(NoticeTone::Info, page);
     providerNotice_->setObjectName("marketplaceProviderNotice");
@@ -287,11 +416,20 @@ QWidget *MarketplacePage::buildCatalogView()
     connect(searchEdit_, &QLineEdit::textChanged, this, [this] { searchDebounce_.start(); });
     connect(providerFilter_, &QComboBox::currentIndexChanged, this, [this] {
         currentPage_ = 0;
+        const QString selKey = providerFilter_->currentData().toString();
+        for (auto it = providerPills_.cbegin(); it != providerPills_.cend(); ++it)
+            it.value()->setPrimary(it.key() == selKey);
         applyFiltersAndRender();
         updateProviderBanner();
     });
     connect(kindFilter_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
-    connect(categoryFilter_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(categoryFilter_, &QComboBox::currentIndexChanged, this, [this] {
+        currentPage_ = 0;
+        const int selCat = categoryFilter_->currentData().toInt();
+        for (auto it = categoryPills_.cbegin(); it != categoryPills_.cend(); ++it)
+            it.value()->setPrimary(it.key() == selCat);
+        applyFiltersAndRender();
+    });
     connect(sortCombo_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
     connect(compatibleOnly_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
     connect(installedOnly_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
@@ -593,8 +731,51 @@ void MarketplacePage::applyFiltersAndRender()
     rebuildCards();
 }
 
+void MarketplacePage::selectProvider(const QString &providerKey)
+{
+    if (stack_ && catalogView_)
+        stack_->setCurrentWidget(catalogView_);
+    const int idx = providerFilter_->findData(providerKey);
+    if (idx >= 0) {
+        if (providerFilter_->currentIndex() == idx) {
+            updateProviderBanner();
+            applyFiltersAndRender();
+        } else {
+            providerFilter_->setCurrentIndex(idx);
+        }
+    }
+}
+
+void MarketplacePage::updateGuidedPanels()
+{
+    const QString selProvider = providerFilter_ ? providerFilter_->currentData().toString() : QString{};
+    const auto cfg = service_.loadConfig();
+    if (curseForgeSetupPanel_) {
+        const bool showCf = selProvider == QStringLiteral("curseforge") && cfg.curseForgeApiKey.trimmed().isEmpty();
+        curseForgeSetupPanel_->setVisible(showCf);
+    }
+    if (externalPortalPanel_) {
+        const bool isMcpedl = selProvider == QStringLiteral("mcpedl");
+        const bool isOfficial = selProvider == QStringLiteral("marketplace");
+        if (isMcpedl) {
+            externalPortalTitle_->setText(tr("MCPEDL — Guided Browser Portal & Safe Import"));
+            externalPortalBody_->setText(tr("MCPEDL download links pass through Cloudflare/ad-redirect checks in your browser. Click Open Website to browse and download .mcaddon/.mcpack/.mcworld files, then click Open Add-on Manager to verify and install them."));
+            externalPortalOpenBtn_->setText(tr("Open MCPEDL (Bedrock)…"));
+            externalPortalPanel_->setVisible(true);
+        } else if (isOfficial) {
+            externalPortalTitle_->setText(tr("Official Minecraft Marketplace — Authorized Plain Exports Only"));
+            externalPortalBody_->setText(tr("Paid Minecraft Marketplace packages are DRM-protected. Endstone Manager respects content protection, never decrypts contents.json, and helps you import legitimately exported plain .mcworld or .mctemplate packages."));
+            externalPortalOpenBtn_->setText(tr("Open Minecraft Marketplace…"));
+            externalPortalPanel_->setVisible(true);
+        } else {
+            externalPortalPanel_->setVisible(false);
+        }
+    }
+}
+
 void MarketplacePage::updateProviderBanner()
 {
+    updateGuidedPanels();
     const QString selProvider = providerFilter_->currentData().toString();
     QStringList alerts;
     NoticeTone worst = NoticeTone::Info;
@@ -742,37 +923,45 @@ void MarketplacePage::rebuildCards()
         card->setObjectName("marketplaceCard");
         card->setProperty("marketplaceCard", true);
         card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-        card->setMinimumHeight(188);
+        card->setMinimumHeight(236);
         auto *cardLayout = new QVBoxLayout(card);
         cardLayout->setContentsMargins(14, 12, 14, 12);
         cardLayout->setSpacing(8);
 
-        auto *head = new QHBoxLayout;
-        head->setSpacing(10);
-        auto *thumb = label({}, nullptr, card);
-        thumb->setFixedSize(44, 44);
+        auto *banner = new QFrame(card);
+        banner->setFixedHeight(78);
+        banner->setStyleSheet(QStringLiteral("background: rgba(128,128,128,0.08); border-radius: 8px;"));
+        auto *bannerLay = new QHBoxLayout(banner);
+        bannerLay->setContentsMargins(10, 6, 10, 6);
+        bannerLay->setSpacing(10);
+
+        auto *thumb = label({}, nullptr, banner);
+        thumb->setFixedSize(64, 64);
         thumb->setAlignment(Qt::AlignCenter);
-        const QPixmap fallbackPix = interfaceIcon("plugins", theme_.accent).pixmap(QSize(28, 28), devicePixelRatioF());
+        const QPixmap fallbackPix = interfaceIcon(
+            item.provider == ProviderId::GitHubReleases ? "download" : "plugins", theme_.accent)
+            .pixmap(QSize(34, 34), devicePixelRatioF());
         thumb->setPixmap(fallbackPix);
         if (item.thumbnailUrl.isValid()) {
             const QPointer<QLabel> thumbGuard(thumb);
             service_.thumbnailCache().fetch(item.thumbnailUrl, offline, [thumbGuard](const QPixmap &pix) {
                 if (thumbGuard && !pix.isNull())
-                    thumbGuard->setPixmap(pix.scaled(44, 44, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+                    thumbGuard->setPixmap(pix.scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation));
             });
         }
-        head->addWidget(thumb, 0, Qt::AlignTop);
+        bannerLay->addWidget(thumb, 0, Qt::AlignVCenter);
 
         auto *metaCol = new QVBoxLayout;
-        metaCol->setSpacing(2);
-        auto *titleLbl = label(item.title, "section", card);
+        metaCol->setSpacing(3);
+        auto *titleLbl = label(item.title, "section", banner);
         titleLbl->setWordWrap(true);
         metaCol->addWidget(titleLbl);
         const QString authorText = item.author.isEmpty() ? providerDisplayName(item.provider)
             : QString("%1 · %2").arg(item.author, providerDisplayName(item.provider));
-        metaCol->addWidget(label(authorText, "caption", card));
-        head->addLayout(metaCol, 1);
-        cardLayout->addLayout(head);
+        metaCol->addWidget(label(authorText, "caption", banner));
+        metaCol->addStretch();
+        bannerLay->addLayout(metaCol, 1);
+        cardLayout->addWidget(banner);
 
         auto *descLbl = label(item.summary.left(180), "caption", card);
         descLbl->setWordWrap(true);
@@ -782,6 +971,7 @@ void MarketplacePage::rebuildCards()
         badgeRow->setSpacing(5);
         auto *kindBadge = new StatusBadge(contentKindLabel(item.kind), NoticeTone::Muted, card);
         auto *compatBadge = new StatusBadge(compat.badgeText, compatibilityTone(compat.status), card);
+        compatBadge->setToolTip(compat.reason);
         kindBadge->setAppearance(theme_);
         compatBadge->setAppearance(theme_);
         badgeRow->addWidget(kindBadge);
@@ -1219,8 +1409,15 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
     animated_ = animated;
     lastRenderSignature_.clear();
     for (auto *btn : {refreshBtn_, addRepoBtn_, downloadsBtn_, settingsBtn_, backBtn_,
-                      primaryInstallBtn_, openProviderBtn_, importFallbackBtn_}) {
+                      primaryInstallBtn_, openProviderBtn_, importFallbackBtn_,
+                      cfSaveKeyBtn_, cfGetKeyBtn_, externalPortalOpenBtn_, externalPortalImportBtn_}) {
         if (btn) btn->setAppearance(theme, animated);
+    }
+    for (auto *pill : providerPills_) {
+        if (pill) pill->setAppearance(theme, animated);
+    }
+    for (auto *pill : categoryPills_) {
+        if (pill) pill->setAppearance(theme, animated);
     }
     if (providerNotice_) providerNotice_->setAppearance(theme, animated);
     if (detailNotice_) detailNotice_->setAppearance(theme, animated);

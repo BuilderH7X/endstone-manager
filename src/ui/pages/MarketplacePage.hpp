@@ -16,6 +16,7 @@ class EmptyState;
 class InlineNotice;
 class QCheckBox;
 class QComboBox;
+class QFrame;
 class QGridLayout;
 class QHBoxLayout;
 class QLabel;
@@ -37,6 +38,7 @@ public:
 
     void setAppearance(const Theme &theme, bool animated);
     void refresh(bool forceRemote = false);
+    void selectProvider(const QString &providerKey);
     void renderSeededForTesting();
     void setOfflineModeForTesting(bool offline);
 
@@ -65,6 +67,7 @@ private:
     void applyFiltersAndRender();
     void rebuildCards();
     void updateProviderBanner();
+    void updateGuidedPanels();
     void openDetails(const marketplace::MarketplaceListing &listing);
     void renderDetails();
     void installSelectedRelease();
@@ -104,6 +107,19 @@ private:
     ActionButton *downloadsBtn_ = nullptr;
     ActionButton *settingsBtn_ = nullptr;
     InlineNotice *providerNotice_ = nullptr;
+    QWidget *providerStripWidget_ = nullptr;
+    QHash<QString, ActionButton *> providerPills_;
+    QWidget *categoryStripWidget_ = nullptr;
+    QHash<int, ActionButton *> categoryPills_;
+    QFrame *curseForgeSetupPanel_ = nullptr;
+    QLineEdit *cfInlineKeyEdit_ = nullptr;
+    ActionButton *cfSaveKeyBtn_ = nullptr;
+    ActionButton *cfGetKeyBtn_ = nullptr;
+    QFrame *externalPortalPanel_ = nullptr;
+    QLabel *externalPortalTitle_ = nullptr;
+    QLabel *externalPortalBody_ = nullptr;
+    ActionButton *externalPortalOpenBtn_ = nullptr;
+    ActionButton *externalPortalImportBtn_ = nullptr;
     QLabel *summaryLabel_ = nullptr;
     QScrollArea *cardsScroll_ = nullptr;
     QWidget *cardsHost_ = nullptr;

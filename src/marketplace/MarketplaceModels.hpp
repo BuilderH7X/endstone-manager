@@ -52,10 +52,13 @@ enum class ContentCategory {
 
 enum class CompatibilityStatus {
     Compatible,
-    Incompatible,
+    CompatibleWithWarnings,
     DependencyRequired,
+    RequiresExperimental,
+    NotTestedOnVersion,
     UnknownCompatibility,
-    ManualReviewRequired
+    ManualReviewRequired,
+    Incompatible
 };
 
 enum class DownloadMode {
@@ -126,6 +129,9 @@ struct MarketplaceRelease {
     QDateTime publishedAt;
     bool prerelease = false;
     bool sourceArchive = false;
+    bool requiresExperimental = false;
+    QString minBedrockVersion;
+    QString maxBedrockVersion;
     DownloadMode downloadMode = DownloadMode::ExternalBrowserOnly;
 };
 
@@ -154,8 +160,11 @@ struct MarketplaceListing {
     bool isFeatured = false;
     bool isEditorial = false;
     bool requiresManualVisit = false;
+    bool requiresExperimental = false;
     bool javaEditionOnly = false;
     bool clientOnly = false;
+    QString minBedrockVersion;
+    QString maxBedrockVersion;
     QString manifestUuid;
     QString lipPackageId;
 };
