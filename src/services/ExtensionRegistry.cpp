@@ -73,29 +73,29 @@ QList<ExtensionDescriptor> ExtensionRegistry::allDescriptors()
         {
             ExtensionId::Mcpedl,
             QStringLiteral("mcpedl"),
-            trE("MCPEDL (External Portal)"),
+            trE("MCPEDL (Live Community Catalogue)"),
             QStringLiteral("worlds"),
-            trE("Guided browser portal for MCPEDL community add-ons, resource packs, and maps, paired with one-click handoff to Add-on Manager import."),
-            trE("External browser launch · Guided manual download · Safe Add-on Manager import"),
+            trE("Browse, search, and install Bedrock add-ons, texture packs, worlds, and scripts via the live MCPEDL submissions API and official CDN downloads."),
+            trE("Live catalog search · Categories · Thumbnails & screenshots · Direct CDN download"),
             QStringLiteral("marketplace"),
             QStringLiteral("mcpedl"),
             QStringLiteral("1.3.0"),
             false,
-            true,
+            false,
             true
         },
         {
             ExtensionId::MinecraftMarketplace,
             QStringLiteral("marketplace"),
-            trE("Minecraft Marketplace"),
+            trE("Minecraft Marketplace (PlayFab V2)"),
             QStringLiteral("plugins"),
-            trE("Official Minecraft Marketplace reference portal and workspace for importing legitimately exported plain Bedrock worlds and templates."),
-            trE("Official portal link · Authorized plain exports only (DRM/entitlements respected)"),
+            trE("Browse the Bedrock Marketplace catalog via PlayFab Economy V2 (creators, descriptions, thumbnails, offline cache) with official acquisition links and plain-export import."),
+            trE("PlayFab SearchItems · Thumbnails & screenshots · Offline cache · DRM respected"),
             QStringLiteral("marketplace"),
             QStringLiteral("marketplace"),
             QStringLiteral("1.3.0"),
-            false,
             true,
+            false,
             true
         },
         {
@@ -246,6 +246,19 @@ ExtensionRuntimeState ExtensionRegistry::evaluateState(ExtensionId id, marketpla
         if (service)
             st.listingCount = service->providerState(pid).totalCount;
         return st;
+    }
+
+    if (id == ExtensionId::MinecraftMarketplace) {
+        const QString pfEp = s.value("marketplace/auth/playfabEndpoint", QStringLiteral("https://20ca2.playfabapi.com")).toString();
+        const QString pfTok = s.value("marketplace/auth/playfabEntityToken").toString().trimmed();
+        if (pfTok.isEmpty() && pfEp.contains(QStringLiteral("playfabapi.com"), Qt::CaseInsensitive)) {
+            st.health = ExtensionHealth::AuthRequired;
+            st.badgeText = healthLabel(st.health);
+            st.statusText = trE("PlayFab X-EntityToken (or catalog relay URL) required for live SearchItems. Configure in Marketplace.");
+            if (service)
+                st.listingCount = service->providerState(pid).totalCount;
+            return st;
+        }
     }
 
     if (service) {

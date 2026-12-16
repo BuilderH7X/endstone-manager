@@ -112,8 +112,12 @@ MarketplacePage::MarketplacePage(ServerManager &manager,
         applyFiltersAndRender();
         const QString prov = providerFilter_->currentData().toString();
         const auto cfg = service_.loadConfig();
-        if (!cfg.offlineMode && !searchEdit_->text().trimmed().isEmpty()
-            && prov == QStringLiteral("curseforge") && !cfg.curseForgeApiKey.trimmed().isEmpty()) {
+        if (cfg.offlineMode || searchEdit_->text().trimmed().isEmpty())
+            return;
+        if (prov == QStringLiteral("mcpedl")
+            || (prov == QStringLiteral("curseforge") && !cfg.curseForgeApiKey.trimmed().isEmpty())
+            || (prov == QStringLiteral("marketplace") && !cfg.playFabEntityToken.trimmed().isEmpty())
+            || prov.isEmpty()) {
             refresh(true);
         }
     });
@@ -356,37 +360,82 @@ QWidget *MarketplacePage::buildCatalogView()
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://console.curseforge.com/")));
     });
 
-    externalPortalPanel_ = panel("card", page);
-    externalPortalPanel_->setObjectName("externalPortalPanel");
-    externalPortalPanel_->hide();
-    auto *epLayout = new QVBoxLayout(externalPortalPanel_);
-    epLayout->setContentsMargins(14, 12, 14, 12);
-    epLayout->setSpacing(8);
-    externalPortalTitle_ = label(tr("External content portal"), "section", externalPortalPanel_);
-    epLayout->addWidget(externalPortalTitle_);
-    externalPortalBody_ = label({}, "caption", externalPortalPanel_);
-    externalPortalBody_->setWordWrap(true);
-    epLayout->addWidget(externalPortalBody_);
-    auto *epRow = new QHBoxLayout;
-    epRow->setSpacing(8);
-    externalPortalOpenBtn_ = new ActionButton(tr("Open Website…"), "search", true);
-    externalPortalOpenBtn_->setObjectName("externalPortalOpenBtn");
-    externalPortalImportBtn_ = new ActionButton(tr("Open Add-on Manager…"), "files", false);
-    externalPortalImportBtn_->setObjectName("externalPortalImportBtn");
-    epRow->addWidget(externalPortalOpenBtn_);
-    epRow->addWidget(externalPortalImportBtn_);
-    epRow->addStretch();
-    epLayout->addLayout(epRow);
-    layout->addWidget(externalPortalPanel_);
+    playFabSetupPanel_ = panel("card", page);
+    playFabSetupPanel_->setObjectName("playFabSetupPanel");
+    playFabSetupPanel_->hide();
+    auto *pfLayout = new QVBoxLayout(playFabSetupPanel_);
+    pfLayout->setContentsMargins(14, 12, 14, 12);
+    pfLayout->setSpacing(8);
+    pfLayout->addWidget(label(tr("Connect Minecraft Marketplace Catalog (PlayFab Economy V2)"), "section", playFabSetupPanel_));
+    auto *pfDesc = label(tr("Minecraft's PlayFab Catalog V2 (20ca2.playfabapi.com/Catalog/SearchItems) requires an authorized X-EntityToken or compatible public catalog relay endpoint. Paid/DRM packages never decrypt inside Manager; authorized plain exports open cleanly in Add-on Manager."), "caption", playFabSetupPanel_);
+    pfDesc->setWordWrap(true);
+    pfLayout->addWidget(pfDesc);
+    auto *pfRow = new QHBoxLayout;
+    pfRow->setSpacing(8);
+    playFabEndpointEdit_ = new QLineEdit(service_.loadConfig().playFabEndpoint, playFabSetupPanel_);
+    playFabEndpointEdit_->setObjectName("playFabEndpointEdit");
+    playFabEndpointEdit_->setPlaceholderText(QStringLiteral("https://20ca2.playfabapi.com"));
+    playFabTokenEdit_ = new QLineEdit(playFabSetupPanel_);
+    playFabTokenEdit_->setObjectName("playFabTokenEdit");
+    playFabTokenEdit_->setEchoMode(QLineEdit::Password);
+    playFabTokenEdit_->setPlaceholderText(tr("Authorized PlayFab X-EntityToken (optional for public relay)"));
+    pfRow->addWidget(playFabEndpointEdit_, 1);
+    pfRow->addWidget(playFabTokenEdit_, 1);
+    pfLayout->addLayout(pfRow);
+    auto *pfBtnRow = new QHBoxLayout;
+    pfBtnRow->setSpacing(8);
+    playFabTestBtn_ = new ActionButton(tr("Test Connection"), "restart", false);
+    playFabTestBtn_->setObjectName("playFabTestBtn");
+    playFabSaveBtn_ = new ActionButton(tr("Save & Connect"), "start", true);
+    playFabSaveBtn_->setObjectName("playFabSaveBtn");
+    playFabOpenBtn_ = new ActionButton(tr("Open Official Marketplace…"), "search", false);
+    playFabOpenBtn_->setObjectName("playFabOpenBtn");
+    playFabImportBtn_ = new ActionButton(tr("Open Add-on Manager…"), "files", false);
+    playFabImportBtn_->setObjectName("playFabImportBtn");
+    pfBtnRow->addWidget(playFabTestBtn_);
+    pfBtnRow->addWidget(playFabSaveBtn_);
+    pfBtnRow->addWidget(playFabOpenBtn_);
+    pfBtnRow->addWidget(playFabImportBtn_);
+    pfBtnRow->addStretch();
+    pfLayout->addLayout(pfBtnRow);
+    playFabStatus_ = label({}, "caption", playFabSetupPanel_);
+    playFabStatus_->setObjectName("playFabTestStatus");
+    playFabStatus_->setWordWrap(true);
+    playFabStatus_->hide();
+    pfLayout->addWidget(playFabStatus_);
+    layout->addWidget(playFabSetupPanel_);
 
-    connect(externalPortalOpenBtn_, &QPushButton::clicked, this, [this] {
-        const QString prov = providerFilter_->currentData().toString();
-        const QUrl url = prov == QStringLiteral("mcpedl")
-            ? QUrl(QStringLiteral("https://mcpedl.com/"))
-            : QUrl(QStringLiteral("https://www.minecraft.net/en-us/marketplace"));
-        QDesktopServices::openUrl(url);
+    connect(playFabTestBtn_, &QPushButton::clicked, this, [this] {
+        playFabTestBtn_->setEnabled(false);
+        playFabStatus_->setText(tr("Testing PlayFab Catalog V2 endpoint…"));
+        playFabStatus_->show();
+        service_.testPlayFabToken(playFabEndpointEdit_->text(), playFabTokenEdit_->text(), this,
+            [this](bool ok, const QString &message) {
+                if (playFabTestBtn_) playFabTestBtn_->setEnabled(true);
+                if (playFabStatus_) {
+                    playFabStatus_->setText(ok ? tr("✓ %1").arg(message) : tr("✗ %1").arg(message));
+                    playFabStatus_->show();
+                }
+            });
     });
-    connect(externalPortalImportBtn_, &QPushButton::clicked, this, [this] {
+    connect(playFabSaveBtn_, &QPushButton::clicked, this, [this] {
+        auto cfg = service_.loadConfig();
+        cfg.playFabEndpoint = playFabEndpointEdit_->text().trimmed();
+        if (cfg.playFabEndpoint.isEmpty())
+            cfg.playFabEndpoint = QStringLiteral("https://20ca2.playfabapi.com");
+        if (!playFabTokenEdit_->text().trimmed().isEmpty())
+            cfg.playFabEntityToken = playFabTokenEdit_->text().trimmed();
+        service_.saveConfig(cfg);
+        service_.setProviderEnabled(ProviderId::OfficialMarketplace, true);
+        playFabTokenEdit_->clear();
+        if (playFabStatus_) playFabStatus_->hide();
+        updateProviderBanner();
+        refresh(true);
+    });
+    connect(playFabOpenBtn_, &QPushButton::clicked, this, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.minecraft.net/en-us/marketplace")));
+    });
+    connect(playFabImportBtn_, &QPushButton::clicked, this, [this] {
         if (openImportCenter) openImportCenter();
     });
 
@@ -784,22 +833,12 @@ void MarketplacePage::updateGuidedPanels()
         const bool showCf = selProvider == QStringLiteral("curseforge") && cfg.curseForgeApiKey.trimmed().isEmpty();
         curseForgeSetupPanel_->setVisible(showCf);
     }
-    if (externalPortalPanel_) {
-        const bool isMcpedl = selProvider == QStringLiteral("mcpedl");
-        const bool isOfficial = selProvider == QStringLiteral("marketplace");
-        if (isMcpedl) {
-            externalPortalTitle_->setText(tr("MCPEDL — Guided Browser Portal & Safe Import"));
-            externalPortalBody_->setText(tr("MCPEDL download links pass through Cloudflare/ad-redirect checks in your browser. Click Open Website to browse and download .mcaddon/.mcpack/.mcworld files, then click Open Add-on Manager to verify and install them."));
-            externalPortalOpenBtn_->setText(tr("Open MCPEDL (Bedrock)…"));
-            externalPortalPanel_->setVisible(true);
-        } else if (isOfficial) {
-            externalPortalTitle_->setText(tr("Official Minecraft Marketplace — Authorized Plain Exports Only"));
-            externalPortalBody_->setText(tr("Paid Minecraft Marketplace packages are DRM-protected. Endstone Manager respects content protection, never decrypts contents.json, and helps you import legitimately exported plain .mcworld or .mctemplate packages."));
-            externalPortalOpenBtn_->setText(tr("Open Minecraft Marketplace…"));
-            externalPortalPanel_->setVisible(true);
-        } else {
-            externalPortalPanel_->setVisible(false);
-        }
+    if (playFabSetupPanel_) {
+        const bool isDefaultPf = cfg.playFabEndpoint.trimmed().isEmpty()
+            || cfg.playFabEndpoint.contains(QStringLiteral("playfabapi.com"), Qt::CaseInsensitive);
+        const bool showPf = selProvider == QStringLiteral("marketplace")
+            && cfg.playFabEntityToken.trimmed().isEmpty() && isDefaultPf;
+        playFabSetupPanel_->setVisible(showPf);
     }
 }
 
@@ -1083,8 +1122,10 @@ void MarketplacePage::openDetails(const MarketplaceListing &listing)
     activeDetail_ = listing;
     stack_->setCurrentWidget(detailView_);
     renderDetails(true);
-    if (listing.provider == ProviderId::LeviMc || listing.provider == ProviderId::Bedrinth)
+    if (listing.provider == ProviderId::LeviMc || listing.provider == ProviderId::Bedrinth
+        || listing.provider == ProviderId::CurseForge || listing.provider == ProviderId::OfficialMarketplace) {
         service_.loadDetails(listing);
+    }
 }
 
 void MarketplacePage::renderDetails(bool selectBestRelease)
@@ -1186,6 +1227,28 @@ void MarketplacePage::renderDetails(bool selectBestRelease)
     }
 
     detailDescription_->setPlainText(l.fullDescription.isEmpty() ? l.summary : l.fullDescription);
+    if (screenshotsContainer_ && screenshotsLayout_) {
+        while (QLayoutItem *child = screenshotsLayout_->takeAt(0)) {
+            if (auto *w = child->widget()) w->deleteLater();
+            delete child;
+        }
+        const int shotCount = qMin(4, l.screenshotUrls.size());
+        screenshotsContainer_->setVisible(shotCount > 0);
+        const bool offline = service_.loadConfig().offlineMode;
+        for (int i = 0; i < shotCount; ++i) {
+            auto *shotLbl = label({}, nullptr, screenshotsContainer_);
+            shotLbl->setFixedSize(160, 90);
+            shotLbl->setAlignment(Qt::AlignCenter);
+            shotLbl->setStyleSheet(QStringLiteral("background: rgba(128,128,128,0.10); border-radius: 6px;"));
+            screenshotsLayout_->addWidget(shotLbl);
+            const QPointer<QLabel> guard(shotLbl);
+            service_.thumbnailCache().fetch(l.screenshotUrls.at(i), offline, [guard](const QPixmap &pix) {
+                if (guard && !pix.isNull())
+                    guard->setPixmap(pix.scaled(160, 90, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            });
+        }
+        screenshotsLayout_->addStretch();
+    }
     if (rel) {
         const QString shaText = rel->publisherSha256.isEmpty()
             ? tr("Publisher SHA-256 not provided")
@@ -1434,6 +1497,15 @@ void MarketplacePage::openSettingsDialog()
     ghToken->setPlaceholderText(tr("Optional GitHub Personal Access Token (higher rate limit)"));
     form->addRow(tr("GitHub PAT"), ghToken);
 
+    auto *pfEndpoint = new QLineEdit(cfg.playFabEndpoint);
+    pfEndpoint->setPlaceholderText(QStringLiteral("https://20ca2.playfabapi.com"));
+    form->addRow(tr("PlayFab endpoint"), pfEndpoint);
+
+    auto *pfToken = new QLineEdit(cfg.playFabEntityToken);
+    pfToken->setEchoMode(QLineEdit::Password);
+    pfToken->setPlaceholderText(tr("Optional PlayFab X-EntityToken for Marketplace SearchItems"));
+    form->addRow(tr("PlayFab X-EntityToken"), pfToken);
+
     auto *expirySpin = new QSpinBox;
     expirySpin->setRange(1, 30);
     expirySpin->setValue(service_.metadataCache().expiryDays());
@@ -1467,6 +1539,8 @@ void MarketplacePage::openSettingsDialog()
     cfg.offlineMode = offlineBox->isChecked();
     cfg.curseForgeApiKey = cfKey->text();
     cfg.githubToken = ghToken->text();
+    cfg.playFabEndpoint = pfEndpoint->text().trimmed();
+    cfg.playFabEntityToken = pfToken->text().trimmed();
     service_.saveConfig(cfg);
     service_.metadataCache().setExpiryDays(expirySpin->value());
     service_.metadataCache().setMaxDiskBytes(qint64(cacheMbSpin->value()) * 1024 * 1024);
@@ -1481,7 +1555,8 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
     lastRenderSignature_.clear();
     for (auto *btn : {refreshBtn_, addRepoBtn_, downloadsBtn_, settingsBtn_, backBtn_,
                       primaryInstallBtn_, openProviderBtn_, importFallbackBtn_,
-                      cfTestKeyBtn_, cfSaveKeyBtn_, cfGetKeyBtn_, externalPortalOpenBtn_, externalPortalImportBtn_}) {
+                      cfTestKeyBtn_, cfSaveKeyBtn_, cfGetKeyBtn_,
+                      playFabTestBtn_, playFabSaveBtn_, playFabOpenBtn_, playFabImportBtn_}) {
         if (btn) btn->setAppearance(theme, animated);
     }
     for (auto *pill : providerPills_) {

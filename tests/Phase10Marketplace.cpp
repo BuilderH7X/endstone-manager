@@ -443,18 +443,23 @@ int runPhase10Marketplace(bool live)
         MarketplaceService liveSvc(temp.filePath("live-cache"));
         liveSvc.setProviderEnabled(ProviderId::LeviMc, true);
         liveSvc.setProviderEnabled(ProviderId::GitHubReleases, true);
+        liveSvc.setProviderEnabled(ProviderId::Mcpedl, true);
         liveSvc.setProviderEnabled(ProviderId::CurseForge, false);
+        liveSvc.setProviderEnabled(ProviderId::OfficialMarketplace, false);
         bool done = false;
         QObject::connect(&liveSvc, &MarketplaceService::searchFinished, &liveSvc, [&](quint64) { done = true; });
         liveSvc.search(MarketplaceQuery{}, nullptr, {}, {}, {}, {});
-        if (!waitCondition([&] { return done; }, 25000))
+        if (!waitCondition([&] { return done; }, 35000))
             return fail("Live Marketplace check timed out");
         const auto ghSt = liveSvc.providerState(ProviderId::GitHubReleases);
         const auto lmSt = liveSvc.providerState(ProviderId::LeviMc);
-        std::fprintf(stderr, "Live GitHub state=%d count=%d; LeviMC state=%d count=%d\n",
-            static_cast<int>(ghSt.status), ghSt.totalCount, static_cast<int>(lmSt.status), lmSt.totalCount);
-        if (lmSt.totalCount <= 0 || ghSt.totalCount <= 0)
-            return fail("Live provider check returned 0 entries");
+        const auto mpSt = liveSvc.providerState(ProviderId::Mcpedl);
+        std::fprintf(stderr, "Live GitHub state=%d count=%d msg=%s; LeviMC state=%d count=%d msg=%s; MCPEDL state=%d count=%d msg=%s\n",
+            static_cast<int>(ghSt.status), ghSt.totalCount, qPrintable(ghSt.message),
+            static_cast<int>(lmSt.status), lmSt.totalCount, qPrintable(lmSt.message),
+            static_cast<int>(mpSt.status), mpSt.totalCount, qPrintable(mpSt.message));
+        if (lmSt.totalCount <= 0 || ghSt.totalCount <= 0 || mpSt.totalCount <= 0)
+            return fail("Live provider check returned 0 entries for LeviMC/GitHub/MCPEDL");
     }
 
     return 0;

@@ -595,6 +595,83 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
             return failStage2("Case 20: 10k catalog benchmark returned 0 matches");
     }
 
+    // 21. Native MCPEDL submissions parser (direct CDN downloads, 26.x version tags, skin filtering)
+    {
+        const QByteArray mcpedlJson = R"({"status":"success","data":[
+            {"id":1298992,"slug":"furnicraft-furniture","title":"FURNICRAFT Furniture","short_description":"Over 500 furniture blocks","display_name":"ROBERTGAMER69","type_id":1,"downloads28d":40877,"update_date":"2026-12-15 13:19:51","thumbnails":{"medium":"https://media.forgecdn.net/attachments/1888/533/icon.jpg"},"submission_images":["https://media.forgecdn.net/attachments/1/2/s1.png"],"tags":[{"name":"26.30"}],"categories":[{"name":"Addons"}],"downloads":[{"name":"FURNICRAFT [B].mcpack","filename":"v28.2-FURNICRAFT-B.mcpack","downloadUrl":"https://edge.forgecdn.net/files/10325/731/v28.2-FURNICRAFT-B.mcpack","fileLength":2663937}]},
+            {"id":999999,"slug":"skin-pack-only","title":"Some Skin Pack","type_id":5}
+        ]})";
+        QString err;
+        const auto list = parseMcpedlSubmissionsJson(mcpedlJson, err);
+        if (!err.isEmpty() || list.size() != 1 || list.first().provider != ProviderId::Mcpedl
+            || list.first().releases.isEmpty() || list.first().releases.first().downloadMode != DownloadMode::DirectDownload
+            || list.first().supportedBedrockVersions != QStringList{QStringLiteral("26.30")}
+            || list.first().screenshotUrls.size() != 1)
+            return failStage2("Case 21: parseMcpedlSubmissionsJson failed: " + err);
+    }
+
+    // 22. Native PlayFab Marketplace Catalog V2 parser (WorldTemplate / Addon / ResourcePack, skin skip, PDP URL)
+    {
+        const QByteArray pfJson = R"({"code":200,"data":{"Items":[
+            {"Id":"6c3a6979-dc77-41c6-b19e-0071dabedf71","Title":{"NEUTRAL":"Better on Bedrock"},"Description":{"NEUTRAL":"Over 100 quests and bosses"},"DisplayProperties":{"creatorName":"Poggy","packIdentity":[{"type":"world_template","uuid":"091947af-fa63-4416-a846-0986238b2894"}]},"Images":[{"Tag":"Thumbnail","Url":"https://xforgeassets001.xboxlive.com/pf-namespace-b63a0803d3653643/demo/thumb.jpg"}],"Tags":["Marketplace","RPG"]},
+            {"Id":"skin-only-1","Title":{"NEUTRAL":"Hero Skin"},"DisplayProperties":{"creatorName":"Artist","packIdentity":[{"type":"skin_pack","uuid":"11111111-1111-1111-1111-111111111111"}]}}
+        ]}})";
+        QString err;
+        const auto list = parsePlayFabCatalogJson(pfJson, err);
+        if (!err.isEmpty() || list.size() != 1 || list.first().provider != ProviderId::OfficialMarketplace
+            || list.first().kind != ContentKind::WorldTemplate
+            || list.first().author != QStringLiteral("Poggy")
+            || !list.first().projectUrl.toString().contains(QStringLiteral("marketplace/pdp?id=")))
+            return failStage2("Case 22: parsePlayFabCatalogJson failed: " + err);
+    }
+
+    // 23. CurseForge live Bedrock classIds (4984/6913/6929/6940, skin 6925 excluded) + /files parser + X-EntityToken redaction
+    {
+        const QByteArray cfLiveJson = R"({"data":[
+            {"id":555,"gameId":78022,"classId":4984,"slug":"live-addon","name":"Live Addon","summary":"Bedrock addon","links":{"websiteUrl":"https://www.curseforge.com/minecraft-bedrock/addons/live-addon"}},
+            {"id":556,"gameId":78022,"classId":6925,"slug":"live-skin","name":"Skin Pack","summary":"Skin"}
+        ]})";
+        QString err;
+        const auto mods = parseCurseForgeSearchJson(cfLiveJson, err);
+        if (!err.isEmpty() || mods.size() != 1 || mods.first().kind != ContentKind::Addon)
+            return failStage2("Case 23: CurseForge live classId 4984 / skin exclusion failed");
+
+        const QByteArray filesJson = R"({"data":[{"id":777,"displayName":"v1.2","fileName":"live-addon-1.2.mcaddon","fileLength":4096,"downloadUrl":"https://edge.forgecdn.net/files/1/2/live-addon.mcaddon","gameVersions":["1.26.70"]}]})";
+        const auto files = parseCurseForgeFilesJson(filesJson, mods.first().projectUrl, err);
+        if (!err.isEmpty() || files.size() != 1 || files.first().downloadMode != DownloadMode::DirectDownload)
+            return failStage2("Case 23: parseCurseForgeFilesJson failed");
+
+        const QString pfRed = redactCredentials(QStringLiteral("X-EntityToken: secretPlayFabTokenValue123"));
+        if (pfRed.contains(QStringLiteral("secretPlayFabTokenValue123")))
+            return failStage2("Case 23: redactCredentials leaked X-EntityToken");
+    }
+
+    // 24. PlayFab testPlayFabToken helper
+    {
+        MarketplaceService pfSvc(temp.filePath("pf-test-cache"));
+        int mode = 200;
+        pfSvc.setTransportForTesting([&](const HttpRequest &req, QObject *, HttpCallback done) {
+            HttpResponse r;
+            r.statusCode = mode;
+            if (mode == 200 && req.method == QByteArrayLiteral("POST"))
+                r.body = R"({"code":200,"data":{"Items":[]}})";
+            else
+                r.error = QStringLiteral("X-EntityToken: bad-tok-999 Unauthorized");
+            done(r);
+        });
+        bool ok = false;
+        QString msg;
+        pfSvc.testPlayFabToken(QStringLiteral("https://20ca2.playfabapi.com"), QStringLiteral("bad-tok-999"), &pfSvc,
+                               [&](bool res, const QString &m) { ok = res; msg = m; });
+        if (!ok)
+            return failStage2("Case 24: testPlayFabToken failed on 200 OK: " + msg);
+        mode = 403;
+        pfSvc.testPlayFabToken(QStringLiteral("https://20ca2.playfabapi.com"), QStringLiteral("bad-tok-999"), &pfSvc,
+                               [&](bool res, const QString &m) { ok = res; msg = m; });
+        if (ok || msg.contains(QStringLiteral("bad-tok-999")))
+            return failStage2("Case 24: testPlayFabToken leaked token or succeeded on 403");
+    }
+
     // --- PART 2: ExtensionRegistry & UI Storefront + Screenshots + HWND Guard ---
     {
         using namespace extensions;
@@ -612,8 +689,10 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
             return failStage2("Bedrinth/Lip should remain opt-in by default");
         if (ExtensionRegistry::evaluateState(ExtensionId::CurseForge).health != ExtensionHealth::AuthRequired)
             return failStage2("CurseForge without API key did not report AuthRequired");
-        if (ExtensionRegistry::evaluateState(ExtensionId::Mcpedl).health != ExtensionHealth::ExternalPortal)
-            return failStage2("MCPEDL did not report ExternalPortal");
+        if (ExtensionRegistry::evaluateState(ExtensionId::Mcpedl).health != ExtensionHealth::Enabled)
+            return failStage2("MCPEDL live catalog extension did not report Enabled");
+        if (ExtensionRegistry::evaluateState(ExtensionId::MinecraftMarketplace).health != ExtensionHealth::AuthRequired)
+            return failStage2("Minecraft Marketplace PlayFab without X-EntityToken did not report AuthRequired");
     }
 
     // Populate sample custom & built-in packs + release initMgr lock before MainWindow opens so MainWindow selects the server cleanly
@@ -834,25 +913,59 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
         QApplication::processEvents();
     }
 
-    // MCPEDL Guided Portal + Handoff to Add-on Manager
+    // Native MCPEDL Storefront cards (parsed via real submissions schema)
+    {
+        QString err;
+        const QByteArray mcpedlJson = R"({"status":"success","data":[
+            {"id":26481,"slug":"furnicraft-furniture","title":"FURNICRAFT ~ Furniture","short_description":"500+ interactive decorative blocks & custom seats.","display_name":"ROBERTGAMER69","type_id":1,"downloads28d":40877,"update_date":"2026-12-15 13:19:51","tags":[{"name":"26.30"}],"categories":[{"name":"Addons"}],"downloads":[{"name":"FURNICRAFT [B].mcpack","filename":"v28.2-FURNICRAFT-B.mcpack","downloadUrl":"https://edge.forgecdn.net/files/10325/731/v28.2-FURNICRAFT-B.mcpack","fileLength":2663937}]},
+            {"id":31002,"slug":"vein-miner-bedrock","title":"Vein Miner & Tree Capitator","short_description":"Mine whole ore veins while sneaking.","display_name":"BedrockScripts","type_id":1,"downloads28d":19400,"update_date":"2026-12-14 09:00:00","tags":[{"name":"26.10"}],"categories":[{"name":"Scripts"}],"downloads":[{"name":"VeinMiner.mcpack","filename":"VeinMiner.mcpack","downloadUrl":"https://edge.forgecdn.net/files/8998/305/Vein_Miner_Capitator.mcpack","fileLength":524288}]}
+        ]})";
+        const auto mcpedlItems = parseMcpedlSubmissionsJson(mcpedlJson, err);
+        if (!err.isEmpty() || mcpedlItems.size() != 2)
+            return failStage2("Could not seed MCPEDL catalog: " + err);
+        mpPage->service().setListingsForTesting(ProviderId::Mcpedl, mcpedlItems,
+            {ProviderId::Mcpedl, "mcpedl", "MCPEDL", ProviderStatus::Ready, {}, QDateTime::currentDateTimeUtc(), false, false, static_cast<int>(mcpedlItems.size())});
+    }
+
     auto *mcpedlPill = window.findChild<QPushButton *>("providerPill_mcpedl");
     if (!mcpedlPill)
         return failStage2("Missing providerPill_mcpedl");
     mcpedlPill->click();
     QApplication::processEvents();
-    auto *portalPanel = window.findChild<QWidget *>("externalPortalPanel");
-    auto *portalImportBtn = window.findChild<QPushButton *>("externalPortalImportBtn");
-    if (!portalPanel || !portalPanel->isVisibleTo(&window) || !portalImportBtn)
-        return failStage2("MCPEDL guided external portal panel did not open");
+    if (mpPage->visibleCardCount() < 2)
+        return failStage2("MCPEDL pill did not render native MCPEDL Storefront cards");
     saveShot(QStringLiteral("stage2-marketplace-mcpedl.png"));
 
-    portalImportBtn->click();
+    // PlayFab Minecraft Marketplace setup panel -> Test Connection -> Save Token -> Import Center handoff
+    auto *pfPill = window.findChild<QPushButton *>("providerPill_marketplace");
+    if (!pfPill)
+        return failStage2("Missing providerPill_marketplace");
+    pfPill->click();
     QApplication::processEvents();
-    if (!checkNativeWindowCount("Add-on Manager from Portal"))
-        return failStage2("Window flash when opening Add-on Manager from MCPEDL portal");
+
+    auto *pfPanel = window.findChild<QWidget *>("playFabSetupPanel");
+    auto *pfTokEdit = window.findChild<QLineEdit *>("playFabTokenEdit");
+    auto *pfTestBtn = window.findChild<QPushButton *>("playFabTestBtn");
+    auto *pfSaveBtn = window.findChild<QPushButton *>("playFabSaveBtn");
+    auto *pfStatus = window.findChild<QLabel *>("playFabTestStatus");
+    auto *pfImportBtn = window.findChild<QPushButton *>("playFabImportBtn");
+    if (!pfPanel || !pfPanel->isVisibleTo(&window) || !pfTokEdit || !pfTestBtn || !pfSaveBtn || !pfStatus || !pfImportBtn)
+        return failStage2("PlayFab Marketplace setup panel controls missing");
+
+    pfTokEdit->setText(QStringLiteral("pf-stage2-test-token"));
+    pfTestBtn->click();
+    QApplication::processEvents();
+    if (!pfStatus->isVisibleTo(&window) || !pfStatus->text().contains(QStringLiteral("Connected")))
+        return failStage2("PlayFab Test Connection did not report Connected");
+    saveShot(QStringLiteral("stage2-marketplace-playfab.png"));
+
+    pfImportBtn->click();
+    QApplication::processEvents();
+    if (!checkNativeWindowCount("Add-on Manager from PlayFab"))
+        return failStage2("Window flash when opening Add-on Manager from PlayFab Marketplace");
     if (!window.findChild<QPlainTextEdit *>("importReviewDetails")
         || !window.findChild<QPushButton *>("rollbackLastImport"))
-        return failStage2("Add-on Manager did not open cleanly from external portal handoff");
+        return failStage2("Add-on Manager did not open cleanly from Marketplace handoff");
     saveShot(QStringLiteral("stage2-addon-manager.png"));
 
     // Content -> Add-ons cards
@@ -901,7 +1014,7 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
         return failStage2("Unexpected top-level Qt windows: " + unexpected.join(" | "));
 
     std::fprintf(stderr,
-        "Stage 2 metrics: compatibilityChecks=20, extensions=7, filter10kMs=%lld, extOpenMs=%lld, rapidCycleMs=%lld, rssMiB=%llu, unexpectedQtWindows=%d, maxWin32Windows=%d\n",
+        "Stage 2 metrics: compatibilityChecks=24, extensions=7, filter10kMs=%lld, extOpenMs=%lld, rapidCycleMs=%lld, rssMiB=%llu, unexpectedQtWindows=%d, maxWin32Windows=%d\n",
         static_cast<long long>(filter10kMs),
         static_cast<long long>(extOpenMs),
         static_cast<long long>(rapidCycleMs),
