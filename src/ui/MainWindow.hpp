@@ -63,6 +63,7 @@ private:
     friend int runPhase19Stage2ContentRepair(const QString &screenshotDir);
     friend int runPhase20Stage3Updates(const QStringList &arguments);
     friend int runPhase21Stage4DesignMotion(const QStringList &arguments);
+    friend int runPhase22Stage5Redesign(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();

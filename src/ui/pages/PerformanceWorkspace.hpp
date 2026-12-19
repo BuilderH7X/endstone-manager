@@ -14,10 +14,12 @@
 class ActionButton;
 class ContentCard;
 class CoreUtilizationGrid;
+class ExpandableSection;
 class InlineNotice;
 class MonitoringService;
 class OptimizationPage;
 class PageHeader;
+class PerformanceGraph;
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
@@ -109,6 +111,10 @@ private:
     InlineNotice *telemetryNotice_ = nullptr, *healthNotice_ = nullptr;
     CompactMetricTile *tileTps_ = nullptr, *tileMspt_ = nullptr, *tilePlayers_ = nullptr;
     CompactMetricTile *tileCpu_ = nullptr, *tileRam_ = nullptr, *tileUptimePing_ = nullptr, *tileStorage_ = nullptr;
+    PerformanceGraph *overviewGraph_ = nullptr;
+    QComboBox *overviewMetric_ = nullptr, *overviewRange_ = nullptr;
+    QLabel *overviewGraphHint_ = nullptr;
+    ExpandableSection *advancedDiagnostics_ = nullptr;
     QLabel *overviewMetrics_ = nullptr, *overviewOptimizer_ = nullptr;
     ContentCard *overviewCard_ = nullptr, *optimizerCard_ = nullptr, *stagesCard_ = nullptr, *incidentsCard_ = nullptr;
     QTableWidget *stagesTable_ = nullptr, *incidentsTable_ = nullptr;

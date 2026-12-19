@@ -236,7 +236,8 @@ if(BUILD_TESTING)
         tests/Phase11ContentManagement.cpp tests/Phase12Configuration.cpp tests/Phase13SetupNetwork.cpp
         tests/Phase14Performance.cpp tests/Phase15CompanionLip.cpp tests/Phase16CompatibilityBridge.cpp
         tests/Phase17AdvancedManagement.cpp tests/Phase18Stage1Fixes.cpp tests/Phase19Stage2ContentRepair.cpp
-        tests/Phase20Stage3Updates.cpp tests/Phase21Stage4DesignMotion.cpp)
+        tests/Phase20Stage3Updates.cpp tests/Phase21Stage4DesignMotion.cpp
+        tests/Phase22Stage5Redesign.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -270,7 +271,8 @@ if(BUILD_TESTING)
     add_test(NAME phase19-stage2-content-repair COMMAND EndstoneManager --stage2-test)
     add_test(NAME phase20-stage3-updates COMMAND EndstoneManager --stage3-test $<TARGET_FILE:EndstoneServerFixture> $<TARGET_FILE:EndstoneManagerUpdater>)
     add_test(NAME phase21-stage4-design-motion COMMAND EndstoneManager --stage4-test)
-    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase22-stage5-redesign COMMAND EndstoneManager --stage5-test)
+    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

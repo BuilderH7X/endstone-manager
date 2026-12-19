@@ -48,9 +48,11 @@ void ArtworkBackdrop::paintEvent(QPaintEvent *)
                     const auto viewport = QRect(0, height() - h, width(), h);
                     painter.drawPixmap(viewport, image_, image_.rect());
                     QLinearGradient fade(viewport.topLeft(), viewport.bottomLeft());
-                    fade.setColorAt(0, base_);
-                    fade.setColorAt(0.43, QColor(base_.red(), base_.green(), base_.blue(), 35));
-                    fade.setColorAt(1, base_);
+                    const bool isLight = base_.lightnessF() > 0.5;
+                    fade.setColorAt(0.0, base_);
+                    fade.setColorAt(0.43, QColor(base_.red(), base_.green(), base_.blue(), isLight ? 198 : 45));
+                    fade.setColorAt(0.82, QColor(base_.red(), base_.green(), base_.blue(), isLight ? 236 : 190));
+                    fade.setColorAt(1.0, base_);
                     painter.fillRect(viewport, fade);
                 } else {
                     const qreal ratio = qreal(width()) / qMax(1, height());

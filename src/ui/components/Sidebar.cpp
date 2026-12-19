@@ -378,6 +378,10 @@ void Sidebar::setAppearance(const Theme &theme, bool animated)
     switcher_->setIcon(interfaceIcon("chevron", theme.muted));
     if (settingsButton_)
         settingsButton_->setIcon(interfaceIcon("settings", theme.accent));
+    if (quickSwitchLabel_) {
+        const QColor capColor = theme.light ? theme.text : theme.muted;
+        quickSwitchLabel_->setStyleSheet(QStringLiteral("color: %1; font-weight: 700; padding-top: 2px;").arg(capColor.name()));
+    }
     setExpanded(expanded_, false);
     select(selected_);
 }

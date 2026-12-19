@@ -45,6 +45,7 @@ int runPhase18Stage1Fixes();
 int runPhase19Stage2ContentRepair(const QString &screenshotDir = {});
 int runPhase20Stage3Updates(const QStringList &arguments);
 int runPhase21Stage4DesignMotion(const QStringList &arguments);
+int runPhase22Stage5Redesign(const QStringList &arguments);
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -216,6 +217,8 @@ int main(int argc, char *argv[])
         return runPhase20Stage3Updates(arguments);
     if (arguments.value(1) == "--stage4-test")
         return runPhase21Stage4DesignMotion(arguments);
+    if (arguments.value(1) == "--stage5-test")
+        return runPhase22Stage5Redesign(arguments);
 #endif
 
     const QSettings settings;

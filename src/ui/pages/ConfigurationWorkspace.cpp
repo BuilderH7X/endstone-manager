@@ -251,11 +251,11 @@ ConfigurationWorkspace::ConfigurationWorkspace(ServerManager &manager, QWidget *
     dirtyLayout->setSpacing(8);
     dirtyBadge_ = new StatusBadge(tr("0 unsaved"), NoticeTone::Accent, dirtyBar_);
     dirtyText_ = label(tr("Changes apply when saved."), "smallStrong");
-    reviewSaveBtn_ = new ActionButton(tr("Review & Save…"), "configuration", true);
+    reviewSaveBtn_ = new ActionButton(tr("Save & Apply…"), "configuration", true);
     reviewSaveBtn_->setObjectName("configReviewSaveButton");
     saveRestartBtn_ = new ActionButton(tr("Save & Restart…"), "restart");
     saveRestartBtn_->setObjectName("configSaveRestartButton");
-    discardBtn_ = new ActionButton(tr("Discard"), "trash");
+    discardBtn_ = new ActionButton(tr("Cancel / Discard"), "trash");
     discardBtn_->setObjectName("configDiscardButton");
     connect(reviewSaveBtn_, &QPushButton::clicked, this, [this] { openReviewAndSaveDialog(false); });
     connect(saveRestartBtn_, &QPushButton::clicked, this, [this] { openReviewAndSaveDialog(true); });

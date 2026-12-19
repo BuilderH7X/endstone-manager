@@ -180,19 +180,41 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         if (!serverMenu_)
             serverMenu_ = new QMenu(this);
         serverMenu_->clear();
-        for (const auto *server : manager_.servers()) {
+        QStringList favs = settings_.value(QStringLiteral("servers/favorites")).toStringList();
+        auto sorted = manager_.servers();
+        std::stable_sort(sorted.begin(), sorted.end(), [&favs](const ServerProcess *a, const ServerProcess *b) {
+            return favs.contains(a->definition().id) && !favs.contains(b->definition().id);
+        });
+        auto switchTo = [this](const QString &id) {
+            if (manager_.active() && manager_.active()->definition().id == id)
+                return;
+            if (configWorkspace_ && configWorkspace_->hasUnsavedChanges() && !configWorkspace_->confirmBeforeClose(this))
+                return;
+            manager_.select(id);
+        };
+        for (const auto *server : sorted) {
             const auto def = server->definition();
+            const bool isFav = favs.contains(def.id);
             const QString tag = !def.leviLamina.isEmpty() ? QStringLiteral("LeviLamina")
                 : !def.endstone.isEmpty() ? QStringLiteral("Endstone") : QStringLiteral("Bedrock");
             auto *item = serverMenu_->addAction(
-                QString("%1  ·  %2  ·  %3").arg(def.name, tag, server->status()),
-                this, [this, id = def.id] { manager_.select(id); });
+                QString("%1%2  ·  %3  ·  %4").arg(isFav ? QStringLiteral("★ ") : QString{}, def.name, tag, server->status()),
+                this, [switchTo, id = def.id] { switchTo(id); });
             item->setCheckable(true);
             item->setChecked(server == manager_.active());
         }
         if (!serverMenu_->isEmpty())
             serverMenu_->addSeparator();
         if (auto *active = manager_.active()) {
+            const QString activeId = active->definition().id;
+            const bool isFav = favs.contains(activeId);
+            serverMenu_->addAction(isFav ? tr("Remove from favorites") : tr("Pin as favorite server"), this, [this, activeId, isFav] {
+                QStringList list = settings_.value(QStringLiteral("servers/favorites")).toStringList();
+                if (isFav) list.removeAll(activeId);
+                else if (!list.contains(activeId)) list.push_back(activeId);
+                settings_.setValue(QStringLiteral("servers/favorites"), list);
+                showToast(isFav ? tr("Removed server from favorites") : tr("Pinned server as favorite"));
+            });
             serverMenu_->addAction(tr("Open server folder"), this, [active] {
                 QDesktopServices::openUrl(QUrl::fromLocalFile(active->definition().directory));
             });
@@ -440,10 +462,26 @@ QWidget *MainWindow::makePage(Page page)
         dashboard_->configureAlerts = [this](const QString &id) { resourceSettings(id); };
         dashboard_->forceStopRequested = [this] { confirmForceStop(manager_.active()); };
         dashboard_->consoleRequested = [this] { navigate(Page::Console); };
-        dashboard_->performanceRequested = [this] { navigate(Page::Performance); };
+        dashboard_->playersRequested = [this] { navigate(Page::Players); };
+        dashboard_->performanceRequested = [this] { navigate(Page::Performance, QStringLiteral("overview")); };
         dashboard_->configurationRequested = [this] { navigate(Page::Configuration); };
         dashboard_->contentRequested = [this] { navigate(Page::Content); };
+        dashboard_->worldsRequested = [this] { navigate(Page::Worlds); };
         dashboard_->serversRequested = [this] { navigate(Page::Servers); };
+        dashboard_->createServerRequested = [this] {
+            navigate(Page::Servers);
+            if (serversPage_) {
+                if (auto *btn = serversPage_->findChild<QPushButton *>(QStringLiteral("createServer")))
+                    btn->click();
+            }
+        };
+        dashboard_->importServerRequested = [this] {
+            navigate(Page::Servers);
+            if (serversPage_) {
+                if (auto *btn = serversPage_->findChild<QPushButton *>(QStringLiteral("importServer")))
+                    btn->click();
+            }
+        };
         dashboard_->filesRequested = [this] { openFilesDialog(); };
         dashboard_->companionRequested = [this] {
             if (!editCompanionSettings(this)) return;

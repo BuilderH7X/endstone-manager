@@ -13,6 +13,7 @@
 class ActionButton;
 class ArtworkBackdrop;
 class ConsolePanel;
+class ExpandableSection;
 class InlineNotice;
 class QFrame;
 class QGridLayout;
@@ -21,6 +22,7 @@ class PerformanceGraph;
 class QProgressBar;
 class QComboBox;
 class QToolButton;
+class StatusBadge;
 class StatusDot;
 
 class Dashboard final : public QWidget {
@@ -33,15 +35,22 @@ public:
 
     std::function<void()> forceStopRequested;
     std::function<void()> consoleRequested;
+    std::function<void()> playersRequested;
     std::function<void()> performanceRequested;
     std::function<void()> configurationRequested;
     std::function<void()> contentRequested;
+    std::function<void()> worldsRequested;
     std::function<void()> serversRequested;
+    std::function<void()> createServerRequested;
+    std::function<void()> importServerRequested;
     std::function<void()> filesRequested;
     std::function<void()> companionRequested;
     std::function<void()> networkDoctorRequested;
     std::function<void(const QString &)> notify;
     std::function<void(const QString &)> configureAlerts;
+
+    void applyLayoutPreferences();
+    void resetLayoutPreferences();
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -85,6 +94,16 @@ private:
     ActionButton *refreshDisk_, *export_, *alerts_, *more_;
     ActionButton *performancePage_, *clearPreview_, *exportConsole_;
     ActionButton *openConfig_ = nullptr, *openContent_ = nullptr, *moreMenuButton_ = nullptr;
+    ActionButton *customizeBtn_ = nullptr;
+    QWidget *welcomeCard_ = nullptr;
+    QWidget *metricGridWrap_ = nullptr;
+    QWidget *quickActionsBar_ = nullptr;
+    QWidget *overviewGridWrap_ = nullptr;
+    QWidget *activityPanel_ = nullptr;
+    ExpandableSection *consoleSection_ = nullptr;
+    QList<ActionButton *> quickButtons_;
+    StatusBadge *healthBadge_ = nullptr;
+    QLabel *serverTypeLabel_ = nullptr;
     InlineNotice *telemetryNotice_ = nullptr;
     QVariantAnimation counters_;
     QTimer renderTimer_;

@@ -403,7 +403,47 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     doctorBtn_->setObjectName("wizardNetworkDoctorButton");
     doctorBtn_->setAppearance(theme_, animated_);
     connect(doctorBtn_, &QPushButton::clicked, this, &ServerWizard::openNetworkDoctor);
-    netForm->addRow(QString{}, doctorBtn_);
+
+    auto *firewallBtn = new ActionButton(tr("Configure Windows Firewall…"), "settings");
+    firewallBtn->setObjectName("wizardFirewallButton");
+    firewallBtn->setAppearance(theme_, animated_);
+#ifndef Q_OS_WIN
+    firewallBtn->setEnabled(false);
+    firewallBtn->setToolTip(tr("Automatic Windows Firewall rule creation is only available on Windows."));
+#endif
+    connect(firewallBtn, &QPushButton::clicked, this, [this] {
+        ServerDefinition draftDef = definition_;
+        draftDef.name = name_->text().trimmed().isEmpty() ? tr("New Server") : name_->text().trimmed();
+        draftDef.directory = directory_->text().trimmed();
+        draftDef.executable = executable_->text().trimmed().isEmpty() ? suggestedExecutable_ : executable_->text().trimmed();
+        const auto plan = network::buildWindowsFirewallPlan(draftDef, properties());
+        if (!plan.error.isEmpty()) {
+            QMessageBox::warning(this, tr("Windows Firewall Plan"), plan.error);
+            return;
+        }
+        const QString msg = tr("Endstone Manager can add an inbound Windows Firewall rule for this server's exact executable and UDP port(s) only.\n\n"
+                               "Rule: %1\nExecutable: %2\nInbound UDP: %3 (IPv4) / %4 (IPv6)\n\n"
+                               "The Windows Firewall will remain enabled and no unrelated ports will be opened. Elevation (UAC) is requested only if you click Continue.")
+            .arg(plan.ruleName, plan.executablePath).arg(plan.localPort).arg(plan.localIpv6Port);
+        const auto answer = QMessageBox::question(this, tr("Configure Windows Firewall"), msg,
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (answer != QMessageBox::Yes)
+            return;
+        const QString err = network::applyWindowsFirewallPlanElevated(plan, false);
+        if (err.isEmpty()) {
+            QMessageBox::information(this, tr("Firewall Updated"), tr("Inbound UDP rule %1 was created successfully.").arg(plan.ruleName));
+        } else {
+            QMessageBox::warning(this, tr("Firewall Rule Not Applied"),
+                tr("%1\n\nManual troubleshooting commands:\n%2").arg(err, plan.manualCommands.join(QLatin1Char('\n'))));
+        }
+    });
+
+    auto *netBtnsRow = new QHBoxLayout;
+    netBtnsRow->setSpacing(8);
+    netBtnsRow->addWidget(doctorBtn_);
+    netBtnsRow->addWidget(firewallBtn);
+    netBtnsRow->addStretch();
+    netForm->addRow(QString{}, netBtnsRow);
 
     connect(hostingModeCombo_, &QComboBox::currentIndexChanged, this, &ServerWizard::updateNetworkReview);
     connect(transportBox, &QComboBox::currentTextChanged, this, &ServerWizard::updateNetworkReview);
