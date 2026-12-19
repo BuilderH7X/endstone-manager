@@ -36,7 +36,7 @@ void ArtworkBackdrop::paintEvent(QPaintEvent *)
                 QImageReader reader(resource_);
                 const QSize src = reader.size();
                 if (src.isValid()) {
-                    const QSize cap = sidebar_ ? QSize(440, 570) : QSize(1600, 400);
+                    const QSize cap = sidebar_ ? QSize(360, 480) : QSize(1280, 220);
                     reader.setScaledSize(src.scaled(cap, Qt::KeepAspectRatio));
                 }
                 image_ = QPixmap::fromImage(reader.read());

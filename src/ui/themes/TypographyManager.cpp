@@ -25,13 +25,18 @@
 
 namespace {
 
-constexpr const char *kBundledFontPaths[] = {
-    ":/fonts/Inter-Variable.ttf",
-    ":/fonts/Manrope-Variable.ttf",
-    ":/fonts/Outfit-Variable.ttf",
-    ":/fonts/NotoSans-Variable.ttf",
-    ":/fonts/NotoSansArabic-Variable.ttf",
-    ":/fonts/JetBrainsMono-Variable.ttf",
+struct BundledFontDescriptor {
+    const char *family;
+    const char *resourcePath;
+};
+
+constexpr BundledFontDescriptor kBundledFonts[] = {
+    {"Inter", ":/fonts/Inter-Variable.ttf"},
+    {"Manrope", ":/fonts/Manrope-Variable.ttf"},
+    {"Outfit", ":/fonts/Outfit-Variable.ttf"},
+    {"Noto Sans", ":/fonts/NotoSans-Variable.ttf"},
+    {"Noto Sans Arabic", ":/fonts/NotoSansArabic-Variable.ttf"},
+    {"JetBrains Mono", ":/fonts/JetBrainsMono-Variable.ttf"},
 };
 
 constexpr const char *kAllowedExtensions[] = {"ttf", "otf", "ttc", "otc"};
@@ -159,6 +164,15 @@ void TypographyManager::initialize()
         prefs_.appFamily = QString::fromLatin1(design::typography::defaultAppFamily);
     if (!isFamilyAvailable(prefs_.consoleFamily) && prefs_.consoleFamily != QStringLiteral("System Default"))
         prefs_.consoleFamily = QString::fromLatin1(design::typography::defaultConsoleFamily);
+    // Lazily register only the fonts needed for the active preferences and language.
+    ensureFamilyLoaded(prefs_.appFamily);
+    ensureFamilyLoaded(prefs_.consoleFamily);
+    const QString lang = QSettings().value(QStringLiteral("appearance/language")).toString().trimmed().toLower();
+    if (lang.startsWith(QStringLiteral("ar")))
+        ensureFamilyLoaded(QStringLiteral("Noto Sans Arabic"));
+    else if (lang.startsWith(QStringLiteral("zh")) || lang.startsWith(QStringLiteral("ja"))
+             || lang.startsWith(QStringLiteral("ko")) || lang.startsWith(QStringLiteral("ru")))
+        ensureFamilyLoaded(QStringLiteral("Noto Sans"));
     initialized_ = true;
     applyToApplication();
 }
@@ -167,19 +181,33 @@ void TypographyManager::loadBundledFonts()
 {
     if (bundledLoaded_)
         return;
-    QSet<QString> seen;
-    for (const char *resourcePath : kBundledFontPaths) {
-        const int id = QFontDatabase::addApplicationFont(QString::fromLatin1(resourcePath));
-        if (id < 0)
+    bundledFamilies_.clear();
+    bundledFamilies_.reserve(static_cast<qsizetype>(std::size(kBundledFonts)));
+    for (const auto &entry : kBundledFonts)
+        bundledFamilies_.push_back(QString::fromLatin1(entry.family));
+    bundledLoaded_ = true;
+}
+
+void TypographyManager::ensureFamilyLoaded(const QString &family) const
+{
+    if (family.isEmpty())
+        return;
+    for (const auto &entry : kBundledFonts) {
+        const QString name = QString::fromLatin1(entry.family);
+        if (name.compare(family, Qt::CaseInsensitive) != 0)
             continue;
-        for (const QString &fam : QFontDatabase::applicationFontFamilies(id)) {
-            if (!fam.isEmpty() && !seen.contains(fam)) {
-                seen.insert(fam);
-                bundledFamilies_.push_back(fam);
+        if (loadedBundledFamilies_.contains(name, Qt::CaseInsensitive))
+            return;
+        const int id = QFontDatabase::addApplicationFont(QString::fromLatin1(entry.resourcePath));
+        if (id >= 0) {
+            loadedBundledFamilies_.push_back(name);
+            for (const QString &fam : QFontDatabase::applicationFontFamilies(id)) {
+                if (!fam.isEmpty() && !loadedBundledFamilies_.contains(fam, Qt::CaseInsensitive))
+                    loadedBundledFamilies_.push_back(fam);
             }
         }
+        return;
     }
-    bundledLoaded_ = true;
 }
 
 QString TypographyManager::userFontsDirectory() const
@@ -418,6 +446,10 @@ bool TypographyManager::isFamilyAvailable(const QString &family) const
         return false;
     if (family == QStringLiteral("System Default"))
         return true;
+    for (const auto &entry : kBundledFonts) {
+        if (QString::fromLatin1(entry.family).compare(family, Qt::CaseInsensitive) == 0)
+            return true;
+    }
     if (bundledFamilies_.contains(family, Qt::CaseInsensitive))
         return true;
     for (const auto &info : importedFonts_) {
@@ -433,6 +465,7 @@ bool TypographyManager::isMonospaceFont(const QString &family) const
         return false;
     if (family.compare(QStringLiteral("JetBrains Mono"), Qt::CaseInsensitive) == 0)
         return true;
+    ensureFamilyLoaded(family);
     if (QFontDatabase::isFixedPitch(family))
         return true;
     QFont probe(family);
@@ -594,6 +627,7 @@ QFont TypographyManager::fontForRole(Role role, const TypographyPreferences &pre
 {
     const bool isConsole = (role == Role::Console);
     const QString family = isConsole ? resolvedConsoleFamily(prefs) : resolvedAppFamily(prefs);
+    ensureFamilyLoaded(family);
     QFont font;
     font.setFamilies(fallbackFamiliesFor(family, isConsole));
     font.setHintingPreference(QFont::PreferNoHinting);
@@ -684,6 +718,8 @@ void TypographyManager::setPreferences(const TypographyPreferences &prefs, bool 
         clean.consoleFamily = QString::fromLatin1(design::typography::defaultConsoleFamily);
 
     prefs_ = clean;
+    ensureFamilyLoaded(prefs_.appFamily);
+    ensureFamilyLoaded(prefs_.consoleFamily);
     if (persist) {
         prefs_.save();
         // Keep legacy ConsolePreferences synchronized

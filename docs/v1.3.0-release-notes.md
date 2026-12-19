@@ -30,11 +30,12 @@ Endstone Manager **v1.3.0 — The Experience Update** delivers a smoother, faste
 
 ## ⚡ Performance Summary (Measured on Windows 11 x64)
 
-- **Faster Cold & Warm Launch**: `715 ms` cold / `517 ms` warm first window (vs. `2,020 ms` / `597 ms` in `v1.2.0`).
-- **Lower Idle CPU**: `6.25–8.59%` steady idle CPU (vs. `10.94%` in `v1.2.0`).
-- **Smooth 60 FPS Transitions**: `15.53 ms` median frame interval (`17.09 ms` P95, `18.04 ms` max).
-- **Zero-Drop Console Burst**: `77,197 rows/s` with `0` disk drops during simultaneous telemetry monitoring.
-- **Memory Trade-off**: Full GUI idle working set is `118.1 MiB` (vs. `70.1–71.0 MiB` in `v1.2.0`) due to bundling 6 offline variable font families, DirectWrite glyph caches, and pre-registered Marketplace/Update services.
+- **Faster Cold & Warm Launch**: `471 ms` cold / `388 ms` warm first window (vs. `1,872 ms` / `373 ms` in `v1.2.0` and `436 ms` / `390 ms` in `v1.1.0`).
+- **4× Lower Steady Idle CPU**: `0.39%` single-core (`0.03%` host) steady idle CPU (vs. `1.56%` / `0.13%` in `v1.2.0`).
+- **Lean Memory with On-Demand Fonts**: Only your active fonts and language fallback load at startup, keeping warm idle working set at **`83.5 MiB`** (`93.8 MiB` cold) — within `+7.7 MiB` of `v1.2.0` (`75.8 MiB`) while shipping 6 offline variable font families.
+- **Smooth 60 FPS Transitions**: `14.57 ms` median frame interval (`17.17 ms` P95, `19.12 ms` max).
+- **Zero-Drop Console Burst**: `79,268 rows/s` standalone (`71,116 rows/s` with simultaneous monitoring), `0` disk drops.
+- **Real Add-on Activation Verified**: Tested a 20-package Bedrock add-on corpus against a real Bedrock Dedicated Server (`1.26.70.3`) world — confirming Pack Stack loading, safe rejection of incompatible/malformed packages, clean shutdown, and full rollback.
 
 ## 🔒 Security & Privacy
 

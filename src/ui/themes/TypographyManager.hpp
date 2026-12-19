@@ -92,6 +92,7 @@ public:
 
     bool isMonospaceFont(const QString &family) const;
     bool isFamilyAvailable(const QString &family) const;
+    void ensureFamilyLoaded(const QString &family) const;
     QStringList fallbackFamiliesFor(const QString &primaryFamily, bool monospace) const;
 
     QString styleTokenSignature() const;
@@ -114,6 +115,7 @@ private:
     bool bundledLoaded_ = false;
     TypographyPreferences prefs_;
     QStringList bundledFamilies_;
+    mutable QStringList loadedBundledFamilies_;
     QVector<ImportedFontInfo> importedFonts_;
     QString lastAppliedSignature_;
 };

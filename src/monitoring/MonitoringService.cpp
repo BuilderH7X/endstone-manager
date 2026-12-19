@@ -154,6 +154,7 @@ MonitoringService::MonitoringService(ServerManager &manager, QObject *parent)
             auto it = data_.find(server->definition().id);
             if (!server->running() && it != data_.end()) it->stopped = true;
         }
+        updateSamplingTimer();
     });
     connect(&guiTimer_, &QTimer::timeout, this, [this] {
         diagnostics_.longestGuiIntervalMs = qMax(diagnostics_.longestGuiIntervalMs, guiTime_.restart());
@@ -189,8 +190,9 @@ void MonitoringService::reload()
         host_ = {};
         hostCpu_.reset();
     }
-    if (preferences_.enabled && preferences_.disk) diskTimer_.start(1000);
-    else diskTimer_.stop();
+    if (preferences_.enabled && preferences_.disk && !manager_.servers().isEmpty()) {
+        if (!diskTimer_.isActive()) diskTimer_.start(1000);
+    } else diskTimer_.stop();
     if (preferences_.enabled && preferences_.diagnostics) {
         diagnostics_.longestGuiIntervalMs = 0;
         guiTime_.start();
@@ -219,9 +221,15 @@ void MonitoringService::updateSamplingTimer()
         timer_.stop();
         return;
     }
+    const bool anyRunning = std::ranges::any_of(manager_.servers(),
+        [](const ServerProcess *server) { return server && server->running(); });
     const int interval = minimized_ ? std::max(preferences_.interval, telemetry::minimizedIntervalMs)
-                                    : preferences_.interval;
-    timer_.setTimerType(interval < 500 ? Qt::PreciseTimer : Qt::CoarseTimer);
+                                    : (anyRunning || preferences_.diagnostics ? preferences_.interval
+                                                                              : std::max(preferences_.interval, 1000));
+    const Qt::TimerType type = interval < 500 ? Qt::PreciseTimer : Qt::CoarseTimer;
+    if (timer_.isActive() && timer_.interval() == interval && timer_.timerType() == type)
+        return;
+    timer_.setTimerType(type);
     timer_.start(interval);
 }
 
@@ -574,4 +582,10 @@ void MonitoringService::prune()
         }
     }
     if (!scanId_.isEmpty() && !manager_.find(scanId_) && scanCancel_) scanCancel_->store(true);
+    if (preferences_.enabled && preferences_.disk && !manager_.servers().isEmpty()) {
+        if (!diskTimer_.isActive()) diskTimer_.start(1000);
+    } else {
+        diskTimer_.stop();
+    }
+    updateSamplingTimer();
 }

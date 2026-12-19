@@ -110,6 +110,9 @@ private:
     std::array<std::optional<double>, 4> displayed_{}, targets_{}, from_{};
     bool switched_ = true;
     bool exporting_ = false;
+    bool lastLagWarning_ = false;
+    bool noServerRendered_ = false;
+    QString lastEmptyGraphKey_;
     std::array<ActionButton *, 5> actions_{};
     PerformanceGraph *graph_;
     ConsolePanel *console_;

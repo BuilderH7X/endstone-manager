@@ -395,7 +395,11 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     }
     detailsLayout->addWidget(details_);
     details_->hide();
-    connect(more_, &QPushButton::clicked, this, [this] { details_->setVisible(details_->isHidden()); });
+    connect(more_, &QPushButton::clicked, this, [this] {
+        const bool show = details_->isHidden();
+        details_->setVisible(show);
+        if (show) updateResources(false);
+    });
     connect(refreshDisk_, &QPushButton::clicked, this, [this] {
         if (server_) monitor_.refreshDisk(server_->definition().id);
     });
@@ -408,12 +412,12 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     renderTimer_.setSingleShot(true);
     renderTimer_.setInterval(100);
     connect(&renderTimer_, &QTimer::timeout, this, [this] {
-        if (!isVisible()) return;
+        if (!isVisible() || (!server_ && noServerRendered_)) return;
         updateMetrics();
         updateResources();
     });
     const auto requestRender = [this] {
-        if (isVisible() && !renderTimer_.isActive()) renderTimer_.start();
+        if (isVisible() && (server_ || !noServerRendered_) && !renderTimer_.isActive()) renderTimer_.start();
     };
     connect(&monitor_, &MonitoringService::sampled, this, requestRender);
     connect(&monitor_, &MonitoringService::advisory, this, [this](const QString &message) {
@@ -559,6 +563,8 @@ void Dashboard::setServer(ServerProcess *server)
 {
     if (server_ != server) {
         switched_ = true;
+        noServerRendered_ = false;
+        lastEmptyGraphKey_.clear();
         if (server_) {
             disconnect(server_, nullptr, this, nullptr);
             disconnect(&server_->companion(), nullptr, this, nullptr);
@@ -720,8 +726,12 @@ void Dashboard::updateMetrics()
              reading(gameplay->mspt), reading(gameplay->averageMspt), reading(data->peakMspt),
              formatPercent(gameplay->tickUsage), reading(gameplay->ping))
         : tr("TPS N/A · MSPT N/A · Tick usage N/A"));
-    gameplayValues_->setStyleSheet(fresh && data->lag.active
-        ? QStringLiteral("color:%1").arg(theme_.warning.name()) : QString{});
+    const bool lagWarn = fresh && data && data->lag.active;
+    if (lagWarn != lastLagWarning_) {
+        lastLagWarning_ = lagWarn;
+        gameplayValues_->setStyleSheet(lagWarn
+            ? QStringLiteral("color:%1").arg(theme_.warning.name()) : QString{});
+    }
 
     if (telemetryNotice_) {
         if (!server_) {
@@ -747,6 +757,8 @@ void Dashboard::updateMetrics()
             telemetryNotice_->hide();
         }
     }
+    if (!server_)
+        noServerRendered_ = true;
 }
 
 void Dashboard::updatePlayerCount()
@@ -816,9 +828,24 @@ void Dashboard::updateResources(bool transition)
     const auto graphMetric = static_cast<PerformanceGraph::Metric>(metric_->currentIndex());
     const bool gameplay = graphMetric >= PerformanceGraph::Metric::Tps;
     const auto &history = gameplay ? (data ? data->gameplayHistory : empty) : (data && prefs.enabled ? data->history : empty);
-    graph_->setSamples(history, monitor_.now(), range_->currentData().toInt(),
-                       gameplay ? 5000 : prefs.interval, graphMetric,
-                       prefs.coreCpu, prefs.privateMemory, transition);
+    const int rangeSec = range_->currentData().toInt();
+    if (!current && !transition && history.empty()) {
+        const QString key = QStringLiteral("%1|%2|%3").arg(
+            server_ ? server_->definition().id : QString{},
+            QString::number(metric_->currentIndex()),
+            QString::number(rangeSec));
+        if (key != lastEmptyGraphKey_) {
+            lastEmptyGraphKey_ = key;
+            graph_->setSamples(history, monitor_.now(), rangeSec,
+                               gameplay ? 5000 : prefs.interval, graphMetric,
+                               prefs.coreCpu, prefs.privateMemory, transition);
+        }
+    } else {
+        lastEmptyGraphKey_.clear();
+        graph_->setSamples(history, monitor_.now(), rangeSec,
+                           gameplay ? 5000 : prefs.interval, graphMetric,
+                           prefs.coreCpu, prefs.privateMemory, transition);
+    }
     const bool partial = current && current->process.partialMemory;
     sampleStatus_->setText(!prefs.enabled ? tr("Monitoring disabled") : current
         ? tr("%1 · Sampled %2").arg(partial ? tr("Partial measurement") : tr("Monitoring active"),
@@ -829,6 +856,8 @@ void Dashboard::updateResources(bool transition)
              prefs.coreCpu ? QString{} : tr(" Divided across host logical processors.")));
     metricValues_[2]->setToolTip(prefs.privateMemory ? tr("Private committed virtual memory")
         : tr("Sum of resident memory across managed processes. Shared pages may be counted more than once."));
+    if (!details_ || details_->isHidden())
+        return;
     const ProcessCounters values = current ? current->process : ProcessCounters{};
     const SessionStatistics stats = data && server_ && data->session == server_->session() ? data->stats : SessionStatistics{};
     const auto average = stats.cpuWeight ? std::optional(stats.cpuSum / stats.cpuWeight) : std::nullopt;

@@ -174,7 +174,7 @@ Diagnostics::Diagnostics(const QString &directory, Options options) : impl_(std:
             Diagnostics::record(Level::Warning, Area::Interface, "UI-001", "The interface event loop ran late.", delay);
         }
     });
-    impl_->heartbeat->setTimerType(Qt::PreciseTimer);
+    impl_->heartbeat->setTimerType(Qt::CoarseTimer);
     impl_->heartbeat->start(1000);
 }
 

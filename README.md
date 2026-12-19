@@ -21,7 +21,7 @@
 
 > `v1.2.0` remains the current public stable release while **v1.3.0 Release Candidate** awaits final owner review. See [v1.3.0 Release Notes](docs/v1.3.0-release-notes.md), [Benchmarks](docs/v1.3.0-benchmarks.md), [Security Audit](docs/v1.3.0-security-audit.md), and [Compatibility Verification](docs/v1.3.0-compatibility-verification.md).
 
-**Endstone Manager v1.3.0** adds instant glitch-free tab switching, asynchronous Content scanning, native MCPEDL/CurseForge/PlayFab Catalog V2 Marketplace integrations, a permanent **Settings → Updates** hub with safe rollback, bold **Inter** typography with 6 bundled offline SIL OFL 1.1 fonts and local `.ttf`/`.otf` importing, a unified native motion engine, redesigned Dashboard & Performance Overview, explicit Windows Firewall UDP setup, and verified **100%–200% DPI** scaling.
+**Endstone Manager v1.3.0** adds instant glitch-free tab switching, asynchronous Content scanning, native MCPEDL/CurseForge/PlayFab Catalog V2 Marketplace integrations, a permanent **Settings → Updates** hub with safe rollback, bold **Inter** typography with 6 on-demand offline SIL OFL 1.1 fonts and local `.ttf`/`.otf` importing, a unified native motion engine, redesigned Dashboard & Performance Overview, explicit Windows Firewall UDP setup, lazy-loaded lean memory (`83.5 MiB` warm WS / `0.39%` single-core idle CPU), real BDS `1.26.70.3` 20-package add-on activation verification, and verified **100%–200% DPI** scaling.
 
 ## 1.2.0 — The Simplicity Update *(Current Public Stable)*
 
