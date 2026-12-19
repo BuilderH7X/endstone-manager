@@ -1,5 +1,8 @@
 #include "ui/animations/PageTransition.hpp"
 
+#include "ui/animations/MotionController.hpp"
+#include "ui/themes/DesignTokens.hpp"
+
 #include <QEvent>
 #include <QPainter>
 
@@ -10,8 +13,8 @@ PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
     parent->installEventFilter(this);
     animation_.setStartValue(0.0);
     animation_.setEndValue(1.0);
-    animation_.setDuration(210);
-    animation_.setEasingCurve(QEasingCurve::OutCubic);
+    animation_.setDuration(design::motion::pageTransitionMs);
+    animation_.setEasingCurve(design::motion::standardEase);
     connect(&animation_, &QVariantAnimation::valueChanged, this, [this] { update(); });
     connect(&animation_, &QVariantAnimation::finished, this, &PageTransition::finish);
     hide();
@@ -19,13 +22,26 @@ PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
 
 void PageTransition::play(const QPixmap &outgoing, int direction)
 {
-    if (outgoing.isNull()) return;
+    auto &motion = MotionController::instance();
+    if (outgoing.isNull() || !motion.isMotionEnabled(MotionController::Scope::PageTransition)) {
+        finish();
+        return;
+    }
+    const int duration = motion.effectiveDuration(design::motion::pageTransitionMs, MotionController::Scope::PageTransition);
+    if (duration <= 0) {
+        finish();
+        return;
+    }
     animation_.stop();
+    animation_.setDuration(duration);
+    animation_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::PageTransition));
     frame_ = outgoing;
-    direction_ = direction;
+    direction_ = direction >= 0 ? 1 : -1;
+    frameTimer_.invalidate();
     setGeometry(parentWidget()->rect());
     raise();
     show();
+    motion.trackAnimation(&animation_);
     animation_.start();
 }
 
@@ -34,6 +50,7 @@ void PageTransition::finish()
     animation_.stop();
     hide();
     frame_ = {};
+    frameTimer_.invalidate();
 }
 
 bool PageTransition::eventFilter(QObject *object, QEvent *event)
@@ -48,8 +65,14 @@ bool PageTransition::eventFilter(QObject *object, QEvent *event)
 
 void PageTransition::paintEvent(QPaintEvent *)
 {
+    if (frame_.isNull())
+        return;
+    if (frameTimer_.isValid())
+        MotionController::instance().reportFrameDurationMs(static_cast<double>(frameTimer_.nsecsElapsed()) / 1'000'000.0);
+    frameTimer_.start();
     const double progress = animation_.currentValue().toDouble();
     QPainter painter(this);
-    painter.setOpacity(1 - progress);
-    painter.drawPixmap(QPointF(-22 * direction_ * progress, 0), frame_);
+    painter.setOpacity(1.0 - progress);
+    const double offset = (MotionController::instance().effectiveQuality() == MotionQuality::Reduced) ? 0.0 : (-20.0 * direction_ * progress);
+    painter.drawPixmap(QPointF(offset, 0.0), frame_);
 }

@@ -1,4 +1,6 @@
 #include "ui/pages/ServerWizard.hpp"
+#include "ui/animations/MotionController.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "content/ConfigSchema.hpp"
 #include "content/Configuration.hpp"
 #include "services/LeviLaminaPlan.hpp"
@@ -544,16 +546,20 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     connect(quickInstall_, &QPushButton::clicked, this, [this] { quick_ = true; advance(); });
 
     auto *progressMotion = new QVariantAnimation(this);
-    progressMotion->setDuration(170);
-    progressMotion->setEasingCurve(QEasingCurve::OutCubic);
+    progressMotion->setDuration(design::motion::progressMs);
+    progressMotion->setEasingCurve(design::motion::standardEase);
     connect(progressMotion, &QVariantAnimation::valueChanged, progress_, [this](const QVariant &value) {
         progress_->setValue(value.toInt());
     });
     connect(&installer_, &ServerInstaller::progress, this, [this, progressMotion](int value, const QString &status) {
         progressMotion->stop();
-        if (animated_ && progress_->isVisible()) {
+        auto &motion = MotionController::instance();
+        const int dur = motion.effectiveDuration(design::motion::progressMs, MotionController::Scope::MicroInteraction);
+        if (animated_ && dur > 0 && motion.shouldAnimateWidget(progress_, MotionController::Scope::MicroInteraction)) {
+            progressMotion->setDuration(dur);
             progressMotion->setStartValue(progress_->value());
             progressMotion->setEndValue(value);
+            motion.trackAnimation(progressMotion);
             progressMotion->start();
         } else {
             progress_->setValue(value);

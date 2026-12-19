@@ -3,7 +3,10 @@
 #include "services/SelfUpdater.hpp"
 #include "services/UpdateEngine.hpp"
 #include "ui/animations/FeedbackParticles.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/animations/PageTransition.hpp"
+#include "ui/themes/DesignTokens.hpp"
+#include "ui/themes/TypographyManager.hpp"
 #include "ui/components/Artwork.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/SoundManager.hpp"
@@ -18,6 +21,7 @@
 #include "ui/pages/DownloadQueue.hpp"
 #include "ui/pages/Files.hpp"
 #include "ui/pages/MonitoringSettings.hpp"
+#include "ui/pages/MotionSettingsPage.hpp"
 #include "ui/pages/NetworkDoctorDialog.hpp"
 #include "ui/pages/PerformanceWorkspace.hpp"
 #include "ui/pages/Players.hpp"
@@ -25,6 +29,7 @@
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
+#include "ui/pages/TypographySettingsPage.hpp"
 #include "ui/pages/UpdateCenter.hpp"
 #include "ui/pages/UpdatesPage.hpp"
 #include "ui/pages/WhatsNewDialog.hpp"
@@ -39,7 +44,6 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFrame>
-#include <QGraphicsOpacityEffect>
 #include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
@@ -229,8 +233,8 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     toast_->hide();
     toastAnimation_.setTargetObject(toast_);
     toastAnimation_.setPropertyName("pos");
-    toastAnimation_.setDuration(230);
-    toastAnimation_.setEasingCurve(QEasingCurve::OutCubic);
+    toastAnimation_.setDuration(design::motion::toastMs);
+    toastAnimation_.setEasingCurve(design::motion::standardEase);
     toastTimer_.setSingleShot(true);
     connect(&toastTimer_, &QTimer::timeout, toast_, &QWidget::hide);
 
@@ -620,6 +624,8 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     connect(dialog, &QObject::destroyed, this, [this] { settingsTabs_ = nullptr; });
     appTabs->setObjectName(QStringLiteral("appSettingsSectionTabs"));
     appTabs->addTab(QStringLiteral("general"), tr("General & Appearance"), QStringLiteral("settings"));
+    appTabs->addTab(QStringLiteral("typography"), tr("Typography"), QStringLiteral("typography"));
+    appTabs->addTab(QStringLiteral("motion"), tr("Motion & Effects"), QStringLiteral("motion"));
     appTabs->addTab(QStringLiteral("updates"), tr("Updates"), QStringLiteral("updates"));
     appTabs->setAppearance(theme_);
     outer->addWidget(appTabs);
@@ -640,6 +646,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     }, [this](bool animated) {
         animated_ = animated;
         settings_.setValue("appearance/animations", animated);
+        MotionController::instance().syncFromLegacyMode(animated ? 2 : 1, true);
         applyAppearance();
         showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
     }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
@@ -654,6 +661,29 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
         }));
     stack->addWidget(scroll);
 
+    auto *typoWidget = new TypographySettingsPage(theme_, stack);
+    typographyPage_ = typoWidget;
+    typoWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    typoWidget->onTypographyApplied = [this] {
+        const auto cp = ConsolePreferences::load();
+        for (auto *server : manager_.servers())
+            server->setConsolePreferences(cp);
+        if (console_)
+            console_->reloadPreferences();
+        applyAppearance();
+    };
+    stack->addWidget(typoWidget);
+
+    auto *motionWidget = new MotionSettingsPage(theme_, stack);
+    motionPage_ = motionWidget;
+    motionWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    motionWidget->onMotionApplied = [this] {
+        animated_ = MotionController::instance().legacyMode() > 0;
+        settings_.setValue("appearance/animations", animated_);
+        applyAppearance();
+    };
+    stack->addWidget(motionWidget);
+
     auto *updatesWidget = new UpdatesPage(manager_, theme_, animationsEnabled(), stack);
     updatesPage_ = updatesWidget;
     updatesWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
@@ -662,10 +692,17 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("extensions")); };
     stack->addWidget(updatesWidget);
 
-    appTabs->currentChanged = [stack](const QString &id) {
-        stack->setCurrentIndex(id == QStringLiteral("updates") ? 1 : 0);
+    appTabs->currentChanged = [stack, motionWidget](const QString &id) {
+        if (id == QStringLiteral("typography")) stack->setCurrentIndex(1);
+        else if (id == QStringLiteral("motion")) {
+            motionWidget->refreshStats();
+            stack->setCurrentIndex(2);
+        } else if (id == QStringLiteral("updates")) stack->setCurrentIndex(3);
+        else stack->setCurrentIndex(0);
     };
-    const QString targetTab = (initialTab == QStringLiteral("updates")) ? QStringLiteral("updates") : QStringLiteral("general");
+    QString targetTab = QStringLiteral("general");
+    if (initialTab == QStringLiteral("updates") || initialTab == QStringLiteral("typography") || initialTab == QStringLiteral("motion"))
+        targetTab = initialTab;
     appTabs->setCurrentId(targetTab, true);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
@@ -787,16 +824,23 @@ void MainWindow::applyAppearance()
         && !lowResource_ && !Diagnostics::safeMode();
     const bool useArtwork = settings_.value("appearance/artwork", true).toBool()
         && !lowResource_ && !Diagnostics::safeMode();
-    const auto accent = settings_.value("appearance/accent").toString();
-    const bool anim = animationsEnabled();
-    const QString appearanceKey = QStringLiteral("%1|%2|%3|%4|%5")
+    const QString accentPreset = Theme::savedAccentPreset();
+    const QColor customAccent = Theme::savedCustomAccent();
+    const QString typoSig = TypographyManager::instance().styleTokenSignature();
+    const auto &motionPrefs = MotionController::instance().preferences();
+    const bool anim = animationsEnabled() && MotionController::instance().isMotionEnabled(MotionController::Scope::MicroInteraction);
+    const QString appearanceKey = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
         .arg(light_ ? '1' : '0')
         .arg(useGradients ? '1' : '0')
         .arg(useArtwork ? '1' : '0')
-        .arg(accent)
-        .arg(anim ? '1' : '0');
+        .arg(accentPreset, customAccent.name())
+        .arg(anim ? '1' : '0')
+        .arg(static_cast<int>(motionPrefs.quality))
+        .arg(typoSig);
     if (lastAppearanceKey_ == appearanceKey) {
         if (settingsDialog_) theme_.apply(settingsDialog_);
+        if (typographyPage_) typographyPage_->setAppearance(theme_);
+        if (motionPage_) motionPage_->setAppearance(theme_);
         if (updatesPage_) updatesPage_->setAppearance(theme_, anim);
         if (filesDialog_) theme_.apply(filesDialog_);
         updateStatus();
@@ -804,19 +848,17 @@ void MainWindow::applyAppearance()
     }
     lastAppearanceKey_ = appearanceKey;
 
-    theme_ = Theme::make(light_);
+    theme_ = Theme::make(light_, accentPreset, customAccent);
     theme_.gradients = useGradients;
     theme_.artwork = useArtwork;
-    if (accent == "blue" || accent == "purple") {
-        theme_.accent = accent == "blue" ? theme_.info : QColor(light_ ? "#6940A0" : "#A994F5");
-        theme_.hoverAccent = theme_.accent.lighter(112);
-    }
     theme_.apply(this);
     if (settingsDialog_) {
         theme_.apply(settingsDialog_);
         if (settingsTabs_)
             settingsTabs_->setAppearance(theme_);
     }
+    if (typographyPage_) typographyPage_->setAppearance(theme_);
+    if (motionPage_) motionPage_->setAppearance(theme_);
     if (updatesPage_) updatesPage_->setAppearance(theme_, anim);
     if (filesDialog_) theme_.apply(filesDialog_);
     logo_->setPixmap(QIcon(":/branding/logo.svg").pixmap(QSize(24, 24), devicePixelRatioF()));
@@ -1071,25 +1113,8 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
     dialog->open();
     cancel->setFocus();
     cancel->setDefault(true);
-    if (animationsEnabled()) {
-        const QPoint center = dialog->pos();
-        auto *opacity = new QGraphicsOpacityEffect(content);
-        content->setGraphicsEffect(opacity);
-        auto *group = new QParallelAnimationGroup(dialog);
-        auto *slide = new QPropertyAnimation(dialog, "pos", group);
-        slide->setStartValue(center + QPoint(0, 10));
-        slide->setEndValue(center);
-        slide->setEasingCurve(QEasingCurve::OutCubic);
-        slide->setDuration(165);
-        auto *fade = new QPropertyAnimation(opacity, "opacity", group);
-        fade->setStartValue(0.4);
-        fade->setEndValue(1.0);
-        fade->setDuration(165);
-        connect(group, &QParallelAnimationGroup::finished, content, [content] {
-            content->setGraphicsEffect(nullptr);
-        });
-        group->start(QAbstractAnimation::DeleteWhenStopped);
-    }
+    if (animationsEnabled())
+        MotionController::instance().animateDialogOpen(dialog);
 }
 
 QPoint MainWindow::toastPosition() const
@@ -1106,12 +1131,18 @@ void MainWindow::showToast(const QString &text)
     toast_->adjustSize();
     const QPoint target = toastPosition();
     toastAnimation_.stop();
-    toast_->move(target + QPoint(0, animationsEnabled() ? 16 : 0));
+    auto &motion = MotionController::instance();
+    const int toastDur = motion.effectiveDuration(design::motion::toastMs, MotionController::Scope::Toast);
+    const bool animToast = animationsEnabled() && toastDur > 0 && motion.isMotionEnabled(MotionController::Scope::Toast);
+    toast_->move(target + QPoint(0, animToast ? 16 : 0));
     toast_->raise();
     toast_->show();
-    if (animationsEnabled()) {
+    if (animToast) {
+        toastAnimation_.setDuration(toastDur);
+        toastAnimation_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::Toast));
         toastAnimation_.setStartValue(toast_->pos());
         toastAnimation_.setEndValue(target);
+        motion.trackAnimation(&toastAnimation_);
         toastAnimation_.start();
     }
     toastTimer_.start(2400);

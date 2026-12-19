@@ -2,6 +2,7 @@
 
 ## Unreleased — 1.3.0 — The Experience Update
 
+- **Design System, Bold Typography & Native Animations:** Rebuilt Dark (obsidian neutral) & Light themes with Endstone Purple default + 7 accent presets and contrast-guarded custom color picking; bundled 6 offline SIL OFL 1.1 fonts (bold Inter default + JetBrains Mono console) with local `.ttf`/`.otf`/`.ttc`/`.otc` importing and live previews; added unified native animations with `Off`/`Reduced`/`Balanced`/`Ultra` tiers, speed scaling, OS reduced-motion awareness, adaptive performance safeguard, and zero `QGraphicsOpacityEffect` surfaces.
 - **Updates Hub (`Settings → Updates`):** Added live upstream checks for Endstone Manager, Endstone (GitHub & PyPI), Microsoft Bedrock Dedicated Server, LeviLamina, Companion Bridge, and Endstone Optimizer, plus safe Manager self-updates (`EndstoneManagerUpdater`), paired server runtime upgrades with verified backups/rollback, Release History, and a sanitized What's New dialog.
 - **Native Marketplace & Compatibility Repair:** Added native MCPEDL catalog browsing and direct downloads, improved CurseForge Bedrock class filtering (`4984`/`6913`/`6929`/`6940`) and file selection, added PlayFab Catalog V2 support, rebuilt the 7-card Extensions hub with sanitized diagnostics, and fixed false incompatible badges on Bedrock add-ons.
 - **Navigation & Content Performance:** Eliminated the flashing window bug during tab switches (`TopLevelWindowGuard` / `max Win32 HWNDs = 1`) and introduced a shared asynchronous `ContentInventoryService` eliminating repetitive disk scans.

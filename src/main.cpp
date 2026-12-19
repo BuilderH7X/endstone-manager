@@ -1,5 +1,6 @@
 #include "ui/MainWindow.hpp"
 #include "ui/Language.hpp"
+#include "ui/themes/TypographyManager.hpp"
 #include "services/Diagnostics.hpp"
 #include "services/WindowWatchdog.hpp"
 #include "services/LeviLaminaPlan.hpp"
@@ -43,6 +44,7 @@ int runPhase17AdvancedManagement();
 int runPhase18Stage1Fixes();
 int runPhase19Stage2ContentRepair(const QString &screenshotDir = {});
 int runPhase20Stage3Updates(const QStringList &arguments);
+int runPhase21Stage4DesignMotion(const QStringList &arguments);
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
 int runHeldSaveFixture(const QString &executable, const QString &directory);
@@ -68,6 +70,7 @@ int main(int argc, char *argv[])
         qputenv("QT_MEDIA_BACKEND", "windows");
 #endif
     application.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    TypographyManager::instance().initialize();
 
 #ifdef ENDSTONE_SMOKE_TEST
     const auto arguments = application.arguments();
@@ -211,6 +214,8 @@ int main(int argc, char *argv[])
     }
     if (arguments.value(1) == "--stage3-test")
         return runPhase20Stage3Updates(arguments);
+    if (arguments.value(1) == "--stage4-test")
+        return runPhase21Stage4DesignMotion(arguments);
 #endif
 
     const QSettings settings;

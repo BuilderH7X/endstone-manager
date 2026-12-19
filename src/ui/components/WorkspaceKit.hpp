@@ -4,6 +4,8 @@
 
 #include <QFrame>
 #include <QLabel>
+#include <QPropertyAnimation>
+#include <QVariantAnimation>
 #include <QWidget>
 #include <functional>
 
@@ -63,14 +65,19 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
+    void updateIndicator(bool animate);
     struct TabItem {
         QString id, iconName;
         QPushButton *button = nullptr;
     };
 
     QHBoxLayout *layout_;
+    QWidget *indicator_ = nullptr;
+    QPropertyAnimation indicatorAnim_;
+    bool indicatorPlaced_ = false;
     QList<TabItem> tabs_;
     QString currentId_;
     Theme theme_ = Theme::make(false);
@@ -85,11 +92,16 @@ public:
     void setMetadata(const QString &text);
     void addAction(QWidget *widget);
     void setAppearance(const Theme &theme);
+    void playEntrance(int staggerIndex = 0);
+
+protected:
+    void hideEvent(QHideEvent *event) override;
 
 private:
     QLabel *title_, *description_, *metadata_;
     StatusBadge *badge_;
     QHBoxLayout *actions_;
+    QPropertyAnimation *entranceAnim_ = nullptr;
 };
 
 class EmptyState final : public QFrame {
@@ -121,12 +133,32 @@ public:
     bool isExpanded() const { return expanded_; }
     void setAppearance(const Theme &theme);
 
+protected:
+    void hideEvent(QHideEvent *event) override;
+
 private:
     QPushButton *toggle_;
     QWidget *body_;
     QVBoxLayout *bodyLayout_;
+    QPropertyAnimation expandAnim_;
     bool expanded_ = false;
     Theme theme_ = Theme::make(false);
+};
+
+class SkeletonCard final : public QFrame {
+public:
+    explicit SkeletonCard(int heightPx = 88, QWidget *parent = nullptr);
+    void setAppearance(const Theme &theme);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
+private:
+    Theme theme_ = Theme::make(false);
+    QVariantAnimation shimmer_;
+    double phase_ = 0.0;
 };
 
 class InlineNotice final : public QFrame {

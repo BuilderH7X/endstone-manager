@@ -1,4 +1,6 @@
 #include "ui/pages/Dashboard.hpp"
+#include "ui/animations/MotionController.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "console/LogExport.hpp"
 #include "content/ContentTransaction.hpp"
 #include "ui/components/Artwork.hpp"
@@ -627,8 +629,15 @@ void Dashboard::updateResources(bool transition)
     targets_ = {percent, memory, current ? current->cpu : std::nullopt,
         current && current->process.workingSet && host.physical.value_or(0) && !prefs.privateMemory
             ? std::optional(100.0 * *current->process.workingSet / *host.physical) : std::nullopt};
-    if (animated_ && isVisible() && current && !switched_ && from_ != targets_) counters_.start();
-    else {
+    auto &motion = MotionController::instance();
+    const int counterDur = motion.effectiveDuration(design::motion::counterMs, MotionController::Scope::ChartOrCounter);
+    if (animated_ && counterDur > 0 && motion.isMotionEnabled(MotionController::Scope::ChartOrCounter)
+        && isVisible() && current && !switched_ && from_ != targets_) {
+        counters_.setDuration(counterDur);
+        counters_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::ChartOrCounter));
+        motion.trackAnimation(&counters_);
+        counters_.start();
+    } else {
         displayed_ = targets_;
         renderCounters(displayed_[0].value_or(0), displayed_[1].value_or(0),
                        displayed_[2].value_or(0), displayed_[3].value_or(0));

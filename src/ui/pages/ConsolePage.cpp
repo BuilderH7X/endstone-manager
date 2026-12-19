@@ -19,7 +19,9 @@
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QFrame>
-#include <QGraphicsOpacityEffect>
+#include "ui/animations/MotionController.hpp"
+#include "ui/themes/DesignTokens.hpp"
+#include "ui/themes/TypographyManager.hpp"
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
@@ -102,19 +104,23 @@ void reveal(QWidget *panel, bool animated)
     if (!panel->isHidden())
         return;
     panel->show();
-    if (!animated || !panel->isVisible())
+    auto &motion = MotionController::instance();
+    if (!animated || !motion.shouldAnimateWidget(panel, MotionController::Scope::Expandable))
         return;
-    auto *effect = new QGraphicsOpacityEffect(panel);
-    auto *animation = new QPropertyAnimation(effect, "opacity", panel);
-    panel->setGraphicsEffect(effect);
-    animation->setDuration(150);
-    animation->setStartValue(0.3);
-    animation->setEndValue(1.0);
-    animation->setEasingCurve(QEasingCurve::OutCubic);
-    QObject::connect(animation, &QPropertyAnimation::finished, panel, [panel, effect] {
-        if (panel->graphicsEffect() == effect)
-            panel->setGraphicsEffect(nullptr);
+    const int dur = motion.effectiveDuration(design::motion::expandableMs, MotionController::Scope::Expandable);
+    if (dur <= 0)
+        return;
+    const int targetH = qMax(1, panel->sizeHint().height());
+    auto *animation = new QPropertyAnimation(panel, "maximumHeight", panel);
+    panel->setMaximumHeight(0);
+    animation->setDuration(dur);
+    animation->setStartValue(0);
+    animation->setEndValue(targetH);
+    animation->setEasingCurve(motion.effectiveEasing(MotionController::Scope::Expandable));
+    QObject::connect(animation, &QPropertyAnimation::finished, panel, [panel] {
+        panel->setMaximumHeight(QWIDGETSIZE_MAX);
     });
+    motion.trackAnimation(animation);
     animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 }
@@ -575,10 +581,15 @@ void ConsolePage::reloadPreferences()
     preferences_ = ConsolePreferences::load();
     delegate_->preferences = preferences_;
     delegate_->theme = theme_;
-    auto font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    if (!preferences_.font.isEmpty())
-        font.setFamily(preferences_.font);
-    font.setPointSize(preferences_.fontSize);
+    auto &typo = TypographyManager::instance();
+    QFont font;
+    if (preferences_.font.isEmpty()) {
+        font = typo.effectiveConsoleFont(typo.preferences());
+        font.setPixelSize(qBound(design::typography::minConsoleSize, preferences_.fontSize, design::typography::maxConsoleSize));
+    } else {
+        font.setFamilies(typo.fallbackFamiliesFor(preferences_.font, true));
+        font.setPixelSize(qBound(design::typography::minConsoleSize, preferences_.fontSize, design::typography::maxConsoleSize));
+    }
     delegate_->consoleFont = font;
     command_->setFont(font);
     output_->setUniformItemSizes(!preferences_.wrap);

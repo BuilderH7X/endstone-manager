@@ -13,6 +13,7 @@ foreach ($name in @('redistribution.md','installation.md','compatibility.md')) {
 }
 Copy-Item -LiteralPath (Join-Path $base 'resources/artwork/ATTRIBUTION.md') -Destination (Join-Path $noticeAssets 'project-artwork.md')
 Copy-Item -LiteralPath (Join-Path $base 'resources/audio/ATTRIBUTION.md') -Destination (Join-Path $noticeAssets 'project-audio.md')
+Copy-Item -LiteralPath (Join-Path $base 'resources/fonts/ATTRIBUTION.md') -Destination (Join-Path $noticeAssets 'project-fonts.md')
 if ($env:QT_ROOT_DIR -and (Test-Path "$env:QT_ROOT_DIR/sbom")) {
     Copy-Item -LiteralPath "$env:QT_ROOT_DIR/sbom" -Destination $Destination -Recurse
 }

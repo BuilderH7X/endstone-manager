@@ -1,30 +1,39 @@
-QWidget { color: @TEXT@; font-family: "Segoe UI"; font-size: 13px; }
-QWidget#shell, QWidget#pageHost, QWidget#pageRoot, QStackedWidget#pageStack, QWidget#updatesPage, QWidget#updatesCardsHost, QWidget#updatesOpLogHost, QWidget#updatesPrefHost, QStackedWidget#updatesSectionStack { background: @BACKGROUND@; }
+QWidget { color: @TEXT@; font-family: @APP_FONT@; font-size: @BASE_SIZE@px; font-weight: @BODY_WEIGHT@; }
+QWidget#shell, QWidget#pageHost, QWidget#pageRoot, QStackedWidget#pageStack,
+QWidget#updatesPage, QWidget#updatesCardsHost, QWidget#updatesOpLogHost, QWidget#updatesPrefHost, QStackedWidget#updatesSectionStack,
+QWidget#typographySettingsPage, QWidget#motionSettingsPage, QWidget#settingsPageHost,
+QWidget#appSettingsHeader, QStackedWidget#appSettingsSectionStack { background: @BACKGROUND@; }
 QTextBrowser, QListWidget {
-    background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 8px; padding: 6px;
+    background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 10px; padding: 8px;
 }
-QListWidget::item { padding: 6px 8px; border-radius: 6px; }
+QListWidget::item { padding: 7px 10px; border-radius: 7px; }
+QListWidget::item:hover { background: @HOVER@; }
 QListWidget::item:selected { background: @SELECTION@; color: @TEXT@; }
 QWidget#wizardPageHost { background: @CARD@; }
 QDialog#diagnosticsCenter, QDialog#diagnosticsBundle, QDialog#soundSettings, QDialog#productDialog,
 QDialog#applicationSettingsDialog, QDialog#whatsNewDialog, QDialog#managerSelfUpdateDialog,
 QDialog#runtimeUpdateReviewDialog, QDialog#runtimeRollbackDialog, QDialog#releaseNotesDialog { background: @BACKGROUND@; }
 QDialog#soundSettings QTimeEdit, QLineEdit#diagnosticsSearch {
-    background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; padding: 5px 8px;
+    background: @INSET@; border: 1px solid @BORDER@; border-radius: 6px; padding: 6px 9px;
 }
-QDialog#soundSettings QSlider::groove:horizontal { background: @BORDER@; height: 5px; border-radius: 2px; }
-QDialog#soundSettings QSlider::sub-page:horizontal { background: @ACCENT@; border-radius: 2px; }
-QDialog#soundSettings QSlider::handle:horizontal {
-    background: @TEXT@; border: 1px solid @BORDER@; width: 12px; margin: -4px 0; border-radius: 6px;
+QSlider::groove:horizontal { background: @BORDER@; height: 5px; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: @ACCENT@; border-radius: 2px; }
+QSlider::handle:horizontal {
+    background: @TEXT@; border: 2px solid @ACCENT@; width: 13px; height: 13px; margin: -5px 0; border-radius: 7px;
 }
+QSlider::handle:horizontal:hover { background: @HOVER_ACCENT@; }
 QDialog#diagnosticsCenter QTabBar::tab {
-    background: @INSET@; color: @MUTED@; padding: 6px 10px; border: 1px solid @BORDER@;
+    background: @INSET@; color: @MUTED@; padding: 6px 12px; border: 1px solid @BORDER@; border-radius: 6px;
 }
-QDialog#diagnosticsCenter QTabBar::tab:selected { background: @SELECTION@; color: @TEXT@; }
+QDialog#diagnosticsCenter QTabBar::tab:selected { background: @SELECTION@; color: @TEXT@; border-color: @ACCENT@; }
 QTabBar#playerTabs::tab {
-    background: @CARD@; color: @MUTED@; border: 1px solid @BORDER@; padding: 6px 11px;
+    background: @CARD@; color: @MUTED@; border: 1px solid @BORDER@; padding: 6px 12px; font-weight: @NAV_WEIGHT@;
 }
 QTabBar#playerTabs::tab:selected { background: @SELECTION@; color: @TEXT@; border-color: @ACCENT@; }
+QProgressBar {
+    background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 6px; text-align: center;
+}
+QProgressBar::chunk { background: @ACCENT@; border-radius: 5px; }
 QProgressBar#backupProgress { background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; max-height: 11px; }
 QProgressBar#backupProgress::chunk { background: @ACCENT@; border-radius: 4px; }
 QWidget#titleBar { background: @SIDEBAR@; border-bottom: 1px solid @BORDER@; }
@@ -39,69 +48,79 @@ QFrame#serverCard[online="true"] {
 QFrame#metricCard {
     background: @METRIC_BACKGROUND@;
     border: 1px solid @BORDER@;
-    border-radius: 11px;
+    border-radius: 12px;
 }
 QFrame#metricCard:hover { border-color: @ACCENT@; }
 QFrame#consoleCard { background: @CONSOLE@; border: 1px solid @BORDER@; border-radius: 12px; }
-QPlainTextEdit#consoleOutput { background: @CONSOLE@; border: 0; }
-QListView#consoleOutput { background: @CONSOLE@; border: 0; outline: 0; }
-QLineEdit#consoleSearch { background: @INSET@; border: 1px solid @BORDER@; border-radius: 5px; padding: 5px 8px; }
+QPlainTextEdit#consoleOutput { background: @CONSOLE@; border: 0; font-family: @CONSOLE_FONT@; font-size: @CONSOLE_SIZE@px; }
+QListView#consoleOutput { background: @CONSOLE@; border: 0; outline: 0; font-family: @CONSOLE_FONT@; font-size: @CONSOLE_SIZE@px; }
+QLabel#typographyConsolePreview {
+    background: @CONSOLE@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 8px; padding: 10px 12px;
+    font-family: @CONSOLE_FONT@; font-size: @CONSOLE_SIZE@px;
+}
+QLineEdit#consoleSearch { background: @INSET@; border: 1px solid @BORDER@; border-radius: 6px; padding: 6px 9px; }
 QLineEdit#consoleSearch:focus { border-color: @ACCENT@; }
 QFrame#serverMark, QFrame#iconTile { background: @SELECTION@; border-radius: 8px; }
 QFrame#rule { background: @BORDER@; }
-QLabel#brand { font-size: 14px; font-weight: 700; }
-QLabel#heading { font-size: 32px; font-weight: 700; }
-QLabel#heroSubtitle { color: @MUTED@; font-size: 14px; }
-QLabel#serverName { font-size: 20px; font-weight: 700; }
-QLabel#section { font-size: 16px; font-weight: 650; }
-QLabel#metric { font-size: 28px; font-weight: 700; }
-QLabel#caption { color: @MUTED@; font-size: 12px; }
-QLabel#muted { color: @MUTED@; }
-QLabel#smallStrong { font-size: 12px; font-weight: 650; }
+QLabel#brand { font-size: @BRAND_SIZE@px; font-weight: @BRAND_WEIGHT@; }
+QLabel#heading { font-size: @HEADING_SIZE@px; font-weight: @HEADING_WEIGHT@; }
+QLabel#heroSubtitle { color: @MUTED@; font-size: @CARD_TITLE_SIZE@px; font-weight: @BODY_WEIGHT@; }
+QLabel#serverName { font-size: @SERVER_NAME_SIZE@px; font-weight: @HEADING_WEIGHT@; }
+QLabel#section { font-size: @SECTION_SIZE@px; font-weight: @SECTION_WEIGHT@; }
+QLabel#metric { font-size: @METRIC_SIZE@px; font-weight: @METRIC_WEIGHT@; }
+QLabel#caption { color: @MUTED@; font-size: @CAPTION_SIZE@px; font-weight: @CAPTION_WEIGHT@; }
+QLabel#muted { color: @MUTED@; font-weight: @CAPTION_WEIGHT@; }
+QLabel#smallStrong { font-size: @CAPTION_SIZE@px; font-weight: @CARD_TITLE_WEIGHT@; }
 QLabel#demoBadge { color: @WARNING@; background: @INSET@; border: 1px solid @BORDER@; border-radius: 6px; padding: 4px 9px; font-size: 11px; font-weight: 700; }
-QLabel#version { color: @MUTED@; border: 1px solid @BORDER@; border-radius: 5px; padding: 2px 6px; font-size: 10px; }
-QLabel[legend="cpu"] { color: @ACCENT@; font-size: 12px; font-weight: 600; }
-QLabel[legend="memory"] { color: @INFO@; font-size: 12px; font-weight: 600; }
-QToolButton { background: transparent; border: 1px solid transparent; border-radius: 5px; }
+QLabel#version { color: @MUTED@; border: 1px solid @BORDER@; border-radius: 6px; padding: 2px 7px; font-size: 10px; font-weight: 700; }
+QLabel[legend="cpu"] { color: @ACCENT@; font-size: @CAPTION_SIZE@px; font-weight: 700; }
+QLabel[legend="memory"] { color: @INFO@; font-size: @CAPTION_SIZE@px; font-weight: 700; }
+QToolButton { background: transparent; border: 1px solid transparent; border-radius: 6px; }
 QToolButton:hover { background: @HOVER@; }
 QToolButton:pressed { background: @SELECTION@; }
 QToolButton:focus { border-color: @ACCENT@; }
 QToolButton#closeButton:hover { background: @ERROR@; }
-QComboBox { background: @INSET@; border: 1px solid @BORDER@; border-radius: 6px; padding: 6px 10px; min-width: 105px; }
+QComboBox { background: @INSET@; border: 1px solid @BORDER@; border-radius: 7px; padding: 6px 10px; min-width: 105px; font-weight: @BODY_WEIGHT@; }
 QComboBox:hover, QComboBox:focus { border-color: @ACCENT@; }
 QComboBox QAbstractItemView { background: @CARD@; border: 1px solid @BORDER@; selection-background-color: @SELECTION@; selection-color: @TEXT@; }
-QSpinBox { background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 6px; padding: 5px 8px; }
-QSpinBox:hover, QSpinBox:focus { border-color: @ACCENT@; }
-QFrame#card QLineEdit, QFrame#card QSpinBox {
+QSpinBox, QDoubleSpinBox { background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 7px; padding: 5px 8px; font-weight: @BODY_WEIGHT@; }
+QSpinBox:hover, QSpinBox:focus, QDoubleSpinBox:hover, QDoubleSpinBox:focus { border-color: @ACCENT@; }
+QFrame#card QLineEdit, QFrame#card QSpinBox, QFrame#card QDoubleSpinBox {
     background: @INSET@;
     color: @TEXT@;
     border: 1px solid @BORDER@;
-    border-radius: 6px;
-    padding: 5px 9px;
+    border-radius: 7px;
+    padding: 6px 9px;
 }
-QFrame#card QLineEdit:focus, QFrame#card QSpinBox:focus { border-color: @ACCENT@; }
-QLineEdit, QPlainTextEdit { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12px; background: transparent; border: 0; }
+QFrame#card QLineEdit:focus, QFrame#card QSpinBox:focus, QFrame#card QDoubleSpinBox:focus { border-color: @ACCENT@; }
+QLineEdit, QPlainTextEdit { font-family: @CONSOLE_FONT@; font-size: @CAPTION_SIZE@px; background: transparent; border: 0; }
 QLineEdit:focus { border-bottom: 1px solid @ACCENT@; }
 QScrollArea { background: transparent; border: 0; }
 QScrollBar:vertical { background: transparent; width: 9px; margin: 2px; }
-QScrollBar::handle:vertical { background: @BORDER@; border-radius: 2px; min-height: 28px; }
+QScrollBar::handle:vertical { background: @BORDER@; border-radius: 3px; min-height: 28px; }
+QScrollBar::handle:vertical:hover { background: @MUTED@; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
-QToolTip { color: @TEXT@; background: @CARD@; border: 1px solid @BORDER@; padding: 5px; }
+QScrollBar:horizontal { background: transparent; height: 9px; margin: 2px; }
+QScrollBar::handle:horizontal { background: @BORDER@; border-radius: 3px; min-width: 28px; }
+QScrollBar::handle:horizontal:hover { background: @MUTED@; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { height: 0; width: 0; }
+QToolTip { color: @TEXT@; background: @CARD@; border: 1px solid @BORDER@; border-radius: 6px; padding: 6px 8px; }
 QWidget#confirmation, QWidget#wizardForm { background: @CARD@; }
 QWidget#confirmation QPushButton {
     background: @CARD@;
     border: 1px solid @BORDER@;
-    border-radius: 6px;
-    padding: 5px 11px;
+    border-radius: 7px;
+    padding: 6px 12px;
+    font-weight: @BTN_WEIGHT@;
 }
-QWidget#confirmation QPushButton:hover { background: @HOVER@; }
+QWidget#confirmation QPushButton:hover { background: @HOVER@; border-color: @ACCENT@; }
 QWidget#confirmation QPushButton:disabled { color: @MUTED@; }
 QWidget#confirmation QLineEdit, QWidget#confirmation QSpinBox,
 QWidget#confirmation QPlainTextEdit, QLineEdit#serverSearch {
     background: @INSET@;
     border: 1px solid @BORDER@;
-    border-radius: 6px;
+    border-radius: 7px;
     padding: 6px 9px;
 }
 QWidget#confirmation QLineEdit:focus, QWidget#confirmation QSpinBox:focus,
@@ -113,47 +132,58 @@ QWidget#confirmation QProgressBar {
     text-align: center;
     min-height: 21px;
 }
-QWidget#confirmation QProgressBar::chunk { background: @SELECTION@; border-radius: 5px; }
+QWidget#confirmation QProgressBar::chunk { background: @ACCENT@; border-radius: 5px; }
 QFrame#card[serverCard="true"]:hover { border-color: @ACCENT@; }
-QMenu { background: @CARD@; border: 1px solid @BORDER@; padding: 5px; }
-QMenu::item { padding: 6px 14px; border-radius: 4px; }
-QMenu::item:selected { background: @SELECTION@; }
+QMenu { background: @CARD@; border: 1px solid @BORDER@; border-radius: 8px; padding: 5px; }
+QMenu::item { padding: 6px 14px; border-radius: 5px; font-weight: @NAV_WEIGHT@; }
+QMenu::item:selected { background: @SELECTION@; color: @TEXT@; }
 QMenu::item:disabled { color: @MUTED@; }
-QFrame#toast { background: @CARD@; border: 1px solid @BORDER@; border-radius: 8px; }
+QFrame#toast { background: @CARD@; border: 1px solid @BORDER@; border-radius: 10px; }
 QPushButton {
-    padding: 5px 9px;
+    padding: 6px 11px;
     border: 1px solid @BORDER@;
-    border-radius: 6px;
+    border-radius: 7px;
     background: @INSET@;
+    font-weight: @BTN_WEIGHT@;
 }
 QPushButton:hover, QPushButton:focus { border-color: @ACCENT@; background: @HOVER@; }
+QPushButton:pressed { background: @SELECTION@; }
 QPushButton:disabled { color: @MUTED@; }
+QPushButton[accentSwatch="true"] {
+    border: 2px solid @BORDER@;
+    border-radius: 8px;
+    padding: 4px 10px;
+}
+QPushButton[accentSwatch="true"][selected="true"] {
+    border-color: @TEXT@;
+}
 QTreeView, QTableView, QListWidget {
     background: @INSET@;
     alternate-background-color: @CARD@;
     selection-background-color: @SELECTION@;
     selection-color: @TEXT@;
     border: 1px solid @BORDER@;
-    border-radius: 8px;
+    border-radius: 9px;
     gridline-color: @BORDER@;
 }
-QHeaderView::section { background: @CARD@; padding: 7px; border: 0; border-bottom: 1px solid @BORDER@; }
-QLineEdit#filePath { background: @INSET@; border: 1px solid @BORDER@; border-radius: 6px; padding: 5px 8px; }
+QHeaderView::section { background: @CARD@; padding: 7px; border: 0; border-bottom: 1px solid @BORDER@; font-weight: @CARD_TITLE_WEIGHT@; }
+QLineEdit#filePath { background: @INSET@; border: 1px solid @BORDER@; border-radius: 7px; padding: 6px 9px; }
 QFrame#workspaceHeader { background: transparent; border: 0; border-bottom: 1px solid @BORDER@; }
 QWidget#sectionTabsBar { background: transparent; }
 QPushButton#sectionTab {
     background: @INSET@;
     border: 1px solid @BORDER@;
     border-radius: 8px;
-    padding: 6px 12px;
+    padding: 6px 13px;
     color: @MUTED@;
-    font-weight: 600;
+    font-weight: @NAV_WEIGHT@;
 }
 QPushButton#sectionTab:hover { background: @HOVER@; color: @TEXT@; border-color: @ACCENT@; }
 QPushButton#sectionTab[activeTab="true"] {
     background: @SELECTION@;
     border-color: @ACCENT@;
     color: @TEXT@;
+    font-weight: @BTN_WEIGHT@;
 }
 QFrame#emptyStateCard {
     background: @CARD@;
@@ -165,25 +195,25 @@ QPushButton#expandableToggle {
     border: 0;
     padding: 2px 4px;
     text-align: left;
-    font-weight: 600;
+    font-weight: @CARD_TITLE_WEIGHT@;
     color: @TEXT@;
 }
 QPushButton#expandableToggle:hover { background: transparent; color: @ACCENT@; }
 QPushButton#noticeAction {
     background: @CARD@;
     border: 1px solid @BORDER@;
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-weight: 600;
+    border-radius: 7px;
+    padding: 5px 11px;
+    font-weight: @BTN_WEIGHT@;
 }
 QPushButton#noticeAction:hover { border-color: @ACCENT@; background: @HOVER@; }
 QPushButton#sidebarSettingsButton {
     background: @INSET@;
     border: 1px solid @BORDER@;
-    border-radius: 7px;
+    border-radius: 8px;
     padding: 6px 10px;
     text-align: left;
-    font-weight: 600;
+    font-weight: @NAV_WEIGHT@;
     color: @TEXT@;
 }
 QPushButton#sidebarSettingsButton:hover, QPushButton#sidebarSettingsButton:focus {
@@ -193,27 +223,36 @@ QPushButton#sidebarSettingsButton:hover, QPushButton#sidebarSettingsButton:focus
 QFrame#marketplaceCard {
     background: @CARD@;
     border: 1px solid @BORDER@;
-    border-radius: 10px;
+    border-radius: 12px;
 }
 QFrame#marketplaceCard:hover {
     border-color: @ACCENT@;
 }
-QLineEdit#marketplaceSearchEdit, QLineEdit#pluginsSearchInput, QLineEdit#addonsSearchInput, QLineEdit#configSearchInput, QLineEdit#gamerulesSearchInput, QLineEdit#configRawFindInput {
+QLineEdit#marketplaceSearchEdit, QLineEdit#pluginsSearchInput, QLineEdit#addonsSearchInput,
+QLineEdit#configSearchInput, QLineEdit#gamerulesSearchInput, QLineEdit#configRawFindInput {
     background: @INSET@;
     border: 1px solid @BORDER@;
     border-radius: 7px;
     padding: 6px 10px;
 }
-QLineEdit#marketplaceSearchEdit:focus, QLineEdit#pluginsSearchInput:focus, QLineEdit#addonsSearchInput:focus, QLineEdit#configSearchInput:focus, QLineEdit#gamerulesSearchInput:focus, QLineEdit#configRawFindInput:focus { border-color: @ACCENT@; }
+QLineEdit#marketplaceSearchEdit:focus, QLineEdit#pluginsSearchInput:focus, QLineEdit#addonsSearchInput:focus,
+QLineEdit#configSearchInput:focus, QLineEdit#gamerulesSearchInput:focus, QLineEdit#configRawFindInput:focus { border-color: @ACCENT@; }
 QFrame#configDirtyBar {
     background: @CARD@;
     border: 1px solid @ACCENT@;
-    border-radius: 9px;
+    border-radius: 10px;
 }
 QPlainTextEdit#configRawEditor {
     background: @INSET@;
     border: 1px solid @BORDER@;
     border-radius: 8px;
-    font-family: Consolas, "Cascadia Mono", monospace;
-    font-size: 13px;
+    font-family: @CONSOLE_FONT@;
+    font-size: @CONSOLE_SIZE@px;
 }
+QCheckBox, QRadioButton { font-weight: @BODY_WEIGHT@; spacing: 8px; }
+QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; border: 1px solid @BORDER@; background: @INSET@; }
+QCheckBox::indicator { border-radius: 4px; }
+QRadioButton::indicator { border-radius: 8px; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: @ACCENT@; }
+QCheckBox::indicator:checked { background: @ACCENT@; border-color: @ACCENT@; }
+QRadioButton::indicator:checked { background: @ACCENT@; border-color: @ACCENT@; }

@@ -18,7 +18,8 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QFutureWatcher>
-#include <QGraphicsOpacityEffect>
+#include "ui/animations/MotionController.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -203,19 +204,21 @@ public:
 
     void fade(QWidget *target)
     {
-        if (!animated_ || !target->isVisible())
+        auto &motion = MotionController::instance();
+        if (!animated_ || !motion.shouldAnimateWidget(target, MotionController::Scope::CardEntrance))
             return;
-        auto *effect = new QGraphicsOpacityEffect(target);
-        target->setGraphicsEffect(effect);
-        auto *animation = new QPropertyAnimation(effect, "opacity", target);
-        animation->setDuration(200);
-        animation->setStartValue(0.35);
-        animation->setEndValue(1.0);
-        animation->setEasingCurve(QEasingCurve::OutCubic);
-        connect(animation, &QPropertyAnimation::finished, target, [target, effect] {
-            if (target->graphicsEffect() == effect)
-                target->setGraphicsEffect(nullptr);
-        });
+        const int dur = motion.effectiveDuration(design::motion::cardEntranceMs, MotionController::Scope::CardEntrance);
+        if (dur <= 0)
+            return;
+        const QRect endRect = target->geometry();
+        if (!endRect.isValid())
+            return;
+        auto *animation = new QPropertyAnimation(target, "geometry", target);
+        animation->setDuration(dur);
+        animation->setStartValue(endRect.translated(0, 7));
+        animation->setEndValue(endRect);
+        animation->setEasingCurve(motion.effectiveEasing(MotionController::Scope::CardEntrance));
+        motion.trackAnimation(animation);
         animation->start(QAbstractAnimation::DeleteWhenStopped);
     }
 
@@ -224,18 +227,20 @@ public:
         removing_ = true;
         setEnabled(false);
         disconnect(&server_, nullptr, this, nullptr);
-        if (!animated_ || !isVisible()) {
+        auto &motion = MotionController::instance();
+        const int dur = motion.effectiveDuration(design::motion::expandableMs, MotionController::Scope::CardEntrance);
+        if (!animated_ || dur <= 0 || !motion.shouldAnimateWidget(this, MotionController::Scope::CardEntrance)) {
             hide();
             deleteLater();
             return;
         }
-        auto *effect = new QGraphicsOpacityEffect(this);
-        setGraphicsEffect(effect);
-        auto *animation = new QPropertyAnimation(effect, "opacity", this);
-        animation->setDuration(150);
-        animation->setStartValue(1.0);
-        animation->setEndValue(0.0);
+        auto *animation = new QPropertyAnimation(this, "maximumHeight", this);
+        animation->setDuration(dur);
+        animation->setStartValue(qMax(1, height()));
+        animation->setEndValue(0);
+        animation->setEasingCurve(design::motion::exitEase);
         connect(animation, &QPropertyAnimation::finished, this, &QObject::deleteLater);
+        motion.trackAnimation(animation);
         animation->start(QAbstractAnimation::DeleteWhenStopped);
     }
 

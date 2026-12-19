@@ -1,11 +1,15 @@
 #include "ui/components/WorkspaceKit.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/themes/DesignTokens.hpp"
 
 #include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLinearGradient>
+#include <QPainter>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStyle>
@@ -156,14 +160,23 @@ void PageHeader::setAppearance(const Theme &theme)
     badge_->setAppearance(theme);
 }
 
-SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent)
+SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent), indicatorAnim_(nullptr)
 {
     setObjectName("sectionTabsBar");
     setFocusPolicy(Qt::StrongFocus);
     layout_ = new QHBoxLayout(this);
-    layout_->setContentsMargins(0, 0, 0, 2);
+    layout_->setContentsMargins(0, 0, 0, 5);
     layout_->setSpacing(6);
     layout_->addStretch();
+
+    indicator_ = new QWidget(this);
+    indicator_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    indicator_->setFixedHeight(3);
+    indicator_->hide();
+    indicatorAnim_.setTargetObject(indicator_);
+    indicatorAnim_.setPropertyName("geometry");
+    indicatorAnim_.setDuration(design::motion::tabIndicatorMs);
+    indicatorAnim_.setEasingCurve(design::motion::standardEase);
 }
 
 int SectionTabs::addTab(const QString &id, const QString &title, const QString &icon, const QString &tooltip)
@@ -207,15 +220,59 @@ void SectionTabs::setCurrentId(const QString &id, bool notify)
     }
     if (notify && changed && currentChanged)
         currentChanged(currentId_);
+    updateIndicator(changed);
 }
 
 QString SectionTabs::currentId() const { return currentId_; }
+
+void SectionTabs::updateIndicator(bool animate)
+{
+    if (!indicator_)
+        return;
+    QPushButton *activeBtn = nullptr;
+    for (const auto &tab : tabs_) {
+        if (tab.id == currentId_ && tab.button->isVisible()) {
+            activeBtn = tab.button;
+            break;
+        }
+    }
+    if (!activeBtn || activeBtn->width() <= 0) {
+        indicator_->hide();
+        return;
+    }
+    indicator_->setStyleSheet(QStringLiteral("background: %1; border-radius: 1px;").arg(theme_.accent.name()));
+    const QRect btnRect = activeBtn->geometry();
+    const QRect target(btnRect.left() + 8, btnRect.bottom() + 2, qMax(12, btnRect.width() - 16), 3);
+    indicator_->show();
+    indicator_->raise();
+    indicatorAnim_.stop();
+    auto &motion = MotionController::instance();
+    const int dur = motion.effectiveDuration(design::motion::tabIndicatorMs, MotionController::Scope::TabIndicator);
+    if (animate && indicatorPlaced_ && dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::TabIndicator)) {
+        indicatorAnim_.setDuration(dur);
+        indicatorAnim_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::TabIndicator));
+        indicatorAnim_.setStartValue(indicator_->geometry());
+        indicatorAnim_.setEndValue(target);
+        motion.trackAnimation(&indicatorAnim_);
+        indicatorAnim_.start();
+    } else {
+        indicator_->setGeometry(target);
+    }
+    indicatorPlaced_ = true;
+}
+
+void SectionTabs::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    updateIndicator(false);
+}
 
 void SectionTabs::setTabVisible(const QString &id, bool visible)
 {
     for (const auto &tab : tabs_) {
         if (tab.id == id) tab.button->setVisible(visible);
     }
+    updateIndicator(false);
 }
 
 void SectionTabs::setTabEnabled(const QString &id, bool enabled)
@@ -234,6 +291,7 @@ void SectionTabs::setAppearance(const Theme &theme)
             tab.button->setIcon(interfaceIcon(tab.iconName, active ? theme.accent : theme.muted));
         repolish(tab.button);
     }
+    updateIndicator(false);
 }
 
 void SectionTabs::keyPressEvent(QKeyEvent *event)
@@ -328,6 +386,46 @@ void ContentCard::addAction(QWidget *widget)
 void ContentCard::setAppearance(const Theme &theme)
 {
     badge_->setAppearance(theme);
+}
+
+void ContentCard::playEntrance(int staggerIndex)
+{
+    auto &motion = MotionController::instance();
+    if (!motion.shouldAnimateWidget(this, MotionController::Scope::CardEntrance))
+        return;
+    const int capped = qBound(0, staggerIndex, design::motion::maxCardEntranceStaggerItems);
+    const int duration = motion.effectiveDuration(
+        design::motion::cardEntranceMs + capped * design::motion::cardEntranceStaggerMs,
+        MotionController::Scope::CardEntrance);
+    if (duration <= 0)
+        return;
+    if (entranceAnim_) {
+        entranceAnim_->stop();
+        entranceAnim_->deleteLater();
+        entranceAnim_ = nullptr;
+    }
+    const QRect target = geometry();
+    if (!target.isValid())
+        return;
+    entranceAnim_ = new QPropertyAnimation(this, "geometry", this);
+    entranceAnim_->setDuration(duration);
+    entranceAnim_->setEasingCurve(motion.effectiveEasing(MotionController::Scope::CardEntrance));
+    entranceAnim_->setStartValue(target.translated(0, 8));
+    entranceAnim_->setEndValue(target);
+    connect(entranceAnim_, &QAbstractAnimation::finished, this, [this] {
+        entranceAnim_ = nullptr;
+    });
+    motion.trackAnimation(entranceAnim_);
+    entranceAnim_->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void ContentCard::hideEvent(QHideEvent *event)
+{
+    if (entranceAnim_) {
+        entranceAnim_->stop();
+        entranceAnim_ = nullptr;
+    }
+    QFrame::hideEvent(event);
 }
 
 EmptyState::EmptyState(const QString &icon, const QString &title, const QString &description, QWidget *parent)
@@ -437,15 +535,62 @@ ExpandableSection::ExpandableSection(const QString &title, bool expanded, QWidge
     body_->setVisible(expanded_);
     layout->addWidget(body_);
 
+    expandAnim_.setTargetObject(body_);
+    expandAnim_.setPropertyName("maximumHeight");
+    expandAnim_.setDuration(design::motion::expandableMs);
+    expandAnim_.setEasingCurve(design::motion::standardEase);
+    connect(&expandAnim_, &QAbstractAnimation::finished, this, [this] {
+        if (expanded_) {
+            body_->setMaximumHeight(QWIDGETSIZE_MAX);
+        } else {
+            body_->hide();
+            body_->setMaximumHeight(QWIDGETSIZE_MAX);
+        }
+    });
+
     connect(toggle_, &QPushButton::clicked, this, [this] { setExpanded(!expanded_); });
     setAppearance(theme_);
 }
 
 void ExpandableSection::setExpanded(bool expanded)
 {
+    if (expanded_ == expanded && expandAnim_.state() != QAbstractAnimation::Running)
+        return;
     expanded_ = expanded;
-    body_->setVisible(expanded);
     setAppearance(theme_);
+    expandAnim_.stop();
+    auto &motion = MotionController::instance();
+    const int dur = motion.effectiveDuration(design::motion::expandableMs, MotionController::Scope::Expandable);
+    if (dur <= 0 || !motion.shouldAnimateWidget(this, MotionController::Scope::Expandable)) {
+        body_->setMaximumHeight(QWIDGETSIZE_MAX);
+        body_->setVisible(expanded);
+        return;
+    }
+    const int targetH = qMax(1, body_->sizeHint().height());
+    expandAnim_.setDuration(dur);
+    expandAnim_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::Expandable));
+    if (expanded) {
+        body_->setMaximumHeight(0);
+        body_->setVisible(true);
+        expandAnim_.setStartValue(0);
+        expandAnim_.setEndValue(targetH);
+    } else {
+        const int currentH = qMax(1, body_->height());
+        expandAnim_.setStartValue(currentH);
+        expandAnim_.setEndValue(0);
+    }
+    motion.trackAnimation(&expandAnim_);
+    expandAnim_.start();
+}
+
+void ExpandableSection::hideEvent(QHideEvent *event)
+{
+    if (expandAnim_.state() == QAbstractAnimation::Running) {
+        expandAnim_.stop();
+        body_->setMaximumHeight(QWIDGETSIZE_MAX);
+        body_->setVisible(expanded_);
+    }
+    QFrame::hideEvent(event);
 }
 
 void ExpandableSection::setAppearance(const Theme &theme)
@@ -455,6 +600,72 @@ void ExpandableSection::setAppearance(const Theme &theme)
     if (expanded_)
         arrow = arrow.transformed(QTransform().rotate(-90));
     toggle_->setIcon(QIcon(arrow));
+}
+
+SkeletonCard::SkeletonCard(int heightPx, QWidget *parent) : QFrame(parent)
+{
+    setFixedHeight(qMax(44, heightPx));
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    shimmer_.setStartValue(0.0);
+    shimmer_.setEndValue(1.0);
+    shimmer_.setDuration(design::motion::skeletonPulseMs);
+    shimmer_.setLoopCount(-1);
+    connect(&shimmer_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+        phase_ = v.toDouble();
+        update();
+    });
+}
+
+void SkeletonCard::setAppearance(const Theme &theme)
+{
+    theme_ = theme;
+    update();
+}
+
+void SkeletonCard::showEvent(QShowEvent *event)
+{
+    QFrame::showEvent(event);
+    auto &motion = MotionController::instance();
+    if (motion.isMotionEnabled(MotionController::Scope::Decorative)) {
+        shimmer_.setDuration(motion.effectiveDuration(design::motion::skeletonPulseMs, MotionController::Scope::Decorative));
+        motion.trackAnimation(&shimmer_);
+        shimmer_.start();
+    }
+}
+
+void SkeletonCard::hideEvent(QHideEvent *event)
+{
+    shimmer_.stop();
+    QFrame::hideEvent(event);
+}
+
+void SkeletonCard::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    p.setPen(theme_.border);
+    p.setBrush(theme_.card);
+    p.drawRoundedRect(bounds, 12, 12);
+
+    const QColor base = theme_.inset;
+    QColor peak = theme_.hover;
+    if (shimmer_.state() == QAbstractAnimation::Running) {
+        QLinearGradient grad(bounds.left() - bounds.width() * 0.5 + bounds.width() * 1.5 * phase_, 0,
+                             bounds.left() + bounds.width() * 1.5 * phase_, 0);
+        grad.setColorAt(0.0, base);
+        grad.setColorAt(0.5, peak);
+        grad.setColorAt(1.0, base);
+        p.setBrush(grad);
+    } else {
+        p.setBrush(base);
+    }
+    p.setPen(Qt::NoPen);
+    p.drawRoundedRect(QRectF(16, 16, qMin(220.0, bounds.width() * 0.45), 14), 6, 6);
+    if (height() >= 68)
+        p.drawRoundedRect(QRectF(16, 40, qMin(360.0, bounds.width() * 0.72), 11), 5, 5);
+    if (height() >= 96)
+        p.drawRoundedRect(QRectF(16, 62, qMin(180.0, bounds.width() * 0.35), 11), 5, 5);
 }
 
 InlineNotice::InlineNotice(NoticeTone tone, QWidget *parent) : QFrame(parent), tone_(tone)

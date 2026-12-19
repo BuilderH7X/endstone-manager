@@ -20,6 +20,7 @@ class ContentWorkspace;
 class Dashboard;
 class FeedbackParticles;
 class FilesPage;
+class MotionSettingsPage;
 class PageTransition;
 class PerformanceWorkspace;
 class QCloseEvent;
@@ -33,6 +34,7 @@ class SectionTabs;
 class ServersPage;
 class SoundManager;
 class StatusDot;
+class TypographySettingsPage;
 class UpdatesPage;
 class WorldsWorkspace;
 
@@ -60,6 +62,7 @@ private:
     friend int runPhase18Stage1Fixes();
     friend int runPhase19Stage2ContentRepair(const QString &screenshotDir);
     friend int runPhase20Stage3Updates(const QStringList &arguments);
+    friend int runPhase21Stage4DesignMotion(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();
@@ -95,7 +98,7 @@ private:
     bool light_ = settings_.value("appearance/light", false).toBool();
     bool animated_ = settings_.value("appearance/animations", true).toBool();
     bool lowResource_ = settings_.value("appearance/lowResource", false).toBool();
-    Theme theme_ = Theme::make(light_);
+    Theme theme_ = Theme::makeFromSettings(light_);
     QWidget *shell_ = nullptr;
     QWidget *dragArea_ = nullptr;
     Sidebar *sidebar_;
@@ -119,6 +122,8 @@ private:
     QPointer<QDialog> settingsDialog_, filesDialog_;
     QPointer<FilesPage> filesPage_;
     QPointer<UpdatesPage> updatesPage_;
+    QPointer<TypographySettingsPage> typographyPage_;
+    QPointer<MotionSettingsPage> motionPage_;
     SectionTabs *settingsTabs_ = nullptr;
     updates::UpdateEngine *startupUpdates_ = nullptr;
     QString startupCheckBannerVersion_;
