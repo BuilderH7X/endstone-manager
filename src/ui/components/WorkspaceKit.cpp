@@ -69,14 +69,19 @@ StatusBadge::StatusBadge(const QString &text, NoticeTone tone, QWidget *parent)
 
 void StatusBadge::setBadge(const QString &text, NoticeTone tone)
 {
+    const bool nextHasText = !text.isEmpty();
+    if (tone_ == tone && hasText_ == nextHasText && this->text() == text)
+        return;
+    const bool toneChanged = (tone_ != tone);
     tone_ = tone;
-    hasText_ = !text.isEmpty();
+    hasText_ = nextHasText;
     setText(text);
     if (!hasText_)
         hide();
     else if (parentWidget())
         setVisible(true);
-    applyStyle();
+    if (toneChanged || styleSheet().isEmpty())
+        applyStyle();
 }
 
 void StatusBadge::changeEvent(QEvent *event)

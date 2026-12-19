@@ -1,14 +1,63 @@
-# Endstone Manager 1.2.0 — The Simplicity Update
+# Endstone Manager v1.3.0 — The Experience Update
 
-**Endstone Manager 1.2.0** reorganizes the entire native C++20 / Qt 6 Widgets desktop experience around eight primary workspaces while expanding Marketplace providers, visual configuration, guided setup & Network Doctor, cross-platform Multicore monitoring, native Windows & Linux Protocol v2 companions, reviewed Lip mod execution, and whole-application optimization.
+> **Release Candidate** — Ready for owner review before replacing `v1.2.0` as the public stable release.
 
-## Highlights
+Endstone Manager **v1.3.0 — The Experience Update** delivers a smoother, faster, simpler, and much better-looking desktop experience for Minecraft Bedrock server owners on Windows and Linux.
 
-- **Phase 1 — Simplified 8-Page Navigation (`WorkspaceKit`):** Consolidates sidebar destinations into `Dashboard`, `Servers`, `Console`, `Players`, `Performance`, `Content`, `Configuration`, and `Worlds & Backups`, with legacy `v1.1.0` page preferences safely migrated and compact icon mode + Arabic RTL supported.
-- **Phase 2 & 3 — Native Marketplace & Card Content Store:** Replaces raw tables with responsive cards across `Marketplace`, `Plugins & Mods`, `Add-ons`, and `Extensions`, adding multi-provider discovery (`LeviMC`, `GitHub Releases`, `CurseForge`, `Bedrinth`, and external `MCPEDL` portal), `SHA-256` provenance receipts, and clean-BDS built-in pack filtering with modified-vanilla-UUID detection.
-- **Phase 4 & 5 — Interactive Configuration & Smart Setup / Network Doctor:** Typed controls for General, Gameplay, NetherNet (`transport`, `server-ip`, `server-public-ip`, `server-udp-ports`), Performance presets, Game Rules, and Advanced raw editing; plus an 8-step Create Server Wizard and Network Doctor (CGNAT/RFC 1918 detection, TCP/UDP port conflicts, elevated firewall plan preview, DuckDNS HTTPS updates).
-- **Phase 6 — Performance & Multicore Revamp:** True Windows (`NtQuerySystemInformation` / `GetLogicalProcessorInformationEx`) & Linux (`/proc/stat` / `/proc/<pid>/status`) per-core utilization, Server vs. Manager attribution tiles, bounded 200-entry Lag Incidents, interactive zoomable graphs with CSV export, and Baseline/Candidate Benchmark Center.
-- **Phase 7 & 8 — Native Windows & Linux Companions, Lip & Compatibility Bridge Research:** Cross-platform Companion Protocol v1/v2 (`AF_UNIX` + `chmod 0600` + `SO_PEERCRED` on Linux; owner-only Named Pipes on Windows; `levilamina-companion` transport; reviewed `LipManager` dry-run/apply/rollback for `LeviOptimize`, `LeviAntiCheat`, and `LeviStone`), plus C1–C5 compatibility bridge research (`CompatibilityBridge` static PE64 inspector & 10 Section-61 gates). **Unmodified third-party LeviLamina DLL execution on Endstone remains strictly disabled.**
-- **Phase 9 & 10 — Advanced Management, Localization & Whole-App Optimization:** Safe staged loader migration & receipt-verified rollback, formal LeviLamina live DB backup guard, 9-category Unified Update Center, loader-aware `CommandSchema`, static `HookDiagnostics`, synchronized 87-key 12-language localization, Linux `1080 px` header clipping fixes, cached QSS compilation, bounded backdrop decoding, and single-pass startup (`45 ms` 1,000 ms matched UI startup, `54.0–54.3 MiB` stress working set, `2.8%` median 250 ms CPU, `516 ms` 65k console burst).
+---
 
-Verify every downloaded archive against public `SHA256SUMS`. Back up worlds and configurations before upgrading. See [final validation](docs/v1.2.0-final-validation.md), [compatibility matrix](docs/compatibility.md), [security audit](docs/v1.2.0-security-audit.md), and [known limitations](docs/v1.2.0-known-limitations.md).
+## ✨ Major Highlights
+
+- **Instant, Glitch-Free Navigation**: Fixed the flashing secondary window bug when switching tabs and made opening Content dramatically faster with background inventory caching.
+- **Redesigned Dashboard & First-Time Setup**: A welcoming setup screen replaces empty cards for new users, while active servers feature a clean overview with status, 6 key metrics, one-click Quick Actions, an explicit Health badge, recent activity, a collapsible Live Console preview, and a `Customize` menu.
+- **Simplified Performance Overview**: Leads with 6 easy-to-read KPI cards clearly separating Server vs. Manager CPU and RAM, an embedded Live–24h historical graph preserving lag spikes, and a collapsible `Advanced Diagnostics` panel.
+- **Bold Typography & Custom Fonts**: Ships offline with bold **Inter** typography (plus Manrope, Outfit, Noto Sans, Noto Sans Arabic, and **JetBrains Mono** for the Console) and lets you import your own `.ttf`, `.otf`, `.ttc`, or `.otc` fonts with live previews — no restart required.
+- **Unified Native Animations**: Smooth, interruptible transitions across tabs, toggles, expandable sections, buttons, loading skeletons, and dialogs, with `Off`, `Reduced`, `Balanced`, and `Ultra` quality presets, speed scaling (`0.5×–2.0×`), and OS reduced-motion support.
+- **All-in-One Updates Hub**: Permanent **Settings → Updates** tab with live upstream version checks, safe self-updating with automatic rollback, paired server runtime upgrades with pre-update backups, Release History, and a What's New dialog.
+- **Working Native Marketplace & Accurate Add-on Compatibility**: Built-in MCPEDL browsing and direct downloads, improved CurseForge Bedrock filtering, PlayFab Catalog V2 integration, rebuilt Extensions cards, and separated Bedrock add-on vs. native plugin compatibility checks.
+
+## 🎨 UI, Themes & Customization
+
+- Refined obsidian-neutral **Dark** theme and intentional **Light** theme (including fixed Light-mode sidebar contrast over the artwork).
+- Default **Endstone Purple** accent with 7 built-in presets (Endstone Purple, Amethyst, Ocean Blue, Emerald, Crimson, Amber, Monochrome) plus a custom color picker with automatic contrast safeguards.
+- Favorite server pinning in the sidebar switcher with unsaved-configuration prompts when switching servers.
+- Verified crisp layout across **100%, 125%, 150%, 175%, and 200%** Windows display scaling and Arabic RTL.
+
+## ⚙️ Server Configuration & Creation
+
+- Clearer **Save & Apply…**, **Save & Restart…**, and **Cancel / Discard** controls in Configuration while preserving unknown `server.properties` entries verbatim.
+- Explicit, confirmation-gated **Configure Windows Firewall…** helper in the Server Creation Wizard targeting only your server executable and inbound UDP port(s). It never disables Windows Firewall.
+
+## ⚡ Performance Summary (Measured on Windows 11 x64)
+
+- **Faster Cold & Warm Launch**: `715 ms` cold / `517 ms` warm first window (vs. `2,020 ms` / `597 ms` in `v1.2.0`).
+- **Lower Idle CPU**: `6.25–8.59%` steady idle CPU (vs. `10.94%` in `v1.2.0`).
+- **Smooth 60 FPS Transitions**: `15.53 ms` median frame interval (`17.09 ms` P95, `18.04 ms` max).
+- **Zero-Drop Console Burst**: `77,197 rows/s` with `0` disk drops during simultaneous telemetry monitoring.
+- **Memory Trade-off**: Full GUI idle working set is `118.1 MiB` (vs. `70.1–71.0 MiB` in `v1.2.0`) due to bundling 6 offline variable font families, DirectWrite glyph caches, and pre-registered Marketplace/Update services.
+
+## 🔒 Security & Privacy
+
+- HTTPS + `SHA256SUMS` verification for self-updates and runtime downloads, blocking path traversal and missing checksums.
+- Safe font importing (`≤ 25 MiB`, format header check, never executed, never deletes source files, preserved across updates).
+- Sanitized remote Markdown inside Updates and What's New viewers.
+- Redacted API keys and tokens in diagnostic reports and logs; zero embedded third-party credentials.
+
+## ⚠️ Known Limitations
+
+- **Minecraft Marketplace (PlayFab Catalog V2)** and **CurseForge** require your own authorized credentials (no embedded keys or DRM decryption).
+- **Linux system-managed packages** (`/usr`) use your OS package manager instead of in-place self-replacement.
+- **Original LeviLamina DLL execution on Endstone** and **live in-process LeviLamina database save holds** remain intentionally disabled for stability.
+- **6-hour / 24-hour graph ranges** display samples within the active memory retention window.
+
+## 📦 Downloads & Upgrade Instructions
+
+1. Download the package for your platform from [GitHub Releases](https://github.com/BuilderH7X/endstone-manager/releases) and verify it against `SHA256SUMS`:
+   - Windows x64 Installer (`EndstoneManager-1.3.0-Windows-x64-Setup.exe`)
+   - Windows x64 Portable (`EndstoneManager-1.3.0-Windows-x64-Portable.zip`)
+   - Linux x86-64 (`EndstoneManager-1.3.0-Linux-x86_64.tar.gz`)
+2. Stop any running servers before upgrading. Existing settings, registered servers, backups, and imported custom fonts are preserved automatically.
+
+## 📜 Full Changelog
+
+See [`CHANGELOG.md`](../CHANGELOG.md) for the complete history of changes.

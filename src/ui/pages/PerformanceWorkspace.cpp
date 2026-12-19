@@ -542,6 +542,8 @@ void PerformanceWorkspace::recordMaintenance(const QString &id, const QString &t
 
 void PerformanceWorkspace::refreshOverview()
 {
+    if (stack_ && stack_->currentWidget() != overview_)
+        return;
     auto *server = manager_.active();
     const auto diag = monitor_.diagnostics();
     const QString mgrCpuStr = diag.cpu ? QString::number(*diag.cpu, 'f', 1) + "%" : tr("—");

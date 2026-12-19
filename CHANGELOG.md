@@ -1,14 +1,15 @@
 # Changelog
 
-## Unreleased — 1.3.0 — The Experience Update
+## 1.3.0 — The Experience Update *(Release Candidate)*
 
+- **Navigation & Content Speed:** Fixed transient flashing windows during tab switching and moved Content scanning onto shared asynchronous background snapshots.
 - **Dashboard, Performance & UI Redesign:** Added a first-time Welcome view, Quick Actions strip, explicit Health badge, collapsible Live Console Preview, and persisted `Customize` menu; simplified Performance Overview with a 6-card KPI strip (explicit Server vs. Manager CPU/RAM), embedded Live–24h graph, and collapsible `Advanced Diagnostics`; fixed Light-mode sidebar `Active Server` contrast; added favorite server pinning with unsaved-edit switch guard; clarified Configuration save/discard actions; and added an explicit Windows Firewall UDP helper to the Server Creation Wizard.
 - **Design System, Bold Typography & Native Animations:** Rebuilt Dark (obsidian neutral) & Light themes with Endstone Purple default + 7 accent presets and contrast-guarded custom color picking; bundled 6 offline SIL OFL 1.1 fonts (bold Inter default + JetBrains Mono console) with local `.ttf`/`.otf`/`.ttc`/`.otc` importing and live previews; added unified native animations with `Off`/`Reduced`/`Balanced`/`Ultra` tiers, speed scaling, OS reduced-motion awareness, adaptive performance safeguard, and zero `QGraphicsOpacityEffect` surfaces.
 - **Updates Hub (`Settings → Updates`):** Added live upstream checks for Endstone Manager, Endstone (GitHub & PyPI), Microsoft Bedrock Dedicated Server, LeviLamina, Companion Bridge, and Endstone Optimizer, plus safe Manager self-updates (`EndstoneManagerUpdater`), paired server runtime upgrades with verified backups/rollback, Release History, and a sanitized What's New dialog.
 - **Native Marketplace & Compatibility Repair:** Added native MCPEDL catalog browsing and direct downloads, improved CurseForge Bedrock class filtering (`4984`/`6913`/`6929`/`6940`) and file selection, added PlayFab Catalog V2 support, rebuilt the 7-card Extensions hub with sanitized diagnostics, and fixed false incompatible badges on Bedrock add-ons.
-- **Navigation & Content Performance:** Eliminated the flashing window bug during tab switches (`TopLevelWindowGuard` / `max Win32 HWNDs = 1`) and introduced a shared asynchronous `ContentInventoryService` eliminating repetitive disk scans.
+- **Release Candidate Verification:** Passed `34/34` CTest + `2/2` companion tests, physical Windows desktop multi-DPI sweep (`100%–200%`), 20-package Bedrock add-on compatibility corpus, matched startup/idle benchmarks vs. `v1.2.0`/`v1.1.0`, and security/privacy audit.
 
-[v1.3.0 Roadmap](docs/v1.3.0-roadmap.md) · [Draft Release Notes](docs/v1.3.0-release-notes.md)
+[v1.3.0 Release Notes](docs/v1.3.0-release-notes.md) · [Benchmarks](docs/v1.3.0-benchmarks.md) · [Security Audit](docs/v1.3.0-security-audit.md) · [Compatibility Verification](docs/v1.3.0-compatibility-verification.md)
 
 ## 1.2.0 — The Simplicity Update
 
