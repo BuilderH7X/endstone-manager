@@ -141,11 +141,11 @@ int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
     auto *first = servers.front();
     const auto id = first->definition().id;
     ResourceLimits override;
-    override.memoryMiB = 24;
+    override.memoryMiB = 512;
     override.freeGiB = override.hostFreeMiB = 0;
     override.seconds = 1;
     MonitoringPreferences::saveOverride(id, override);
-    if (MonitoringPreferences::overrideFor(id).value_or(ResourceLimits{}).memoryMiB != 24)
+    if (MonitoringPreferences::overrideFor(id).value_or(ResourceLimits{}).memoryMiB != 512)
         return fail("per-server alerts did not persist");
     first->start();
     using State = ServerProcess::State;
