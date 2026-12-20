@@ -17,6 +17,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTcpServer>
+#include <QUdpSocket>
 #include <QWindow>
 #include <algorithm>
 #include <cstdio>
@@ -124,14 +126,25 @@ int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
     MonitoringService monitor(manager);
     QList<ServerProcess *> servers;
     const int serverCount = cadenceOnly ? 1 : 5;
+    int port = 28000;
     for (int i = 0; i < serverCount; ++i) {
         ServerDefinition config;
         config.name = QString("Resource fixture %1").arg(i + 1);
         config.directory = folder.filePath(QString("fixture-%1").arg(i));
         QDir().mkpath(config.directory);
         config.executable = fixture;
-        config.port = 44210 + i * 2;
-        config.ipv6Port = config.port + 1;
+        for (; port < 30000; port += 2) {
+            QUdpSocket ipv4, ipv6;
+            QTcpServer netherNet;
+            if (ipv4.bind(QHostAddress::AnyIPv4, quint16(port), QUdpSocket::DontShareAddress)
+                && ipv6.bind(QHostAddress::AnyIPv6, quint16(port + 1), QUdpSocket::DontShareAddress)
+                && netherNet.listen(QHostAddress::AnyIPv4, quint16(port)))
+                break;
+        }
+        if (port == 30000) return fail("no free fixture port pair");
+        config.port = port;
+        config.ipv6Port = port + 1;
+        port += 2;
         config.autoRestart = true;
         config.restartSeconds = 1;
         config.restartLimit = 1;
@@ -327,8 +340,20 @@ int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
                     || !state->latest()->cpu || state->latest()->process.processCount.value_or(0) < 1) return false;
             }
             return monitor.diagnostics().servers == count;
-        }))
+        }, 12000)) {
+            std::fprintf(stderr, "Expected %d simultaneous fixtures, sampler observed %d\n",
+                         count, monitor.diagnostics().servers);
+            for (int i = 0; i < count; ++i) {
+                const auto *server = servers[i];
+                const auto *state = monitor.data(server->definition().id);
+                const auto *sample = state ? state->latest() : nullptr;
+                std::fprintf(stderr, "Fixture %d state=%d detail=%s sampledProcessCount=%u sampledCpu=%s\n",
+                    i + 1, int(server->state()), qPrintable(server->detail()),
+                    sample ? sample->process.processCount.value_or(0) : 0,
+                    sample ? qPrintable(formatPercent(sample->cpu)) : "N/A");
+            }
             return fail("independent simultaneous server samples");
+        }
         PaintProbe graphProbe, sidebarProbe, pageProbe;
         graphProbe.clock.start();
         sidebarProbe.clock.start();
