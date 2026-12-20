@@ -2,6 +2,8 @@
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QMainWindow>
+#include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -62,26 +64,26 @@ bool QApplication::notify(QObject *receiver, QEvent *event)
         if (inUpdates(receiver)) add(c->updatePaint);
     } else if (type == QEvent::UpdateRequest) {
         add(c->updateRequest);
-    } else if (type == QEvent::Show && !setup && receiver->inherits("MainWindow")) {
+    } else if (type == QEvent::Show && !setup && qobject_cast<QMainWindow *>(receiver)) {
         setup = true;
         QTimer::singleShot(1500, receiver, [receiver] {
             if (!getenv("ENDSTONE_IDLE_START")) return;
-            for (auto *button : receiver->findChildren<QPushButton *>()) {
-                if (button->text() == QStringLiteral("Start") && button->isVisible() && button->isEnabled()) {
-                    button->click();
-                    add(c->started);
-                    return;
-                }
+            auto *button = receiver->findChild<QPushButton *>(QStringLiteral("startServer"));
+            if (button && button->isEnabled()) {
+                button->click();
+                add(c->started);
             }
         });
         QTimer::singleShot(2500, receiver, [receiver] {
             if (auto *button = receiver->findChild<QPushButton *>(QStringLiteral("sidebarSettingsButton"))) {
                 button->click();
-                if (auto *action = receiver->findChild<QAction *>(QStringLiteral("openUpdatesSettingsAction")))
+                if (auto *action = receiver->findChild<QAction *>(QStringLiteral("openUpdatesSettingsAction"))) {
+                    if (auto *menu = receiver->findChild<QMenu *>(QStringLiteral("appSettingsMenu"))) menu->hide();
                     action->trigger();
+                }
             }
         });
-    } else if (type == QEvent::Show && receiver->inherits("UpdatesPage")) {
+    } else if (type == QEvent::Show && receiver->objectName() == QStringLiteral("updatesPage")) {
         add(c->updatesVisible);
     }
     return original(this, receiver, event);

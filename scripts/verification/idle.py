@@ -2,7 +2,6 @@ import csv
 import json
 import os
 from pathlib import Path
-import socket
 import struct
 import subprocess
 import sys
@@ -49,13 +48,12 @@ try:
         data.mkdir(parents=True)
         run = home / "run"
         run.mkdir(mode=0o700)
-        (conf / "EndstoneManager.conf").write_text(
-            "[companion]\ninterval=250\n[monitoring]\ninterval=250\n")
+        config = "[onboarding]\nseen=true\n[monitoring]\ninterval=250\n[companion]\ninterval=250\n"
         counter = home / "counters"
         env = dict(os.environ, DISPLAY=f":{71 + index}", HOME=str(home),
                    XDG_DATA_HOME=str(home / "data"), XDG_CONFIG_HOME=str(conf.parent),
                    XDG_CACHE_HOME=str(home / "cache"), XDG_RUNTIME_DIR=str(run),
-                   QT_QPA_PLATFORM="xcb", ENDSTONE_SKIP_STARTUP_UPDATES="1",
+                   QT_QPA_PLATFORM="xcb",
                    ENDSTONE_IDLE_COUNTERS=str(counter), LD_PRELOAD=str(root / "idle-probe.so"))
         env.pop("QT_PLUGIN_PATH", None)
         if active:
@@ -72,14 +70,16 @@ try:
             bridge = (bundle / "companion" / "endstone_manager_bridge.so").read_bytes()
             (plugins / "endstone_manager_bridge.so").write_bytes(bridge)
             identity = "idle-disposable"
-            with (conf / "EndstoneManager.conf").open("a") as config:
-                config.write(f"\n[companion]\ninstalled\\{identity.encode().hex()}=@ByteArray({hashlib.sha256(bridge).hexdigest()})\n")
+            config += f"installed\\{identity.encode().hex()}=@ByteArray({hashlib.sha256(bridge).hexdigest()})\n"
             item = dict(id=identity, name="Idle disposable", endstone="0.11.17", minecraft="1.26.70.3",
                         directory=str(server), executable=str(root / "endstone" / "bin" / "python"),
                         arguments=["-m", "endstone", "--server-folder", str(server), "--no-interactive"],
                         startupSeconds=180, port=port, ipv6Port=port+1)
             (data / "servers.json").write_text(json.dumps(dict(schemaVersion=1, activeServer=identity, servers=[item])))
             env["ENDSTONE_IDLE_START"] = "1"
+        else:
+            (data / "servers.json").write_text(json.dumps(dict(schemaVersion=1, servers=[])))
+        (conf / "EndstoneManager.conf").write_text(config)
         display = subprocess.Popen(["Xvfb", env["DISPLAY"], "-screen", "0", "1280x820x24", "-nolisten", "tcp"])
         processes.append(display)
         time.sleep(1)
@@ -89,6 +89,11 @@ try:
         processes.append(manager)
         targets.append((app, manager, counter, port if active else None))
     cutoff = time.monotonic() + 190
+    def port_open(port):
+        return any(int(row.split()[1].rsplit(":", 1)[1], 16) == port
+                   for table in ("udp", "udp6", "tcp", "tcp6")
+                   for row in Path(f"/proc/net/{table}").read_text().splitlines()[1:])
+
     while True:
         all_ready = True
         for name, process, counter, port in targets:
@@ -101,12 +106,16 @@ try:
             if not counts["updates_visible"]:
                 all_ready = False
             if port is not None:
-                with socket.socket() as probe:
-                    probe.settimeout(.2)
-                    all_ready &= bool(counts["clicked_start"]) and probe.connect_ex(("127.0.0.1", port)) == 0
+                all_ready &= bool(counts["clicked_start"]) and port_open(port)
         if all_ready:
             break
         if time.monotonic() > cutoff:
+            for index, (name, process, counter, port) in enumerate(targets):
+                print(name, snapshot(process, counter) if counter.exists() else "no probe", port and port_open(port))
+                subprocess.run(["xdotool", "search", "--onlyvisible", "--name", ".+"],
+                               env=dict(os.environ, DISPLAY=f":{71 + index}"), check=False)
+                subprocess.run(["import", "-display", f":{71 + index}", "-window", "root",
+                                str(root / "evidence" / f"{name}-readiness.png")], check=False)
             raise RuntimeError("Both Updates views and requested servers must be ready before measuring")
         time.sleep(1)
     time.sleep(40)
@@ -115,7 +124,9 @@ try:
         writer = csv.writer(stream)
         writer.writerow(("app", "elapsed_s", "cpu_seconds", "rss_kib", "private_resident_kib", "vm_data_kib", *keys))
         for sample in range(361):
-            for name, process, counter, _ in targets:
+            for name, process, counter, port in targets:
+                if port is not None and not port_open(port):
+                    raise RuntimeError(f"{name} lost its disposable server")
                 cpu, rss, private, vm_data, counts = snapshot(process, counter)
                 writer.writerow((name, round(time.monotonic() - start, 3), cpu, rss, private, vm_data, *counts.values()))
             stream.flush()

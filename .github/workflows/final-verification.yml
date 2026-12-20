@@ -14,7 +14,7 @@ permissions:
   actions: read
 jobs:
   idle:
-    if: github.event_name == 'push' || inputs.test == 'idle'
+    if: contains(github.event.head_commit.message, '[verify idle]') || inputs.test == 'idle'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
@@ -37,7 +37,7 @@ jobs:
       - name: Prepare isolated packages and displays
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth xdotool libegl1 libgl1 libpulse0 libssl3t64 libva2 libva-drm2 libva-x11-2 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxkbcommon-x11-0 libc++1-18 libc++abi1-18
+          sudo apt-get install -y xvfb xauth xdotool imagemagick libegl1 libgl1 libpulse0 libssl3t64 libva2 libva-drm2 libva-x11-2 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxkbcommon-x11-0 libc++1-18 libc++abi1-18
           bash scripts/verification/prepare-linux.sh "$RUNNER_TEMP" "${{ matrix.workload }}"
       - name: Measure matched 30-minute idle workloads
         env:
@@ -51,7 +51,7 @@ jobs:
           if-no-files-found: error
 
   linux-updater:
-    if: github.event_name == 'push' || inputs.test == 'updater'
+    if: contains(github.event.head_commit.message, '[verify updater]') || inputs.test == 'updater'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
