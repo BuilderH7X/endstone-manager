@@ -72,7 +72,8 @@ try:
             (server / "eula.txt").write_text("eula=true\n")
             (server / "server.properties").write_text(
                 f"server-ip=127.0.0.1\nserver-port={port}\nserver-portv6={port+1}\n"
-                "online-mode=true\nallow-list=true\nenable-lan-visibility=false\ntransport=nethernet\n")
+                "online-mode=true\nallow-list=true\nenable-lan-visibility=false\ntransport=nethernet\n"
+                "level-name=Idle verification\nlevel-seed=4310926\n")
             plugins = server / "plugins"
             plugins.mkdir()
             import hashlib
@@ -121,7 +122,8 @@ try:
             if port is not None:
                 output = server_output(name)
                 all_ready &= (bool(counts["clicked_start"]) and port_open(port)
-                              and "Version: 1.26.70.3" in output and "Server started." in output)
+                              and "Version: 1.26.70.3" in output and "Server started." in output
+                              and "[ManagerBridge] Enabling manager_bridge" in output)
         if all_ready:
             break
         if time.monotonic() > cutoff:
@@ -153,5 +155,9 @@ finally:
     cleanup()
     if active:
         for app in ("stable", "current"):
-            if (root / f"{app}-profile" / "server").exists():
+            directory = root / f"{app}-profile" / "server"
+            if directory.exists():
                 (root / "evidence" / f"{app}-server.log").write_text(server_output(app))
+                properties = directory / "server.properties"
+                if properties.exists():
+                    (root / "evidence" / f"{app}-server.properties").write_text(properties.read_text())
