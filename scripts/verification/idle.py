@@ -48,7 +48,7 @@ try:
         data.mkdir(parents=True)
         run = home / "run"
         run.mkdir(mode=0o700)
-        config = "[onboarding]\nseen=true\n[monitoring]\ninterval=250\n[companion]\ninterval=250\n"
+        config = "[onboarding]\nseen=true\n[console]\ndisk=true\n[monitoring]\ninterval=250\n[companion]\ninterval=250\n"
         counter = home / "counters"
         env = dict(os.environ, DISPLAY=f":{71 + index}", HOME=str(home),
                    XDG_DATA_HOME=str(home / "data"), XDG_CONFIG_HOME=str(conf.parent),
@@ -63,7 +63,7 @@ try:
             (server / "eula.txt").write_text("eula=true\n")
             (server / "server.properties").write_text(
                 f"server-ip=127.0.0.1\nserver-port={port}\nserver-portv6={port+1}\n"
-                "online-mode=true\nallow-list=true\nenable-lan-visibility=false\n")
+                "online-mode=true\nallow-list=true\nenable-lan-visibility=false\ntransport=nethernet\n")
             plugins = server / "plugins"
             plugins.mkdir()
             import hashlib
@@ -73,7 +73,7 @@ try:
             config += f"installed\\{identity.encode().hex()}=@ByteArray({hashlib.sha256(bridge).hexdigest()})\n"
             item = dict(id=identity, name="Idle disposable", endstone="0.11.17", minecraft="1.26.70.3",
                         directory=str(server), executable=str(root / "endstone" / "bin" / "python"),
-                        arguments=["-m", "endstone", "--server-folder", str(server), "--no-interactive"],
+                        arguments=["-I", "-B", "-m", "endstone", "--server-folder", ".", "--no-interactive"],
                         startupSeconds=180, port=port, ipv6Port=port+1)
             (data / "servers.json").write_text(json.dumps(dict(schemaVersion=1, activeServer=identity, servers=[item])))
             env["ENDSTONE_IDLE_START"] = "1"
@@ -88,11 +88,15 @@ try:
         manager = subprocess.Popen([str(bundle / "launch.sh")], env=env, stdout=log, stderr=log)
         processes.append(manager)
         targets.append((app, manager, counter, port if active else None))
-    cutoff = time.monotonic() + 190
+    cutoff = time.monotonic() + 235
     def port_open(port):
         return any(int(row.split()[1].rsplit(":", 1)[1], 16) == port
                    for table in ("udp", "udp6", "tcp", "tcp6")
                    for row in Path(f"/proc/net/{table}").read_text().splitlines()[1:])
+
+    def server_output(name):
+        return '\n'.join(log.read_text(errors="replace") for log in sorted(
+            (root / f"{name}-profile" / "server" / ".endstone-manager-logs").rglob("manager-*.log")))
 
     while True:
         all_ready = True
@@ -106,7 +110,9 @@ try:
             if not counts["updates_visible"]:
                 all_ready = False
             if port is not None:
-                all_ready &= bool(counts["clicked_start"]) and port_open(port)
+                output = server_output(name)
+                all_ready &= (bool(counts["clicked_start"]) and port_open(port)
+                              and "Version: 1.26.70.3" in output and "Server started." in output)
         if all_ready:
             break
         if time.monotonic() > cutoff:
@@ -136,3 +142,7 @@ try:
                 time.sleep(max(0, start + (sample + 1) * 5 - time.monotonic()))
 finally:
     cleanup()
+    if active:
+        for app in ("stable", "current"):
+            if (root / f"{app}-profile" / "server").exists():
+                (root / "evidence" / f"{app}-server.log").write_text(server_output(app))

@@ -2,6 +2,7 @@
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QDialog>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
@@ -83,8 +84,16 @@ bool QApplication::notify(QObject *receiver, QEvent *event)
                 }
             }
         });
-    } else if (type == QEvent::Show && receiver->objectName() == QStringLiteral("updatesPage")) {
-        add(c->updatesVisible);
+    } else if (type == QEvent::Show) {
+        if (receiver->objectName() == QStringLiteral("updatesPage")) add(c->updatesVisible);
+        if (getenv("ENDSTONE_IDLE_START") && receiver->objectName() == QStringLiteral("confirmation")) {
+            auto *dialog = qobject_cast<QDialog *>(receiver);
+            if (dialog && dialog->windowTitle() == QStringLiteral("Download Bedrock Dedicated Server"))
+                QTimer::singleShot(0, dialog, [dialog] {
+                    if (auto *confirm = dialog->findChild<QPushButton *>(QStringLiteral("confirmForceStop")))
+                        confirm->click();
+                });
+        }
     }
     return original(this, receiver, event);
 }
