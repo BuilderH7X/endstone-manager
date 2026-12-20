@@ -526,7 +526,8 @@ void PerformanceWorkspace::syncMulticoreTimer()
 void PerformanceWorkspace::openSection(const QString &section)
 {
     tabs_->setCurrentId(section, false);
-    switchTab(section);
+    if (tabs_->currentId() == section)
+        switchTab(section);
 }
 
 QString PerformanceWorkspace::currentSection() const

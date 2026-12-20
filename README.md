@@ -17,6 +17,10 @@
 
 ![Endstone Manager v1.2.0 simplified workspace](docs/showcase/screenshots/simplicity-dashboard.png)
 
+## 1.3.1 — Quality of Life Update preview
+
+The patch separates keyboard focus from workspace selection, uses the native updater from Settings, and adds a separate companion for Endstone 0.11.18. Stable downloads point to v1.3.0 during validation. [Patch release notes](docs/v1.3.1-release-notes.md)
+
 ## 1.3.0 — The Experience Update
 
 > See [v1.3.0 Release Notes](docs/v1.3.0-release-notes.md), [Benchmarks](docs/v1.3.0-benchmarks.md), [Security Audit](docs/v1.3.0-security-audit.md), and [Compatibility Verification](docs/v1.3.0-compatibility-verification.md).

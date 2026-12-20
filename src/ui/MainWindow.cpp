@@ -628,11 +628,19 @@ void MainWindow::openSettingsMenu(const QPoint &where)
         showUpdateCenter(this, manager_.active(),
             [this] { navigate(Page::Servers); },
             [this] { navigate(Page::Content, QStringLiteral("plugins")); },
-            [this] { navigate(Page::Content, QStringLiteral("extensions")); });
+            [this] { navigate(Page::Content, QStringLiteral("extensions")); },
+            [this] { checkForManagerUpdates(); });
     });
     settingsMenu_->addAction(tr("Diagnostics Center (F12)"), this, &MainWindow::openDiagnostics);
-    settingsMenu_->addAction(tr("About Endstone Manager"), this, [this] { showAbout(this); });
+    settingsMenu_->addAction(tr("About Endstone Manager"), this, [this] { showAbout(this, [this] { checkForManagerUpdates(); }); });
     settingsMenu_->popup(where);
+}
+
+void MainWindow::checkForManagerUpdates()
+{
+    openApplicationSettings(QStringLiteral("updates"));
+    if (updatesPage_)
+        updatesPage_->checkAllUpdates(true);
 }
 
 void MainWindow::openApplicationSettings(const QString &initialTab)
@@ -694,7 +702,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
             showToast(tr("Companion settings saved"));
         },
         [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
-        [this] { showAbout(this); }, [appTabs] {
+        [this] { showAbout(this, [this] { checkForManagerUpdates(); }); }, [appTabs] {
             appTabs->setCurrentId(QStringLiteral("updates"), true);
         }));
     stack->addWidget(scroll);
@@ -725,6 +733,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     auto *updatesWidget = new UpdatesPage(manager_, theme_, animationsEnabled(), stack);
     updatesPage_ = updatesWidget;
     updatesWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    updatesWidget->onApproveApplicationExit = [this] { return confirmApplicationExit(); };
     updatesWidget->onOpenDownloads = [this, dialog] { showDownloadQueue(dialog); };
     updatesWidget->onOpenServers = [this, dialog] { dialog->close(); navigate(Page::Servers); };
     updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("extensions")); };
@@ -761,22 +770,23 @@ void MainWindow::runStartupUpdateFlow()
 
     // 1. Report any self-update completed by EndstoneManagerUpdater on previous exit + show What's New once.
     const auto prevResult = updates::consumeLastSelfUpdateResult();
-    if (prevResult.present) {
-        if (prevResult.succeeded)
-            showToast(tr("Endstone Manager updated cleanly to %1.").arg(prevResult.newVersion));
-        else if (prevResult.rolledBack)
-            showDiagnosticToast(tr("Manager update failed and rolled back safely to %1.").arg(prevResult.previousVersion), theme_.warning);
+    const QString installed = QCoreApplication::applicationVersion();
+    const bool updateConfirmed = prevResult.present && prevResult.succeeded && prevResult.newVersion == installed;
+    if (updateConfirmed) {
+        showToast(tr("Endstone Manager updated to %1.").arg(installed));
+    } else if (prevResult.present) {
+        if (prevResult.rolledBack)
+            showDiagnosticToast(tr("Manager update failed and rolled back to %1.").arg(prevResult.previousVersion), theme_.warning);
+        else
+            showDiagnosticToast(tr("Manager update needs review. Running %1. %2").arg(installed, prevResult.error), theme_.warning);
     }
-
-    const QString installed = QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral(ENDSTONE_VERSION) : QCoreApplication::applicationVersion();
     const auto prefs = updates::UpdatePreferences::load();
 
     if (!startupUpdates_)
         startupUpdates_ = new updates::UpdateEngine(QString{}, this);
     startupUpdates_->loadCache();
 
-    if (prevResult.present && prevResult.succeeded && WhatsNewDialog::shouldShowOnStartup(installed)) {
+    if (updateConfirmed && WhatsNewDialog::shouldShowOnStartup(installed)) {
         updates::ManagerReleaseInfo rel;
         for (const auto &r : startupUpdates_->snapshot().managerReleases) {
             if (r.version == installed) { rel = r; break; }
@@ -1066,27 +1076,29 @@ void MainWindow::confirmForceStop(ServerProcess *server)
             [guarded](bool accepted) { if (accepted && guarded) guarded->forceStop(); });
 }
 
-void MainWindow::closeEvent(QCloseEvent *event)
+bool MainWindow::confirmApplicationExit()
 {
     if (maintenance_.busy()) {
-        event->ignore();
         showToast(tr("Finish or cancel the maintenance operation before closing."));
-        return;
+        return false;
     }
     if ((filesPage_ && filesPage_->busy())
         || (worldsWorkspace_ && worldsWorkspace_->busy())
         || (contentWorkspace_ && contentWorkspace_->busy())
         || (perfWorkspace_ && perfWorkspace_->applying())) {
-        event->ignore();
         showToast(tr("Finish or cancel the file or world operation before closing."));
-        return;
+        return false;
     }
     if (serversPage_ && serversPage_->operationInProgress()) {
-        event->ignore();
         showToast(tr("Finish or cancel the server operation before closing."));
-        return;
+        return false;
     }
-    if (configWorkspace_ && !configWorkspace_->confirmBeforeClose(this)) {
+    return !configWorkspace_ || configWorkspace_->confirmBeforeClose(this);
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    if (!confirmApplicationExit()) {
         event->ignore();
         return;
     }

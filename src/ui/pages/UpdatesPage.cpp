@@ -4,6 +4,7 @@
 #include "services/LipManager.hpp"
 #include "services/ReleaseNotesSanitizer.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/WhatsNewDialog.hpp"
 
@@ -14,6 +15,12 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFrame>
+#include <QElapsedTimer>
+#include <QLocale>
+#include <QMessageBox>
+#include <QPropertyAnimation>
+#include <QTimer>
+#include <memory>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -862,113 +869,220 @@ void UpdatesPage::openWhatsNewForRelease(const updates::ManagerReleaseInfo &rele
 
 void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
 {
+    if (auto *existing = findChild<QDialog *>(QStringLiteral("managerSelfUpdateDialog"))) {
+        existing->raise();
+        return;
+    }
+
     const auto prefs = updates::UpdatePreferences::load();
-    const QString installed = QCoreApplication::applicationVersion().isEmpty()
-        ? QStringLiteral(ENDSTONE_VERSION) : QCoreApplication::applicationVersion();
-    const auto *target = updates::selectTargetManagerRelease(engine_.snapshot().managerReleases, installed, prefs.channel);
-    const updates::InstallMode mode = updates::detectInstallMode();
+    const auto installed = QCoreApplication::applicationVersion();
+    const auto mode = updates::detectInstallMode();
+    const auto &releases = engine_.snapshot().managerReleases;
+    const auto *target = updates::selectTargetManagerRelease(releases, installed, prefs.channel);
+    const updates::ReleaseAssetInfo *asset = nullptr;
+    for (const auto &candidate : releases) {
+        if (updates::compareVersions(candidate.version, installed) <= 0
+            || (prefs.channel == updates::UpdateChannel::Stable && candidate.prerelease))
+            continue;
+        if (const auto *compatible = updates::managerUpdateAsset(candidate, mode)) {
+            target = &candidate;
+            asset = compatible;
+            break;
+        }
+    }
 
     auto *dlg = new QDialog(this);
     dlg->setObjectName(QStringLiteral("managerSelfUpdateDialog"));
     dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowTitle(tr("Endstone Manager Self-Update"));
+    dlg->setWindowTitle(tr("Endstone Manager Update"));
     dlg->resize(660, 520);
 
     auto *lay = new QVBoxLayout(dlg);
-    auto *hdr = new PageHeader(
-        tr("Endstone Manager Update Review"),
-        tr("Installed: %1 · Install mode: %2").arg(installed, updates::installModeLabel(mode)),
-        dlg);
-    hdr->setContextBadge(
-        target ? tr("Available: %1").arg(target->tagName) : tr("No newer update on channel"),
+    auto *hdr = new PageHeader(tr("Endstone Manager Update"),
+        tr("Installed: %1 · %2").arg(installed, updates::installModeLabel(mode)), dlg);
+    hdr->setContextBadge(target ? tr("Available: %1").arg(target->tagName) : tr("No update available"),
         target ? NoticeTone::Info : NoticeTone::Accent);
     hdr->setAppearance(theme_);
     lay->addWidget(hdr);
-
-    const QStringList running = updates::activeServerNames(servers_);
-    auto *serverGuardNotice = new InlineNotice(running.isEmpty() ? NoticeTone::Accent : NoticeTone::Warning, dlg);
-    if (running.isEmpty()) {
-        serverGuardNotice->setNotice(NoticeTone::Accent, tr("No servers currently running"),
-            tr("Safe to download, verify, and restart Endstone Manager after your approval."));
-    } else {
-        serverGuardNotice->setNotice(NoticeTone::Warning, tr("Running Servers Must Be Stopped Safely"),
-            tr("Stop running servers (%1) gracefully before applying the Manager update so processes are never orphaned.")
-                .arg(running.join(QStringLiteral(", "))));
+    if (target) {
+        const auto date = target->publishedAt.isValid()
+            ? QLocale().toString(target->publishedAt.toLocalTime().date(), QLocale::ShortFormat) : tr("Date unavailable");
+        lay->addWidget(label(tr("%1 · %2 · %3").arg(target->prerelease ? tr("Preview") : tr("Stable"),
+            date, asset ? formatBytes(asset->sizeBytes) : tr("No compatible package")), "caption", dlg));
     }
-    serverGuardNotice->setAppearance(theme_, animated_);
-    lay->addWidget(serverGuardNotice);
-
-    QTextBrowser *notes = updates::createSafeReleaseNotesBrowser(dlg);
-    updates::setSafeReleaseMarkdown(notes, target ? target->rawNotes : tr("No newer official release found for your selected channel. Check again later or switch channels under Preferences."));
+    auto *notes = updates::createSafeReleaseNotesBrowser(dlg);
+    updates::setSafeReleaseMarkdown(notes, target ? target->rawNotes : tr("No newer release was found on this channel."));
     lay->addWidget(notes, 1);
 
-    auto *dlStatus = label({}, "caption", dlg);
-    dlStatus->setWordWrap(true);
-    lay->addWidget(dlStatus);
+    auto *progress = new QProgressBar(dlg);
+    progress->setObjectName(QStringLiteral("managerUpdateProgress"));
+    progress->setTextVisible(false);
+    progress->setFixedHeight(9);
+    progress->setRange(0, 1000);
+    progress->hide();
+    lay->addWidget(progress);
+    auto *animation = new QPropertyAnimation(progress, "value", dlg);
+    auto *status = label({}, "caption", dlg);
+    status->setObjectName(QStringLiteral("managerUpdateStatus"));
+    status->setWordWrap(true);
+    lay->addWidget(status);
 
-    auto *btnRow = new QHBoxLayout;
-    auto *stopBtn = new ActionButton(tr("Stop Running Servers"));
-    stopBtn->setVisible(!running.isEmpty());
-    stopBtn->setAppearance(theme_, animated_);
-    btnRow->addWidget(stopBtn);
-
-    auto *downloadBtn = new ActionButton(tr("Download, Verify & Install"), QStringLiteral("updates"), true);
-    downloadBtn->setEnabled(target != nullptr && running.isEmpty() && mode != updates::InstallMode::LinuxSystemManaged);
-    downloadBtn->setAppearance(theme_, animated_);
-    btnRow->addWidget(downloadBtn);
-
-    if (mode == updates::InstallMode::LinuxSystemManaged) {
-        dlStatus->setText(tr("This installation resides in a read-only system directory. Upgrade through your Linux package manager or extract a writable portable release."));
-    } else if (target) {
-#ifdef Q_OS_WIN
-        const auto &asset = (mode == updates::InstallMode::WindowsInstaller && target->windowsSetup.downloadUrl.isValid())
-            ? target->windowsSetup : target->windowsPortable;
-#else
-        const auto &asset = target->linuxTarball;
-#endif
-        dlStatus->setText(tr("Package: %1 (%2) · Verified against official GitHub Releases & SHA256SUMS.")
-            .arg(asset.name, formatBytes(asset.sizeBytes)));
-
-        const auto targetCopy = *target;
-        const auto sumsCopy = engine_.snapshot().managerSha256Sums;
-        connect(stopBtn, &QPushButton::clicked, dlg, [this, serverGuardNotice, stopBtn, downloadBtn, mode] {
-            if (updates::stopAllServersGracefully(servers_, 15000)) {
-                serverGuardNotice->setNotice(NoticeTone::Accent, tr("All servers stopped gracefully"),
-                    tr("You may now apply the Manager update."));
-                stopBtn->setVisible(false);
-                downloadBtn->setEnabled(mode != updates::InstallMode::LinuxSystemManaged);
-            }
-        });
-        connect(downloadBtn, &QPushButton::clicked, dlg, [this, targetCopy, asset, sumsCopy, mode, dlStatus, downloadBtn] {
-            downloadBtn->setEnabled(false);
-            dlStatus->setText(tr("Downloading and verifying %1…").arg(asset.name));
-            auto conn = std::make_shared<QMetaObject::Connection>();
-            *conn = connect(&selfUpdater_, &updates::SelfUpdateController::stageCompleted, this,
-                [this, targetCopy, asset, mode, dlStatus, downloadBtn, conn](bool ok, const QString &path, const QString &msg) {
-                    disconnect(*conn);
-                    if (!ok) {
-                        dlStatus->setText(tr("Verification failed: %1").arg(msg));
-                        downloadBtn->setEnabled(true);
-                        return;
-                    }
-                    QString applyErr;
-                    dlStatus->setText(tr("Verified: %1. Applying update…").arg(msg));
-                    if (!selfUpdater_.applyVerifiedPackage(targetCopy, asset, path, mode, &servers_, &applyErr, true)) {
-                        dlStatus->setText(applyErr);
-                        downloadBtn->setEnabled(true);
-                    }
-                });
-            selfUpdater_.downloadAndStage(targetCopy, asset, sumsCopy, mode);
+    auto *row = new QHBoxLayout;
+    auto *download = new ActionButton(tr("Download Update"), QStringLiteral("downloads"), true);
+    download->setObjectName(QStringLiteral("downloadManagerUpdate"));
+    auto *cancel = new ActionButton(tr("Cancel Download"));
+    auto *install = new ActionButton(tr("Install & Restart"), QStringLiteral("updates"), true);
+    install->setObjectName(QStringLiteral("installManagerUpdate"));
+    auto *manual = new ActionButton(tr("Manual Download"));
+    auto *close = new ActionButton(tr("Close"));
+    for (auto *button : {download, cancel, install, manual, close}) {
+        button->setAppearance(theme_, animated_);
+        row->addWidget(button);
+    }
+    lay->addLayout(row);
+    const auto setActions = [download, cancel, install, close](bool downloading, bool ready) {
+        download->setVisible(!ready && !downloading);
+        cancel->setVisible(downloading);
+        install->setVisible(ready);
+        close->setEnabled(!downloading);
+    };
+    setActions(false, false);
+    download->setEnabled(asset && !selfUpdater_.busy());
+    manual->setVisible(target != nullptr);
+    connect(close, &QPushButton::clicked, dlg, &QDialog::reject);
+    connect(cancel, &QPushButton::clicked, &selfUpdater_, &updates::SelfUpdateController::cancelDownload);
+    connect(dlg, &QDialog::finished, this, [this] {
+        selfUpdater_.cancelDownload();
+        selfUpdater_.clearStagedPackage();
+    });
+    if (target) {
+        connect(manual, &QPushButton::clicked, dlg, [tag = target->tagName] {
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/BuilderH7X/endstone-manager/releases/tag/") + tag));
         });
     }
+    status->setText(mode == updates::InstallMode::LinuxSystemManaged
+        ? tr("Install through your package manager. A writable portable copy can update in the app.")
+        : asset ? tr("Download for review. Installation requires your approval.")
+        : target ? tr("This release has no compatible package and checksum manifest for your installation.")
+        : engine_.snapshot().managerState.ok ? tr("You're up to date.") : tr("Check for updates to load the official release list."));
 
-    btnRow->addStretch();
-    auto *closeBtn = new ActionButton(tr("Close"));
-    closeBtn->setAppearance(theme_, animated_);
-    connect(closeBtn, &QPushButton::clicked, dlg, &QDialog::reject);
-    btnRow->addWidget(closeBtn);
-    lay->addLayout(btnRow);
+    if (asset) {
+        const auto release = *target;
+        const auto package = *asset;
+        auto clock = std::make_shared<QElapsedTimer>();
+        auto verifiedPath = std::make_shared<QString>();
+        using Phase = updates::SelfUpdateController::DownloadPhase;
+        connect(&selfUpdater_, &updates::SelfUpdateController::downloadPhaseChanged, dlg,
+            [status, cancel, clock, progress, animation](Phase phase) {
+                animation->stop();
+                cancel->setEnabled(phase != Phase::Verifying);
+                if (phase == Phase::Downloading)
+                    clock->start();
+                else
+                    progress->setValue(phase == Phase::Preparing ? 0 : 1000);
+                status->setText(phase == Phase::Preparing ? tr("Preparing download and fetching SHA256SUMS…")
+                    : phase == Phase::Verifying ? tr("Verifying package integrity and preparing installation…") : tr("Downloading update…"));
+            });
+        connect(&selfUpdater_, &updates::SelfUpdateController::downloadProgress, dlg,
+            [this, status, progress, animation, clock](qint64 received, qint64 total) {
+                const int value = total > 0 ? int(qMin(received, total) * 1000 / total) : 0;
+                auto &motion = MotionController::instance();
+                const int duration = motion.effectiveDuration(130, MotionController::Scope::MicroInteraction);
+                animation->stop();
+                if (animated_ && duration > 0 && motion.shouldAnimateWidget(progress, MotionController::Scope::MicroInteraction)) {
+                    animation->setDuration(duration);
+                    animation->setStartValue(progress->value());
+                    animation->setEndValue(value);
+                    motion.trackAnimation(animation);
+                    animation->start();
+                } else {
+                    progress->setValue(value);
+                }
+                const qint64 elapsed = clock->isValid() ? clock->elapsed() : 0;
+                const qint64 speed = elapsed > 0 ? received * 1000 / elapsed : 0;
+                const QString eta = speed > 0 && total > 0
+                    ? tr("%1 s remaining").arg((qMax<qint64>(0, total - received) + speed - 1) / speed)
+                    : tr("Estimating remaining time");
+                status->setText(tr("%1 of %2 · %3% · %4/s · %5")
+                    .arg(formatBytes(received), formatBytes(total)).arg(value / 10)
+                    .arg(speed ? formatBytes(speed) : QStringLiteral("—"), eta));
+            });
+        connect(&selfUpdater_, &updates::SelfUpdateController::stageCompleted, dlg,
+            [=, this](bool ok, const QString &path, const QString &message) {
+                animation->stop();
+                *verifiedPath = ok ? path : QString{};
+                progress->setVisible(ok);
+                if (ok)
+                    progress->setValue(1000);
+                download->setText(tr("Retry Download"));
+                setActions(false, ok);
+                status->setText(message);
+                if (!dlg->isVisible())
+                    selfUpdater_.clearStagedPackage();
+            });
+        connect(download, &QPushButton::clicked, dlg, [=, this] {
+            if (selfUpdater_.busy())
+                return;
+            progress->show();
+            setActions(true, false);
+            selfUpdater_.downloadAndStage(release, package, mode);
+        });
+
+        auto *stopTimeout = new QTimer(dlg);
+        stopTimeout->setInterval(100);
+        auto deadline = std::make_shared<QElapsedTimer>();
+        const auto apply = [=, this] {
+            if (onApproveApplicationExit && !onApproveApplicationExit()) {
+                status->setText(tr("Finish open work before installing the update."));
+                install->setEnabled(true);
+                close->setEnabled(true);
+                return;
+            }
+            QString error;
+            status->setText(tr("Preparing to install and restart…"));
+            if (!selfUpdater_.applyVerifiedPackage(release, package, *verifiedPath, mode, &servers_, &error)) {
+                status->setText(error);
+                install->setEnabled(true);
+                close->setEnabled(true);
+            }
+        };
+        connect(stopTimeout, &QTimer::timeout, dlg, [=, this] {
+            if (updates::activeServerNames(servers_).isEmpty()) {
+                stopTimeout->stop();
+                apply();
+            } else if (deadline->hasExpired(15000)) {
+                stopTimeout->stop();
+                install->setEnabled(true);
+                close->setEnabled(true);
+                status->setText(tr("Still waiting for servers to stop. The update remains ready."));
+            }
+        });
+        connect(install, &QPushButton::clicked, dlg, [=, this] {
+            const auto active = updates::activeServerNames(servers_);
+            const auto explanation = active.isEmpty() ? tr("Install the verified package and restart Endstone Manager?")
+                : tr("Gracefully stop these servers before installing and restarting?\n\n%1").arg(active.join(QLatin1Char('\n')));
+            if (QMessageBox::question(dlg, tr("Install Update"), explanation,
+                    QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+                return;
+
+            install->setEnabled(false);
+            close->setEnabled(false);
+            if (active.isEmpty()) {
+                apply();
+                return;
+            }
+            status->setText(tr("Waiting for servers to shut down gracefully…"));
+            deadline->start();
+            for (auto *server : servers_.servers()) {
+                if (server->canStop() || server->running() || server->retryPending())
+                    server->stop();
+            }
+            stopTimeout->start();
+        });
+    }
     theme_.apply(dlg);
+    progress->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: 0; border-radius: 4px; } "
+        "QProgressBar::chunk { background: %2; border-radius: 4px; }").arg(theme_.inset.name(), theme_.accent.name()));
     dlg->open();
 }
 
@@ -1030,7 +1144,7 @@ void UpdatesPage::openRuntimeUpdateReviewDialog(const QString &serverId)
     startAfterCheck->setChecked(true);
     lay->addWidget(startAfterCheck);
 
-    auto *resultLabel = label({}, "caption", dlg);
+    auto *resultLabel = label(tr("Applying a runtime change requires a verified staged launcher. Use the setup and upgrade guide for existing servers."), "caption", dlg);
     resultLabel->setWordWrap(true);
     lay->addWidget(resultLabel);
 

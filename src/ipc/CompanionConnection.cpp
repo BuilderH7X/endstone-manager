@@ -273,7 +273,7 @@ bool CompanionConnection::receive(std::string_view bytes)
         const auto caps = value.value("capabilities").toArray();
         const QString sdk = value.value("sdk").toString();
         const QString loader = value.value("loader").toString(QStringLiteral("endstone"));
-        if ((loader == QLatin1String("endstone") && sdk != QLatin1String(companionSdk)) || caps.size() > 32) {
+        if ((loader == QLatin1String("endstone") && !companionSdkSupported(sdk)) || caps.size() > 32) {
             setState(State::Incompatible);
             return false;
         }

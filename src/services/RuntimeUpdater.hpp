@@ -54,7 +54,7 @@ struct RuntimeUpdatePlan {
 };
 
 struct RuntimeUpdateArtifacts {
-    /// Optional local staged files / archives (when empty for BDS/loader, uses metadata update or staged dir).
+    /// Reviewed local staged files. A runtime version change also requires a staged replacement launcher.
     QString stagedLoaderArchive;
     QByteArray expectedLoaderSha256;
     QString stagedBdsArchive;

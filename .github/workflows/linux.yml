@@ -68,6 +68,12 @@ jobs:
           cmake --build build/companion --parallel 3
           ctest --test-dir build/companion --output-on-failure
           (cd build/companion && sha256sum endstone_manager_bridge.so > SHA256SUMS)
+      - name: Build and test the Endstone 0.11.18 companion
+        run: |
+          cmake -S endstone-plugin -B build/companion-0.11.18 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_RUNTIME_SDK=0.11.18
+          cmake --build build/companion-0.11.18 --parallel 3
+          ctest --test-dir build/companion-0.11.18 --output-on-failure
+          (cd build/companion-0.11.18 && sha256sum endstone_manager_bridge.so > SHA256SUMS)
       - name: Build
         run: |
           cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DENDSTONE_RELEASE_BUILD=ON
@@ -108,7 +114,11 @@ jobs:
           ENDSTONE_TEST_RUNTIME_SOAK_MINUTES: ${{ inputs.runtime_soak_minutes }}
         run: |
           args=()
-          if [[ "$OPTIMIZER" == true ]]; then args+=(--optimizer); fi
+          if [[ "$OPTIMIZER" == true ]]; then
+            args+=(--optimizer --bridge "$PWD/build/companion/endstone_manager_bridge.so")
+          else
+            args+=(--bridge "$PWD/build/companion-0.11.18/endstone_manager_bridge.so")
+          fi
           if [[ "${{ inputs.download_resume }}" == true ]]; then export ENDSTONE_TEST_DOWNLOAD_RESUME=1; fi
           build/linux/EndstoneManager --endstone-test "$(command -v python3)" --bedrock "${args[@]}"
       - name: Verify official LeviMC catalogue
@@ -118,8 +128,9 @@ jobs:
         run: build/linux/EndstoneManager --catalogue-test
       - name: Package and test Linux x86-64
         run: |
-          mkdir -p preview/lib preview/plugins preview/companion
+          mkdir -p preview/lib preview/plugins preview/companion/0.11.18
           cp build/companion/endstone_manager_bridge.so build/companion/SHA256SUMS preview/companion/
+          cp build/companion-0.11.18/endstone_manager_bridge.so build/companion-0.11.18/SHA256SUMS preview/companion/0.11.18/
           pwsh -NoProfile -File installer/copy-notices.ps1 -Destination preview
           test -d preview/sbom
           cp build/linux/EndstoneManager build/linux/EndstoneManagerUpdater installer/launch.sh installer/install-desktop.sh installer/*.desktop preview/
@@ -166,4 +177,11 @@ jobs:
           path: |
             build/companion/endstone_manager_bridge.so
             build/companion/SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: endstone-manager-bridge-0.11.18-linux-x86_64
+          path: |
+            build/companion-0.11.18/endstone_manager_bridge.so
+            build/companion-0.11.18/SHA256SUMS
           if-no-files-found: error

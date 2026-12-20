@@ -201,6 +201,7 @@ void ActionButton::leaveEvent(QEvent *event)
 void ActionButton::showEvent(QShowEvent *event)
 {
     QPushButton::showEvent(event);
+    animateHover(underMouse() ? 1.0 : 0.0);
     if (loading_ && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
         MotionController::instance().trackAnimation(&spinner_);
         spinner_.start();
@@ -228,6 +229,7 @@ void ActionButton::animateHover(double target)
 void ActionButton::hideEvent(QHideEvent *event)
 {
     hover_.stop();
+    hoverAmount_ = 0.0;
     ripple_.stop();
     spinner_.stop();
     QPushButton::hideEvent(event);

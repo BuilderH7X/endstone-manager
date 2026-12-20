@@ -8,11 +8,12 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
-#include <functional>
+#include <memory>
 
 class ServerManager;
 class QNetworkAccessManager;
 class QNetworkReply;
+class QTemporaryDir;
 
 namespace updates {
 
@@ -52,10 +53,14 @@ struct PortableManifestSpec {
     QString newVersion;
     bool relaunch = true;
     QString simulateFailRelPath;
+    QString installerPath;
+    QString workspaceDir;
 };
 
 InstallMode detectInstallMode(const QString &appDir = {});
 QString installModeLabel(InstallMode mode);
+const ReleaseAssetInfo *managerUpdateAsset(const ManagerReleaseInfo &release, InstallMode mode);
+bool updateDiskSpaceAvailable(qint64 available, qint64 packageBytes);
 
 /// Verifies URL origin, asset naming, byte size, publisher SHA-256 checksum,
 /// and archive/PE structure (plus Authenticode status when applicable on Windows).
@@ -96,14 +101,16 @@ QString defaultSelfUpdateResultPath();
 class SelfUpdateController final : public QObject {
     Q_OBJECT
 public:
-    explicit SelfUpdateController(QObject *parent = nullptr);
+    enum class DownloadPhase { Preparing, Downloading, Verifying };
+
+    explicit SelfUpdateController(QObject *parent = nullptr, QNetworkAccessManager *network = nullptr);
 
     void downloadAndStage(
         const ManagerReleaseInfo &release,
         const ReleaseAssetInfo &asset,
-        const QHash<QString, QByteArray> &sha256Sums,
         InstallMode mode);
     void cancelDownload();
+    void clearStagedPackage();
     bool busy() const { return downloading_; }
 
     /// Applies an already downloaded & verified package (checks running servers first).
@@ -117,10 +124,18 @@ public:
         bool quitAppOnHandoff = true);
 
 signals:
+    void downloadPhaseChanged(DownloadPhase phase);
     void downloadProgress(qint64 received, qint64 total);
     void stageCompleted(bool ok, const QString &filePath, const QString &message);
 
 private:
+    struct PreparedPackage {
+        QString path, payload, version, detail, error;
+        InstallMode mode = InstallMode::LinuxSystemManaged;
+    };
+
+    PreparedPackage prepared_;
+    std::shared_ptr<QTemporaryDir> workspace_;
     QNetworkAccessManager *network_ = nullptr;
     QNetworkReply *activeReply_ = nullptr;
     bool downloading_ = false;

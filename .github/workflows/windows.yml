@@ -16,7 +16,7 @@ on:
         options: ['0', '15', '30', '60', '120', '240']
         default: '0'
       compare_stable_console:
-        description: Compare public v1.0.1 and current Manager console and window startup benchmarks
+        description: Compare public v1.3.0 and current Manager console and window startup benchmarks
         type: boolean
         default: false
       download_resume:
@@ -93,9 +93,9 @@ jobs:
         run: |
           $baseline = Join-Path $env:RUNNER_TEMP 'endstone-console-baseline'
           $archive = "$baseline.zip"
-          $source = 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.1.0/EndstoneManager-1.1.0-Windows-x64-Portable.zip'
+          $source = 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.0/EndstoneManager-1.3.0-Windows-x64-Portable.zip'
           Invoke-WebRequest -UseBasicParsing $source -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '04403048b53ce47c72a1d3cb09ac4bb543a737d054aaef0dcc9973f595d805f5') {
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '130167c87055a0b0e0ac350c7d21a63ea12aa422a0a66b1e28fd90dd27ef349b') {
               throw 'Baseline package SHA-256 did not verify.'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $baseline
@@ -196,6 +196,10 @@ jobs:
         with:
           name: endstone-source-adapter-test
           path: ${{ runner.temp }}/source-adapter-test
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: endstone-manager-bridge-0.11.18-windows-x64
+          path: preview/companion/0.11.18
       - name: Verify real Quick Setup, restart, telemetry, and backups
         if: github.event_name == 'workflow_dispatch' && (inputs.runtime_test || inputs.source_bridge_test)
         shell: pwsh
@@ -205,7 +209,12 @@ jobs:
           $env:QT_QPA_PLATFORM = 'offscreen'
           $env:PATH = "$env:QT_ROOT_DIR/bin;$env:PATH"
           $python = (Get-Command python.exe).Source
-          $bridge = (Resolve-Path preview/companion/endstone_manager_bridge.dll).Path
+          $bridgePath = if ('${{ inputs.optimizer || inputs.source_bridge_test }}' -eq 'true') {
+            'preview/companion/endstone_manager_bridge.dll'
+          } else {
+            'preview/companion/0.11.18/endstone_manager_bridge.dll'
+          }
+          $bridge = (Resolve-Path $bridgePath).Path
           $args = @('--endstone-test', "`"$python`"", '--bedrock', '--bridge', "`"$bridge`"")
           if ('${{ inputs.optimizer }}' -eq 'true') { $args += '--optimizer' }
           if ('${{ inputs.download_resume }}' -eq 'true') { $env:ENDSTONE_TEST_DOWNLOAD_RESUME = '1' }
@@ -346,6 +355,13 @@ jobs:
           cmake --preset windows-clang "-DCMAKE_CXX_COMPILER=%ProgramFiles%/LLVM/bin/clang-cl.exe" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_EXPERIMENTAL_SOURCE_FIXTURE=%SOURCE_ADAPTER_FIXTURE% || exit /b 1
           cmake --build --preset windows-clang-release || exit /b 1
           ctest --test-dir ../build/companion --output-on-failure || exit /b 1
+      - name: Build and test the Endstone 0.11.18 companion
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake -S endstone-plugin -B build/companion-0.11.18 -G Ninja "-DCMAKE_CXX_COMPILER=%ProgramFiles%/LLVM/bin/clang-cl.exe" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_RUNTIME_SDK=0.11.18 || exit /b 1
+          cmake --build build/companion-0.11.18 --parallel 3 || exit /b 1
+          ctest --test-dir build/companion-0.11.18 --output-on-failure || exit /b 1
       - name: Build and test LeviLamina companion transport
         shell: pwsh
         run: |
@@ -367,6 +383,15 @@ jobs:
           $file = 'build/companion/endstone_manager_bridge.dll'
           $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  endstone_manager_bridge.dll" | Set-Content 'build/companion/SHA256SUMS'
+          $newHash = (Get-FileHash 'build/companion-0.11.18/endstone_manager_bridge.dll' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$newHash  endstone_manager_bridge.dll" | Set-Content 'build/companion-0.11.18/SHA256SUMS'
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: endstone-manager-bridge-0.11.18-windows-x64
+          path: |
+            build/companion-0.11.18/endstone_manager_bridge.dll
+            build/companion-0.11.18/SHA256SUMS
+          if-no-files-found: error
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: endstone-manager-bridge-windows-x64

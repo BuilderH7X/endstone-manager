@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1 — Quality of Life Update
+
+- Preserve distinct focus, hover and selection visuals. Reject invalid workspace subsection routes before switching content.
+- Route application update actions to Settings → Updates. Download and verify the matching package before requesting installation and restart.
+- Add a companion for the Endstone 0.11.18 / Bedrock 26.71 ABI alongside the 0.11.17 / 26.70 package. Endstone Optimizer keeps its existing supported runtime.
+
+[Patch release notes](docs/v1.3.1-release-notes.md)
+
 ## 1.3.0 — The Experience Update
 
 - **Navigation & Content Speed:** Fixed transient flashing windows during tab switching and moved Content scanning onto shared asynchronous background snapshots.

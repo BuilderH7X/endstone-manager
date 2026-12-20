@@ -12,8 +12,11 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #else
+#include <cerrno>
 #include <signal.h>
+#include <spawn.h>
 #include <sys/types.h>
 #include <unistd.h>
 #endif
@@ -78,22 +81,24 @@ bool isSafeRelativePath(const fs::path &rel)
     return true;
 }
 
-void waitForParentExit(long long pid)
+bool waitForParentExit(long long pid)
 {
     if (pid <= 0)
-        return;
+        return true;
 #ifdef _WIN32
     HANDLE proc = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
     if (!proc)
-        return;
-    WaitForSingleObject(proc, 30000);
+        return GetLastError() == ERROR_INVALID_PARAMETER;
+    const bool exited = WaitForSingleObject(proc, 30000) == WAIT_OBJECT_0;
     CloseHandle(proc);
+    return exited;
 #else
     for (int i = 0; i < 150; ++i) {
-        if (::kill(static_cast<pid_t>(pid), 0) != 0)
-            break;
+        if (::kill(static_cast<pid_t>(pid), 0) != 0 && errno == ESRCH)
+            return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
+    return false;
 #endif
 }
 
@@ -115,19 +120,37 @@ bool relaunchExecutable(const fs::path &exePath)
     CloseHandle(pi.hProcess);
     return true;
 #else
-    pid_t pid = ::fork();
-    if (pid < 0)
-        return false;
-    if (pid == 0) {
-        ::setsid();
-        const std::string exe = exePath.string();
-        char *const argv[] = {const_cast<char *>(exe.c_str()), nullptr};
-        ::execv(exe.c_str(), argv);
-        ::_exit(127);
-    }
-    return true;
+    pid_t pid;
+    const auto exe = exePath.string();
+    char *const argv[] = {const_cast<char *>(exe.c_str()), nullptr};
+    return ::posix_spawn(&pid, exe.c_str(), nullptr, nullptr, argv, environ) == 0;
 #endif
 }
+
+#ifdef _WIN32
+DWORD runInstaller(const fs::path &installer, const fs::path &target)
+{
+    const std::wstring parameters = L"/NOCLOSEAPPLICATIONS /NORESTART /DIR=\"" + target.wstring() + L"\"";
+    const std::wstring executable = installer.wstring();
+    const std::wstring directory = installer.parent_path().wstring();
+    SHELLEXECUTEINFOW launch{};
+    launch.cbSize = sizeof(launch);
+    launch.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    launch.lpFile = executable.c_str();
+    launch.lpParameters = parameters.c_str();
+    launch.lpDirectory = directory.c_str();
+    launch.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&launch))
+        return GetLastError();
+    if (!launch.hProcess)
+        return ERROR_INSTALL_FAILURE;
+    DWORD result = ERROR_INSTALL_FAILURE;
+    if (WaitForSingleObject(launch.hProcess, INFINITE) == WAIT_OBJECT_0)
+        GetExitCodeProcess(launch.hProcess, &result);
+    CloseHandle(launch.hProcess);
+    return result;
+}
+#endif
 
 void writeResultFile(
     const fs::path &resultPath,
@@ -198,6 +221,8 @@ int main(int argc, char **argv)
     const fs::path stageDir = utf8Path(kv["stageDir"]);
     const fs::path rollbackDir = utf8Path(kv["rollbackDir"]);
     const fs::path resultPath = utf8Path(kv["resultPath"]);
+    const fs::path installer = utf8Path(kv["installerPath"]);
+    const fs::path workspace = utf8Path(kv["workspaceDir"]);
     const std::string launchExe = kv["launchExe"];
     const std::string prevVer = kv["previousVersion"];
     const std::string newVer = kv["newVersion"];
@@ -216,22 +241,39 @@ int main(int argc, char **argv)
         return 4;
     };
 
-    if (targetDir.empty() || stageDir.empty() || rollbackDir.empty() || !isSafeSingleName(launchExe))
-        return failEarly("Invalid portable update paths.");
+    if (targetDir.empty() || !isSafeSingleName(launchExe))
+        return failEarly("Invalid update paths.");
 
     std::error_code ec;
-    if (!fs::exists(stageDir, ec) || !fs::is_directory(stageDir, ec))
-        return failEarly("Staging directory is missing.");
-    if (!fs::exists(targetDir, ec) || !fs::is_directory(targetDir, ec))
+    if (!fs::is_directory(targetDir, ec))
         return failEarly("Target installation directory is missing.");
+    if (!waitForParentExit(parentPid))
+        return failEarly("Manager did not close. Installation was cancelled.");
+
+    if (!installer.empty()) {
+#ifdef _WIN32
+        if (!fs::is_regular_file(installer, ec))
+            return failEarly("The verified Windows installer is missing.");
+        const DWORD result = runInstaller(installer, targetDir);
+        if (!workspace.empty())
+            fs::remove_all(workspace, ec);
+        const auto error = result ? "Windows Setup exited with code " + std::to_string(result) + "." : std::string{};
+        writeResultFile(resultPath, result == 0, false, prevVer, newVer, error);
+        if (relaunch && !relaunchExecutable(targetDir / utf8Path(launchExe)))
+            return failEarly("Could not restart Manager. Open it from its installation folder.");
+        return result == 0 ? 0 : 5;
+#else
+        return failEarly("Windows Setup cannot run on this platform.");
+#endif
+    }
+    if (stageDir.empty() || rollbackDir.empty() || !fs::is_directory(stageDir, ec))
+        return failEarly("Staging directory is missing.");
     if (fs::equivalent(targetDir, stageDir, ec))
         return failEarly("Staging directory must not equal target directory.");
 
     const fs::path stagedLaunch = stageDir / utf8Path(launchExe);
     if (!fs::exists(stagedLaunch, ec) || !fs::is_regular_file(stagedLaunch, ec))
         return failEarly("Staged executable is missing.");
-
-    waitForParentExit(parentPid);
 
     struct FileOp {
         fs::path rel;
@@ -319,24 +361,30 @@ int main(int argc, char **argv)
         fs::create_directories(dst.parent_path(), ec);
         fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
         if (ec) {
-            if (movedExisting) {
-                std::error_code rec;
-                fs::rename(bak, dst, rec);
-            }
+            appliedOps.push_back({rel, movedExisting});
             failureMsg = "Could not install updated file: " + relStr + " (" + ec.message() + ")";
             break;
         }
         appliedOps.push_back({rel, movedExisting});
     }
 
-    if (!failureMsg.empty()) {
-        const bool restored = rollbackAll();
-        writeResultFile(resultPath, false, restored, prevVer, newVer, failureMsg);
-        return restored ? 5 : 6;
+    if (!workspace.empty())
+        fs::remove_all(workspace, ec);
+    const auto exe = targetDir / utf8Path(launchExe);
+    if (failureMsg.empty()) {
+        writeResultFile(resultPath, true, false, prevVer, newVer, {});
+        if (!relaunch || relaunchExecutable(exe)) {
+            fs::remove_all(rollbackDir, ec);
+            return 0;
+        }
+        failureMsg = "The updated application could not be restarted.";
     }
-
-    writeResultFile(resultPath, true, false, prevVer, newVer, {});
-    if (relaunch)
-        relaunchExecutable(targetDir / utf8Path(launchExe));
-    return 0;
+    const bool restored = rollbackAll();
+    writeResultFile(resultPath, false, restored, prevVer, newVer,
+        restored ? failureMsg : failureMsg + " Recovery files are available in the application's update backup directory.");
+    if (restored) {
+        fs::remove_all(rollbackDir, ec);
+        if (relaunch) relaunchExecutable(exe);
+    }
+    return restored ? 5 : 6;
 }

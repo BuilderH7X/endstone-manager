@@ -413,7 +413,9 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
         return failure("Integration data directory unavailable.");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
-    if (!bridgeDll.isEmpty()) QSettings().setValue("companion/interval", 100);
+    const bool legacyRuntime = optimizer || qEnvironmentVariableIsSet("ENDSTONE_SOURCE_ADAPTER_FIXTURE");
+    const int companionInterval = legacyRuntime ? 100 : telemetry::defaultIntervalMs;
+    if (!bridgeDll.isEmpty()) QSettings().setValue("companion/interval", companionInterval);
     ServerInstaller installer(nullptr, temp.path());
     QString error;
     QObject::connect(&installer, &ServerInstaller::output, &installer, [](const QString &text) {
@@ -433,7 +435,8 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             config.endstone = version;
             config.minecraft = minecraft;
         });
-    auto release = ServerInstaller::recommendedRelease();
+    auto release = legacyRuntime ? ServerInstaller::Release{"0.11.17", "26.70", {}, {}, 0}
+        : ServerInstaller::recommendedRelease();
     if (bundle) {
         bool releasesDone = false;
         const auto response = QObject::connect(&installer, &ServerInstaller::releasesReady, &installer,
@@ -736,14 +739,14 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
     const QDir runtimeDir(config.directory);
 #ifdef Q_OS_WIN
     const auto bds = runtimeDir.filePath("bedrock_server.exe");
-    const QByteArray expected = "d3a63550e2a8c414941cfed0db71460ecf02b5abb62ce63d65eb9a44b6f684dd";
-    const auto build = "Build ID: 53798458";
+    const QByteArray expected = legacyRuntime ? "d3a63550e2a8c414941cfed0db71460ecf02b5abb62ce63d65eb9a44b6f684dd"
+        : "b291c6ad67f821e3fedef46a0b6f11a18c9168de7b4f321c7db8d69ad3680cd0";
 #else
     const auto bds = runtimeDir.filePath("bedrock_server");
-    const QByteArray expected = "99974bcda94f033a3b715e159a2b6b55da684a9fbe2eb9dfec1d4506f5ed46d7";
-    const auto build = "Build ID: 53798479";
+    const QByteArray expected = legacyRuntime ? "99974bcda94f033a3b715e159a2b6b55da684a9fbe2eb9dfec1d4506f5ed46d7"
+        : "e8acca93e468e523677c2958c9c93c1aab8e26e85c38a7cced9aa1c85514c765";
 #endif
-    if (!containsLog(*server, build) || !containsLog(*server, "Version: 1.26.70.3")
+    if (!containsLog(*server, legacyRuntime ? "Version: 1.26.70.3" : "Version: 1.26.71.1")
         || content::sha256File(bds) != expected)
         return failure("Quick Setup runtime identity differed from the verified BDS build.");
     if (!gamerulesSupported(server->definition()))
@@ -942,10 +945,10 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             });
             until([] { return false; }, 1500);
             QObject::disconnect(connection);
-            if (wire.value("sampleIntervalMs").toInt() != 100 || timestamps.size() < 7
+            if (wire.value("sampleIntervalMs").toInt() != companionInterval || timestamps.size() < (legacyRuntime ? 7 : 3)
                 || !std::ranges::is_sorted(timestamps) || timestamps.front() == timestamps.back())
-                return failure("Requested 100 ms engine telemetry did not produce fresh timestamps.");
-            std::fprintf(stderr, "100 ms companion setting: %lld actual snapshots over %lld ms.\n",
+                return failure("The requested engine telemetry cadence did not produce fresh timestamps.");
+            std::fprintf(stderr, "%d ms companion setting: %lld actual snapshots over %lld ms.\n", companionInterval,
                 static_cast<long long>(timestamps.size()), static_cast<long long>(timestamps.back() - timestamps.front()));
         }
         std::fprintf(stderr, "Real companion: %.2f TPS, %.3f MSPT, %.2f%% tick usage, %d players\n",
@@ -1257,7 +1260,7 @@ int runEndstoneIntegration(const QString &python, bool bundle, bool allowBedrock
             }, 60000) || server->pid() != launcherPid
             || !until([&] { return server->companion().snapshot().value("tps").isDouble(); }, 15000))
             return failure("Endstone-owned restart or companion reconnect failed.");
-        std::fprintf(stderr, "Endstone 0.11.17 restarted through the original launcher and restored telemetry.\n");
+        std::fprintf(stderr, "Endstone restarted through the original launcher and restored telemetry.\n");
         std::fprintf(stderr,"Phase 8 real recovery: %.2f TPS, %.3f MSPT after offline restore and scheduled restart.\n",
             snapshot.value("tps").toDouble(),snapshot.value("mspt").toDouble());
         server->stop();

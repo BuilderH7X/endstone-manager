@@ -112,7 +112,15 @@ RuntimeUpdatePlan buildRuntimeUpdatePlan(
     plan.proposedLoaderVersion = options.updateLoader && !targetLoader.isEmpty() ? targetLoader : plan.currentLoaderVersion;
     plan.proposedBedrockVersion = options.updateBedrock && !targetBedrock.isEmpty() ? targetBedrock : plan.currentBedrockVersion;
 
-    // Never allow blindly updating BDS past LeviLamina/Endstone supported target unless loader pair matches!
+    if (options.updateBedrock && !plan.currentBedrockVersion.isEmpty()
+        && !bedrockVersionsMatch(plan.currentBedrockVersion, plan.proposedBedrockVersion)
+        && compareVersions(plan.proposedBedrockVersion, plan.currentBedrockVersion) < 0) {
+        plan.blocked = true;
+        plan.blockReason = trR("An update cannot downgrade a world to an older Bedrock release.");
+        return plan;
+    }
+
+    // Check the proposed loader and Bedrock pairing before staging.
     if (options.updateBedrock && !options.updateLoader && !plan.currentLoaderVersion.isEmpty()
         && !bedrockVersionsMatch(plan.proposedBedrockVersion, comp.latestCompatibleBedrock)
         && compareVersions(plan.proposedBedrockVersion, comp.latestCompatibleBedrock) > 0) {
@@ -152,10 +160,12 @@ RuntimeUpdatePlan buildRuntimeUpdatePlan(
     if (!plan.isLeviLamina) {
         const auto cInst = inspectCompanion(server);
         plan.currentCompanionVersion = (cInst == CompanionInstallation::Verified)
-            ? QStringLiteral("0.7.0 (%1)").arg(QString::fromLatin1(companionSdk))
+            ? QStringLiteral("0.7.0 (%1)").arg(server.endstone)
             : companionInstallationStatus(cInst);
-        plan.proposedCompanionVersion = QStringLiteral("0.7.0 (%1)").arg(QString::fromLatin1(companionSdk));
-        if (options.includeCompanion && cInst != CompanionInstallation::Verified) {
+        if (companionSdkSupported(plan.proposedLoaderVersion))
+            plan.proposedCompanionVersion = QStringLiteral("0.7.0 (%1)").arg(plan.proposedLoaderVersion);
+        if (options.includeCompanion && !plan.proposedCompanionVersion.isEmpty()
+            && (cInst != CompanionInstallation::Verified || loaderChanged)) {
             plan.includeCompanion = true;
             plan.affectedComponents.append(QStringLiteral("Endstone Manager Companion"));
             plan.filesToChange.append(QStringLiteral("plugins/%1").arg(QString::fromLatin1(companionFileName)));
@@ -236,6 +246,15 @@ RuntimeUpdateOutcome applyRuntimeUpdatePlan(
     ServerProcess *proc = manager.find(serverId);
     if (!proc) {
         outcome.error = trR("Selected server is no longer registered.");
+        return outcome;
+    }
+    const auto &current = proc->definition();
+    const auto currentLoader = plan.isLeviLamina ? current.leviLamina : current.endstone;
+    const bool runtimeChanges = plan.proposedLoaderVersion != currentLoader
+        || plan.proposedBedrockVersion != current.minecraft;
+    if (runtimeChanges && (artifacts.replacementExecutable.isEmpty()
+        || !QFileInfo(artifacts.replacementExecutable).isExecutable())) {
+        outcome.error = trR("No verified replacement runtime is staged. Review the plan and install a compatible runtime through setup.");
         return outcome;
     }
     if (!manager.reserveMaintenance(serverId)) {

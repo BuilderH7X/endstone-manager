@@ -92,7 +92,9 @@ bool editCompanionSettings(QWidget *parent)
 
 QString downloadOfficialCompanion(ServerProcess &server, QWidget *parent)
 {
-    const QDir bundled(QCoreApplication::applicationDirPath() + "/companion");
+    const QString base = QCoreApplication::applicationDirPath() + "/companion";
+    const auto sdk = server.definition().endstone;
+    const QDir bundled(sdk == QLatin1String(companionSdk) ? base : base + "/" + sdk);
     const auto library = bundled.filePath(companionFileName);
     const auto hashes = bundled.filePath("SHA256SUMS");
     if (QFileInfo::exists(library) || QFileInfo::exists(hashes)) {
@@ -113,7 +115,7 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
     const auto installation = inspectCompanion(def);
     const bool installed = installation == CompanionInstallation::Verified;
     const bool enabled = companionEnabled(def);
-    QString companionMsg = tr("%1\n%2\n%3\nCompatible with Endstone 0.11.17 and Bedrock 26.70.")
+    QString companionMsg = tr("%1\n%2\n%3\nUse the bridge that matches the server ABI. Endstone 0.11.17 pairs with Bedrock 26.70 and 0.11.18 pairs with Bedrock 26.71.")
         .arg(def.name, companionInstallationStatus(installation), server.companion().status());
     if (server.companion().state() == CompanionConnection::State::Connected) {
         companionMsg += tr("\nProtocol v%1 · Loader: %2 %3 · BDS: %4 · Companion: %5")
@@ -129,7 +131,7 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
     window.setTextFormat(Qt::PlainText);
     auto *install = window.addButton(installed ? tr("Update bridge…") : tr("Install bridge…"), QMessageBox::ActionRole);
     auto *download = window.addButton(tr("Install official bridge…"), QMessageBox::ActionRole);
-    download->setEnabled(!server.busy() && def.endstone == QLatin1String(companionSdk));
+    download->setEnabled(!server.busy() && companionSdkSupported(def.endstone));
     auto *remove = window.addButton(tr("Remove DLL"), QMessageBox::DestructiveRole);
     auto *toggle = window.addButton(enabled ? tr("Disable connection") : tr("Enable connection"), QMessageBox::ActionRole);
     auto *directory = window.addButton(tr("Open plugins folder"), QMessageBox::ActionRole);

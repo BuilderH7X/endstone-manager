@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 mkdir -p build/site/assets
-cp website/index.html website/experience.html website/simplicity.html website/surprise.html website/styles.css build/site/
+cp website/index.html website/quality-of-life.html website/experience.html website/simplicity.html website/surprise.html website/styles.css build/site/
 cp resources/branding/favicon.ico build/site/assets/
 cp resources/artwork/dashboard_landscape.jpg build/site/assets/landscape.jpg
 cp docs/showcase/brand-icon.webp build/site/assets/icon.webp

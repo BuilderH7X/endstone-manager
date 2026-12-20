@@ -5,6 +5,8 @@
 class ServerProcess;
 
 inline constexpr char companionSdk[] = "0.11.17";
+inline constexpr char companionSdkNext[] = "0.11.18";
+bool companionSdkSupported(const QString &sdk);
 #ifdef Q_OS_WIN
 inline constexpr char companionFileName[] = "endstone_manager_bridge.dll";
 #else

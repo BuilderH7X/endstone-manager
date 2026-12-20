@@ -1,4 +1,5 @@
 #include "Pipe.hpp"
+#include "Version.hpp"
 
 #include "companion/WindowsCrypto.hpp"
 #include <array>
@@ -319,10 +320,10 @@ void Pipe::run()
                     return false;
                 Json readyMsg{
                     {"type", "ready"},
-                    {"sdk", "0.11.17"},
+                    {"sdk", ENDSTONE_MANAGER_SDK},
                     {"loader", "endstone"},
-                    {"loaderVersion", "0.11.17"},
-                    {"bdsVersion", "26.70"},
+                    {"loaderVersion", ENDSTONE_MANAGER_SDK},
+                    {"bdsVersion", ENDSTONE_MANAGER_BEDROCK},
                     {"companionVersion", companionProtocolBuild},
                     {"capabilities", {"telemetry", "fast_telemetry", "players", "events", "plugins", "bans", "commands", "allowlist",
                         "message", "kick", "ban", "unban", "grantOp", "removeOp", "broadcast", "refresh",
@@ -433,8 +434,8 @@ void Pipe::run()
                 if (!equalProof(stringAt(object, "proof", 64).value_or(""),
                     proof(launch_.key, transcript("client", launch_.server, launch_.session, clientNonce, serverNonce, negotiatedVersion))))
                     return false;
-                if (!send({{"type", "ready"}, {"sdk", "0.11.17"}, {"loader", "endstone"},
-                    {"loaderVersion", "0.11.17"}, {"bdsVersion", "26.70"}, {"companionVersion", companionProtocolBuild},
+                if (!send({{"type", "ready"}, {"sdk", ENDSTONE_MANAGER_SDK}, {"loader", "endstone"},
+                    {"loaderVersion", ENDSTONE_MANAGER_SDK}, {"bdsVersion", ENDSTONE_MANAGER_BEDROCK}, {"companionVersion", companionProtocolBuild},
                     {"capabilities", {"telemetry", "fast_telemetry", "players", "events", "plugins", "bans", "commands", "allowlist",
                         "message", "kick", "ban", "unban", "grantOp", "removeOp", "broadcast", "refresh",
                         "allowAdd", "allowRemove", "allowOn", "allowOff"}}}))
@@ -594,8 +595,8 @@ void Pipe::run()
                 if (!equalProof(stringAt(object, "proof", 64).value_or(""),
                     proof(launch_.key, transcript("client", launch_.server, launch_.session, clientNonce, serverNonce, negotiatedVersion))))
                     return false;
-                if (!send({{"type", "ready"}, {"sdk", "0.11.17"}, {"loader", "endstone"},
-                    {"loaderVersion", "0.11.17"}, {"bdsVersion", "26.70"}, {"companionVersion", companionProtocolBuild},
+                if (!send({{"type", "ready"}, {"sdk", ENDSTONE_MANAGER_SDK}, {"loader", "endstone"},
+                    {"loaderVersion", ENDSTONE_MANAGER_SDK}, {"bdsVersion", ENDSTONE_MANAGER_BEDROCK}, {"companionVersion", companionProtocolBuild},
                     {"capabilities", {"telemetry", "fast_telemetry", "players", "events", "plugins", "bans", "commands", "allowlist",
                         "message", "kick", "ban", "unban", "grantOp", "removeOp", "broadcast", "refresh",
                         "allowAdd", "allowRemove", "allowOn", "allowOff"}}}))

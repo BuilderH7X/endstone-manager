@@ -4,7 +4,7 @@ project(EndstoneManagerBridge VERSION 0.7.0 LANGUAGES CXX)
 if(WIN32)
     if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang"
        OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR NOT CMAKE_GENERATOR MATCHES "^Ninja")
-        message(FATAL_ERROR "The Windows Endstone 0.11.17 bridge requires Windows x64, Ninja, and clang-cl.")
+        message(FATAL_ERROR "The Windows Endstone bridge requires Windows x64, Ninja, and clang-cl.")
     endif()
     set(CMAKE_LINKER_TYPE LLD)
 endif()
@@ -14,6 +14,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
+set(ENDSTONE_RUNTIME_SDK "0.11.17" CACHE STRING "Endstone companion ABI")
+if(ENDSTONE_RUNTIME_SDK STREQUAL "0.11.17")
+    set(ENDSTONE_SDK_REV 8504e04d2660d616a33fbe0730419e357f27d840)
+    set(ENDSTONE_BEDROCK "26.70")
+elseif(ENDSTONE_RUNTIME_SDK STREQUAL "0.11.18")
+    set(ENDSTONE_SDK_REV d90d27a2add4991c5fd24c6440bf80f3bedc92e5)
+    set(ENDSTONE_BEDROCK "26.71")
+else()
+    message(FATAL_ERROR "Unsupported Endstone companion ABI")
+endif()
+string(REPLACE "." "_" ENDSTONE_SDK_MARKER "${ENDSTONE_RUNTIME_SDK}")
+
 find_package(Threads REQUIRED)
 include(FetchContent)
 FetchContent_Declare(expected-lite
@@ -21,7 +33,7 @@ FetchContent_Declare(expected-lite
     GIT_TAG 182165b584dad130afaf4bcd25b8629799baea38)
 FetchContent_Declare(endstone
     GIT_REPOSITORY https://github.com/EndstoneMC/endstone.git
-    GIT_TAG 8504e04d2660d616a33fbe0730419e357f27d840
+    GIT_TAG ${ENDSTONE_SDK_REV}
     GIT_SUBMODULES "")
 FetchContent_Declare(json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
@@ -32,7 +44,7 @@ FetchContent_MakeAvailable(endstone json)
 configure_file(src/Version.hpp.in generated/Version.hpp @ONLY)
 
 add_library(bridge_transport OBJECT src/Pipe.cpp)
-target_include_directories(bridge_transport PUBLIC src ../shared)
+target_include_directories(bridge_transport PUBLIC src ../shared "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(bridge_transport PUBLIC nlohmann_json::nlohmann_json Threads::Threads)
 if(WIN32)
     target_compile_definitions(bridge_transport PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)

@@ -6,7 +6,6 @@
 #include "services/OptimizerIntegration.hpp"
 #include "services/ServerInstaller.hpp"
 #include "services/UpdateRegistry.hpp"
-#include "ui/pages/ReleaseInfo.hpp"
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -38,7 +37,8 @@ QList<UpdateEntry> inspectServerUpdatesFull(const ServerDefinition &definition)
 }
 
 void showUpdateCenter(QWidget *parent, ServerProcess *server, std::function<void()> openServers,
-                      std::function<void()> openPackages, std::function<void()> openExtensions)
+                      std::function<void()> openPackages, std::function<void()> openExtensions,
+                      std::function<void()> openUpdates)
 {
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -56,7 +56,10 @@ void showUpdateCenter(QWidget *parent, ServerProcess *server, std::function<void
     auto *manager = new QPushButton(tr("Check official Manager releases"));
     topRow->addWidget(manager);
     layout->addLayout(topRow);
-    QObject::connect(manager, &QPushButton::clicked, dialog, [dialog] { checkForAppUpdates(dialog, true); });
+    QObject::connect(manager, &QPushButton::clicked, dialog, [dialog, openUpdates = std::move(openUpdates)] {
+        dialog->accept();
+        openUpdates();
+    });
 
     auto *table = new QTableWidget(0, 6);
     table->setHorizontalHeaderLabels({tr("Component"), tr("Category"), tr("Installed"), tr("Available / Target"), tr("Compatibility"), tr("Notes")});

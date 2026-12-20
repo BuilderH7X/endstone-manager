@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 1.3.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 1.3.1 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -190,6 +190,7 @@ set_target_properties(EndstoneManagerUpdater PROPERTIES
     CXX_EXTENSIONS OFF)
 if(WIN32)
     target_compile_definitions(EndstoneManagerUpdater PRIVATE UNICODE _UNICODE)
+    target_link_libraries(EndstoneManagerUpdater PRIVATE shell32)
 endif()
 if(MSVC)
     target_compile_options(EndstoneManagerUpdater PRIVATE /W4 /utf-8 /Oi /Gy)

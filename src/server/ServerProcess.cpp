@@ -1,4 +1,5 @@
 #include "server/ServerProcess.hpp"
+#include "services/CompanionInstaller.hpp"
 #include "services/Diagnostics.hpp"
 #include "services/ServerInstaller.hpp"
 
@@ -194,7 +195,7 @@ void ServerProcess::begin()
     const int port = properties.value("server-port", QString::number(definition_.port)).toInt();
     const int ipv6Port = properties.value("server-portv6", QString::number(definition_.ipv6Port)).toInt();
     const auto address = properties.value("server-ip").trimmed();
-    const bool modernBedrock = !definition_.leviLamina.isEmpty() || definition_.endstone == "0.11.17";
+    const bool modernBedrock = !definition_.leviLamina.isEmpty() || companionSdkSupported(definition_.endstone);
     const bool bedrock = modernBedrock || !definition_.endstone.isEmpty()
         || executable.completeBaseName() == "bedrock_server";
     const auto defaultTransport = modernBedrock ? QStringLiteral("nethernet") : QString{};
@@ -324,7 +325,7 @@ bool ServerProcess::submitCommand(QString command, bool echoCommand)
         record("CMD", echo);
         stop();
     } else if (verb == "restart" && command.section(separator, 1).isEmpty()) {
-        if (definition_.endstone == "0.11.17") {
+        if (companionSdkSupported(definition_.endstone)) {
             if (!sendLine(command)) return false;
             launcherRestart_ = true;
             ready_ = false;

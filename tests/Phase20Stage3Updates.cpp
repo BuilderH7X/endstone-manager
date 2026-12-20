@@ -29,6 +29,12 @@
 #include <QJsonObject>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QProcess>
+#include <algorithm>
+#include <cstring>
+#include <random>
 #include <QMetaObject>
 #include <QPushButton>
 #include <QSettings>
@@ -65,6 +71,155 @@ bool waitForS3(Pred pred, int timeoutMs = 15000)
         QApplication::processEvents(QEventLoop::AllEvents, 25);
     }
     return pred();
+}
+
+class UpdateFixtureReply final : public QNetworkReply {
+public:
+    UpdateFixtureReply(const QNetworkRequest &request, QByteArray bytes, bool interrupted, QObject *parent)
+        : QNetworkReply(parent), bytes_(std::move(bytes)), interrupted_(interrupted)
+    {
+        setRequest(request);
+        setUrl(request.url());
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+        open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+        timer_.setInterval(8);
+        connect(&timer_, &QTimer::timeout, this, [this] {
+            available_ = qMin(offset_ + 16384, bytes_.size());
+            emit readyRead();
+            if (isFinished()) return;
+            if (interrupted_ && offset_ < bytes_.size())
+                complete(QNetworkReply::RemoteHostClosedError);
+            else if (offset_ == bytes_.size())
+                complete(QNetworkReply::NoError);
+        });
+        timer_.start();
+    }
+    void abort() override { complete(QNetworkReply::OperationCanceledError); }
+    qint64 bytesAvailable() const override { return available_ - offset_ + QIODevice::bytesAvailable(); }
+
+protected:
+    qint64 readData(char *data, qint64 maxSize) override
+    {
+        const qsizetype size = qMin<qint64>(maxSize, available_ - offset_);
+        if (size > 0)
+            std::memcpy(data, bytes_.constData() + offset_, size);
+        offset_ += size;
+        return size > 0 ? size : (isFinished() ? -1 : 0);
+    }
+
+private:
+    void complete(NetworkError error)
+    {
+        if (isFinished()) return;
+        timer_.stop();
+        if (error != QNetworkReply::NoError)
+            setError(error, QStringLiteral("Fixture transfer stopped"));
+        setFinished(true);
+        emit finished();
+    }
+
+    QByteArray bytes_;
+    qsizetype offset_ = 0, available_ = 0;
+    bool interrupted_;
+    QTimer timer_;
+};
+
+class UpdateFixtureNetwork final : public QNetworkAccessManager {
+public:
+    QByteArray manifest, package;
+    bool interrupt = false;
+    int downloads = 0;
+
+protected:
+    QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *) override
+    {
+        const bool checksum = request.url().fileName() == QStringLiteral("SHA256SUMS");
+        if (!checksum) ++downloads;
+        return new UpdateFixtureReply(request, checksum ? manifest : package, !checksum && interrupt, this);
+    }
+};
+
+QString verifyUpdateTransfer(const QString &folder)
+{
+    using namespace updates;
+    const QDir source(folder);
+    if (!QDir().mkpath(folder))
+        return QStringLiteral("Could not prepare update fixture folder");
+    ManagerReleaseInfo release;
+    release.version = "1.3.2";
+    release.tagName = "v1.3.2";
+    const QString base = QStringLiteral("https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.2/");
+    release.sha256SumsUrl = QUrl(base + "SHA256SUMS");
+#ifdef Q_OS_WIN
+    const auto mode = InstallMode::WindowsPortable;
+    auto &asset = release.windowsPortable;
+    asset.name = "EndstoneManager-1.3.2-Windows-x64-Portable.zip";
+    const auto bin = QStringLiteral("EndstoneManager.exe");
+#else
+    const auto mode = InstallMode::LinuxPortable;
+    auto &asset = release.linuxTarball;
+    asset.name = "EndstoneManager-1.3.2-Linux-x86_64.tar.gz";
+    const auto bin = QStringLiteral("EndstoneManager");
+#endif
+    QByteArray payload(128 * 1024, Qt::Uninitialized);
+    std::mt19937 rng(42);
+    std::ranges::generate(payload, [&] { return char(rng()); });
+    if (!content::saveBytes(source.filePath(bin), payload))
+        return QStringLiteral("Could not write update payload fixture");
+    const auto archive = source.filePath(asset.name);
+#ifdef Q_OS_WIN
+    if (const auto error = content::writeZip(archive, folder, {bin}); !error.isEmpty())
+        return error;
+#else
+    if (!content::saveBytes(source.filePath("launch.sh"), "#!/bin/sh\nexit 0\n"))
+        return QStringLiteral("Could not write launch fixture");
+    QProcess tar;
+    tar.start(QStringLiteral("tar"), {"-czf", archive, "-C", folder, bin, "launch.sh"});
+    if (!tar.waitForFinished(10000) || tar.exitCode() != 0)
+        return QStringLiteral("Could not create Linux update fixture");
+#endif
+    asset.downloadUrl = QUrl(base + asset.name);
+    asset.sizeBytes = QFileInfo(archive).size();
+    const auto sha = content::sha256File(archive);
+    asset.sha256 = QByteArray::fromHex(sha);
+    UpdateFixtureNetwork network;
+    network.manifest = sha + "  " + asset.name.toUtf8() + '\n';
+    network.package = content::boundedRead(archive, 1024 * 1024);
+    SelfUpdateController controller(nullptr, &network);
+    int finished = 0, phaseCount = 0;
+    bool cancel = true, ok = false, measured = false;
+    QString path;
+    QObject::connect(&controller, &SelfUpdateController::downloadPhaseChanged, &controller, [&](auto) { ++phaseCount; });
+    QObject::connect(&controller, &SelfUpdateController::downloadProgress, &controller, [&](qint64 received, qint64 total) {
+        measured |= received > 0 && received < total && total == asset.sizeBytes;
+        if (cancel) controller.cancelDownload();
+    });
+    QObject::connect(&controller, &SelfUpdateController::stageCompleted, &controller,
+        [&](bool success, const QString &staged, const QString &) {
+            ++finished;
+            path = staged;
+            ok = success;
+        });
+    controller.downloadAndStage(release, asset, mode);
+    controller.downloadAndStage(release, asset, mode);
+    if (!waitForS3([&] { return finished == 1; }) || ok || !measured || network.downloads != 1 || !path.isEmpty())
+        return QStringLiteral("Cancelled transfer did not report real progress or allowed a duplicate download");
+
+    cancel = false;
+    network.interrupt = true;
+    controller.downloadAndStage(release, asset, mode);
+    if (!waitForS3([&] { return finished == 2; }) || ok || !path.isEmpty())
+        return QStringLiteral("Interrupted transfer incorrectly staged an update");
+
+    network.interrupt = false;
+    controller.downloadAndStage(release, asset, mode);
+    if (!waitForS3([&] { return finished == 3; }) || !ok || phaseCount != 7 || content::sha256File(path) != sha)
+        return QStringLiteral("Retry did not stream, verify and stage the correct update");
+    const auto stagedPath = path;
+    controller.clearStagedPackage();
+    if (QFileInfo::exists(stagedPath))
+        return QStringLiteral("Clearing the verified package left a stale file");
+    return {};
 }
 
 int visibleTopLevelWin32Count()
@@ -109,6 +264,9 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.filePath("ini"));
     qputenv("ENDSTONE_SKIP_STARTUP_UPDATES", "1");
+
+    if (const auto err = verifyUpdateTransfer(temp.filePath("transfer-fixture")); !err.isEmpty())
+        return failS3(err);
 
     QString fixturePath;
     QString updaterPath;
@@ -171,7 +329,8 @@ int runPhase20Stage3Updates(const QStringList &arguments)
          {"name":"SHA256SUMS","size":128,"browser_download_url":"https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.0/SHA256SUMS"},
          {"name":"EndstoneManager-1.3.0-Windows-x64-Setup.exe","size":4096,"browser_download_url":"https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.0/EndstoneManager-1.3.0-Windows-x64-Setup.exe","digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
          {"name":"EndstoneManager-1.3.0-Windows-x64-Portable.zip","size":4096,"browser_download_url":"https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.0/EndstoneManager-1.3.0-Windows-x64-Portable.zip","digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
-         {"name":"EndstoneManager-1.3.0-Linux-x86_64.tar.gz","size":4096,"browser_download_url":"https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.0/EndstoneManager-1.3.0-Linux-x86_64.tar.gz","digest":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+         {"name":"EndstoneManager-1.3.0-Linux-x86_64.tar.gz","size":4096,"browser_download_url":"https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.0/EndstoneManager-1.3.0-Linux-x86_64.tar.gz","digest":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
+         {"name":"EndstoneManager-Bridge-Endstone-0.11.17-Linux-x86_64.tar.gz","size":512,"browser_download_url":"https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.0/EndstoneManager-Bridge-Endstone-0.11.17-Linux-x86_64.tar.gz"}
        ]},
       {"tag_name":"v1.2.0","name":"Endstone Manager v1.2.0 — The Simplicity Update","prerelease":false,"draft":false,
        "published_at":"2026-12-15T07:07:33Z","html_url":"https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.2.0",
@@ -182,6 +341,21 @@ int runPhase20Stage3Updates(const QStringList &arguments)
        "body":"- Live telemetry & Performance Center",
        "assets":[]}
     ])JSON";
+    QString assetError;
+    const auto releases = updates::parseManagerReleasesJson(sampleManagerJson, assetError);
+    const auto *stable = updates::selectTargetManagerRelease(releases, "1.2.0", updates::UpdateChannel::Stable);
+    if (!assetError.isEmpty() || !stable
+        || !updates::managerUpdateAsset(*stable, updates::InstallMode::LinuxPortable)
+        || !updates::managerUpdateAsset(*stable, updates::InstallMode::WindowsPortable)
+        || !updates::managerUpdateAsset(*stable, updates::InstallMode::WindowsInstaller)
+        || updates::managerUpdateAsset(*stable, updates::InstallMode::LinuxSystemManaged)
+        || stable->linuxTarball.sizeBytes != 4096 || stable->linuxBridge.sizeBytes != 512)
+        return failS3("Installer selection confused the Linux companion with the application or chose the wrong install mode.");
+    if (updates::updateDiskSpaceAvailable(0, 4096)
+        || updates::updateDiskSpaceAvailable(128 * 1024 * 1024, 4096)
+        || !updates::updateDiskSpaceAvailable(256 * 1024 * 1024, 4096))
+        return failS3("Manager update space gate must reject unavailable or insufficient storage.");
+
     const QByteArray sampleEndstoneJson = R"([
       {"tag_name":"v0.11.17","prerelease":false,"draft":false,"published_at":"2026-12-13T02:00:58Z",
        "html_url":"https://github.com/EndstoneMC/endstone/releases/tag/v0.11.17",

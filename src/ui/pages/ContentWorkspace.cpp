@@ -492,7 +492,8 @@ void ContentWorkspace::openSection(const QString &section)
         return;
     }
     tabs_->setCurrentId(section, false);
-    switchTab(section);
+    if (tabs_->currentId() == section)
+        switchTab(section);
 }
 
 QString ContentWorkspace::currentSection() const

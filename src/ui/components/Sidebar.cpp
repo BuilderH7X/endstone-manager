@@ -99,13 +99,17 @@ protected:
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        const double highlight = hasFocus() ? 1.0 : hoverAmount_;
-        if (highlight > 0.01) {
+        if (hoverAmount_ > 0.01 || isDown()) {
             QColor tint = palette().color(QPalette::WindowText);
-            tint.setAlpha(static_cast<int>((hasFocus() ? 24 : 15) * highlight));
+            tint.setAlpha(isDown() ? 24 : static_cast<int>(15 * hoverAmount_));
             painter.setPen(Qt::NoPen);
             painter.setBrush(tint);
             painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
+        }
+        if (hasFocus()) {
+            painter.setPen(QPen(textColor_, 1, Qt::DashLine));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(rect().adjusted(2, 2, -2, -2), 7, 7);
         }
         const bool rtl = layoutDirection() == Qt::RightToLeft;
         if (compact_ || width() < 96) {
