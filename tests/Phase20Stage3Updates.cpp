@@ -77,8 +77,8 @@ bool waitForS3(Pred pred, int timeoutMs = 15000)
 
 class UpdateFixtureReply final : public QNetworkReply {
 public:
-    UpdateFixtureReply(const QNetworkRequest &request, QByteArray bytes, bool interrupted, QObject *parent)
-        : QNetworkReply(parent), bytes_(std::move(bytes)), interrupted_(interrupted)
+    UpdateFixtureReply(const QNetworkRequest &request, QByteArray bytes, bool interrupted, bool hold, QObject *parent)
+        : QNetworkReply(parent), bytes_(std::move(bytes)), interrupted_(interrupted), hold_(hold)
     {
         setRequest(request);
         setUrl(request.url());
@@ -93,6 +93,8 @@ public:
                 complete(QNetworkReply::RemoteHostClosedError);
             else if (offset_ == bytes_.size())
                 complete(QNetworkReply::NoError);
+            else if (hold_)
+                timer_.stop();
         });
         timer_.start();
     }
@@ -123,6 +125,7 @@ private:
     QByteArray bytes_;
     qsizetype offset_ = 0, available_ = 0;
     bool interrupted_;
+    bool hold_;
     QTimer timer_;
 };
 
@@ -130,6 +133,7 @@ class UpdateFixtureNetwork final : public QNetworkAccessManager {
 public:
     QByteArray manifest, package;
     bool interrupt = false;
+    bool hold = false;
     int downloads = 0;
 
 protected:
@@ -137,7 +141,7 @@ protected:
     {
         const bool checksum = request.url().fileName() == QStringLiteral("SHA256SUMS");
         if (!checksum) ++downloads;
-        return new UpdateFixtureReply(request, checksum ? manifest : package, !checksum && interrupt, this);
+        return new UpdateFixtureReply(request, checksum ? manifest : package, !checksum && interrupt, !checksum && hold, this);
     }
 };
 
@@ -857,6 +861,7 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     if (!download || !download->isEnabled() || !cancel || !install || !bar || !install->isHidden())
         return failS3("The advertised update must allow Download and withhold Install before verification.");
     captureWidget(review, QStringLiteral("stage3-updates-review-dialog.png"));
+    uiNetwork.hold = true;
     download->click();
     if (!waitForS3([&] { return bar->value() > 0 && !cancel->isHidden(); }))
         return failS3("The review did not display real progress.");
@@ -865,6 +870,7 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     if (!waitForS3([&] { return !updatesPage->selfUpdater().busy(); }) || download->isHidden() || !install->isHidden())
         return failS3("Cancel incorrectly left the update ready to install.");
     captureWidget(review, QStringLiteral("v1.3.1-updater-cancelled.png"));
+    uiNetwork.hold = false;
     download->click();
     if (!waitForS3([&] { return !install->isHidden(); }))
         return failS3("A verified retry did not expose Install & Restart.");

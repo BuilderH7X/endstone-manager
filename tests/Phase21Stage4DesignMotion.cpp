@@ -23,6 +23,7 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QToolButton>
+#include <QStackedWidget>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -397,9 +398,15 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
                 return failStage4(QStringLiteral("Primary navigation selected the wrong page."));
         }
 
-    for (Page page : {Page::Content, Page::Performance, Page::Configuration, Page::Worlds}) {
+    for (const auto &[page, name] : {std::pair{Page::Content, "contentWorkspaceStack"},
+            std::pair{Page::Performance, "performanceWorkspaceStack"},
+            std::pair{Page::Configuration, "configurationWorkspaceStack"},
+            std::pair{Page::Worlds, "worldsWorkspaceStack"}}) {
         window.navigate(page);
         pumpMs(160);
+        const auto *workspace = window.findChild<QStackedWidget *>(QString::fromLatin1(name));
+        if (!workspace)
+            return failStage4(QStringLiteral("Workspace stack was missing."));
         const auto buttons = window.findChildren<QPushButton *>(QStringLiteral("sectionTab"));
         for (auto *tab : buttons) {
             if (!tab->isVisible() || !tab->isEnabled()) continue;
@@ -408,8 +415,9 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
             for (auto *sibling : siblings)
                 if (sibling->property("activeTab").toBool() != (sibling == tab))
                     return failStage4(QStringLiteral("Workspace selection did not match the clicked tab."));
+            const auto *visibleSection = workspace->currentWidget();
             window.navigate(page, QStringLiteral("missing-section"));
-            if (!tab->property("activeTab").toBool() || !tab->isVisible())
+            if (!tab->property("activeTab").toBool() || workspace->currentWidget() != visibleSection)
                 return failStage4(QStringLiteral("A missing section changed the current tab."));
         }
     }
@@ -431,11 +439,14 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
         pumpMs(70);
         if (!first->hasFocus())
             return failStage4(QStringLiteral("The keyboard focus fixture did not activate."));
-        const auto focused = first->grab().toImage().pixelColor(10, first->height() / 2);
+        const auto focused = first->grab().toImage();
         second->setFocus(Qt::TabFocusReason);
         pumpMs(30);
-        const auto unfocused = first->grab().toImage().pixelColor(10, first->height() / 2);
-        if (focused != unfocused)
+        const auto unfocused = first->grab().toImage();
+        const QPoint inside(10, focused.height() / 2);
+        if (focused == unfocused)
+            return failStage4(QStringLiteral("The focused action has no visible focus indicator."));
+        if (focused.pixelColor(inside) != unfocused.pixelColor(inside))
             return failStage4(QStringLiteral("Ordinary keyboard focus changes the action button interior fill."));
         focusHost.close();
     }
