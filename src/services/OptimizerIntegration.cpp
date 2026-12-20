@@ -1,5 +1,6 @@
 #include "services/OptimizerIntegration.hpp"
 #include "services/Downloads.hpp"
+#include "platform/ProcessTree.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/Configuration.hpp"
 #include "content/PackageArchive.hpp"
@@ -143,10 +144,14 @@ NetResult runOptimizerToolkit(const QStringList &arguments, int timeout)
         return {{}, QObject::tr("Could not make the verified Toolkit executable.")};
 #endif
     QProcess process;
+    ProcessTree tree;
     process.setWorkingDirectory(stage.path());
+    if (!tree.prepare(process)) return {{}, QObject::tr("Could not isolate the Optimizer Toolkit process.")};
     process.start(program, arguments);
     if (!process.waitForStarted(5000)) return {{}, QObject::tr("Could not start the verified Toolkit.")};
+    tree.started(process.processId());
     if (!process.waitForFinished(timeout)) {
+        tree.terminate();
         process.kill();
         process.waitForFinished(5000);
         return {{}, QObject::tr("The Optimizer Toolkit timed out.")};

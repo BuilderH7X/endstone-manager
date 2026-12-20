@@ -31,6 +31,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -55,8 +56,11 @@ NoticeTone compatibilityTone(CompatibilityStatus status)
     switch (status) {
     case CompatibilityStatus::Compatible: return NoticeTone::Accent;
     case CompatibilityStatus::Incompatible: return NoticeTone::Error;
+    case CompatibilityStatus::CompatibleWithWarnings:
     case CompatibilityStatus::DependencyRequired:
+    case CompatibilityStatus::RequiresExperimental:
     case CompatibilityStatus::ManualReviewRequired: return NoticeTone::Warning;
+    case CompatibilityStatus::NotTestedOnVersion:
     case CompatibilityStatus::UnknownCompatibility:
     default: return NoticeTone::Info;
     }
@@ -72,11 +76,22 @@ QString formatDownloads(qint64 count)
 } // namespace
 
 MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDirectory, QWidget *parent)
+    : MarketplacePage(manager, cacheDirectory, nullptr, parent)
+{
+}
+
+MarketplacePage::MarketplacePage(ServerManager &manager,
+                                 const QString &cacheDirectory,
+                                 content::ContentInventoryService *inventory,
+                                 QWidget *parent)
     : QWidget(parent)
     , manager_(manager)
     , service_(cacheDirectory.isEmpty() ? defaultCacheRoot() : cacheDirectory, this)
+    , inventory_(inventory ? inventory : new content::ContentInventoryService(this))
 {
     setObjectName("marketplacePage");
+    if (inventory == nullptr && !cacheDirectory.isEmpty())
+        inventory_->setCacheDirectory(cacheDirectory);
 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -91,16 +106,41 @@ MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDir
     outer->addWidget(stack_, 1);
 
     searchDebounce_.setSingleShot(true);
-    searchDebounce_.setInterval(220);
+    searchDebounce_.setInterval(260);
     connect(&searchDebounce_, &QTimer::timeout, this, [this] {
         currentPage_ = 0;
         applyFiltersAndRender();
+        const QString prov = providerFilter_->currentData().toString();
+        const auto cfg = service_.loadConfig();
+        if (cfg.offlineMode || searchEdit_->text().trimmed().isEmpty())
+            return;
+        if (prov == QStringLiteral("mcpedl")
+            || (prov == QStringLiteral("curseforge") && !cfg.curseForgeApiKey.trimmed().isEmpty())
+            || (prov == QStringLiteral("marketplace") && !cfg.playFabEntityToken.trimmed().isEmpty())
+            || prov.isEmpty()) {
+            refresh(true);
+        }
     });
+
+    connect(inventory_, &content::ContentInventoryService::snapshotReady, this,
+        [this](const QString &serverId, quint64) {
+            auto *active = manager_.active();
+            if (!active || active->definition().id != serverId)
+                return;
+            if (const auto *snap = inventory_->cached(serverId)) {
+                if (applyCachedInventorySnapshot(*snap)) {
+                    applyFiltersAndRender();
+                    if (stack_->currentWidget() == detailView_)
+                        renderDetails();
+                }
+            }
+        });
 
     connect(&service_, &MarketplaceService::searchFinished, this, [this](quint64) {
         searching_ = false;
         refreshBtn_->setEnabled(true);
-        refreshInstalledSnapshot();
+        lastRenderSignature_.clear();
+        refreshInstalledSnapshot(true);
         applyFiltersAndRender();
         updateProviderBanner();
     });
@@ -117,7 +157,8 @@ MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDir
     });
 
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
-        refreshInstalledSnapshot();
+        lastRenderSignature_.clear();
+        refreshInstalledSnapshot(true);
         applyFiltersAndRender();
         if (stack_->currentWidget() == detailView_)
             renderDetails();
@@ -129,7 +170,7 @@ MarketplacePage::MarketplacePage(ServerManager &manager, const QString &cacheDir
 
 QWidget *MarketplacePage::buildCatalogView()
 {
-    auto *page = new QWidget;
+    auto *page = new QWidget(stack_);
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 4, 0, 0);
     layout->setSpacing(8);
@@ -158,17 +199,35 @@ QWidget *MarketplacePage::buildCatalogView()
     topBar->addWidget(settingsBtn_);
     layout->addLayout(topBar);
 
+    providerStripWidget_ = new QWidget(page);
+    providerStripWidget_->setObjectName("marketplaceProviderStrip");
+    auto *providerStripLayout = new QHBoxLayout(providerStripWidget_);
+    providerStripLayout->setContentsMargins(0, 0, 0, 0);
+    providerStripLayout->setSpacing(6);
+    const auto addProviderPill = [&](const QString &labelText, const QString &key, const QString &icon) {
+        auto *pill = new ActionButton(labelText, icon, key.isEmpty());
+        pill->setObjectName(QStringLiteral("providerPill_%1").arg(key.isEmpty() ? QStringLiteral("all") : key));
+        connect(pill, &QPushButton::clicked, this, [this, key] { selectProvider(key); });
+        providerStripLayout->addWidget(pill);
+        providerPills_.insert(key, pill);
+    };
+    addProviderPill(tr("All Sources"), {}, "search");
+    for (const auto &cap : service_.allCapabilities())
+        addProviderPill(cap.displayName, cap.key, cap.key == "github" ? "download" : "plugins");
+    providerStripLayout->addStretch();
+    layout->addWidget(providerStripWidget_);
+
     // Filters + Sort bar
     auto *filterBar = new QHBoxLayout;
     filterBar->setSpacing(8);
-    providerFilter_ = new QComboBox;
+    providerFilter_ = new QComboBox(page);
     providerFilter_->setObjectName("marketplaceProviderFilter");
     providerFilter_->setAccessibleName(tr("Provider filter"));
     providerFilter_->addItem(tr("All providers"), QString{});
     for (const auto &cap : service_.allCapabilities())
         providerFilter_->addItem(cap.displayName, cap.key);
 
-    kindFilter_ = new QComboBox;
+    kindFilter_ = new QComboBox(page);
     kindFilter_->setObjectName("marketplaceKindFilter");
     kindFilter_->setAccessibleName(tr("Content type filter"));
     for (int k = 0; k <= static_cast<int>(ContentKind::UtilityTool); ++k) {
@@ -176,7 +235,7 @@ QWidget *MarketplacePage::buildCatalogView()
         kindFilter_->addItem(contentKindLabel(kind), k);
     }
 
-    categoryFilter_ = new QComboBox;
+    categoryFilter_ = new QComboBox(page);
     categoryFilter_->setObjectName("marketplaceCategoryFilter");
     categoryFilter_->setAccessibleName(tr("Category filter"));
     for (int c = 0; c <= static_cast<int>(ContentCategory::DevelopmentTools); ++c) {
@@ -184,7 +243,7 @@ QWidget *MarketplacePage::buildCatalogView()
         categoryFilter_->addItem(categoryLabel(cat), c);
     }
 
-    sortCombo_ = new QComboBox;
+    sortCombo_ = new QComboBox(page);
     sortCombo_->setObjectName("marketplaceSortCombo");
     sortCombo_->setAccessibleName(tr("Sort order"));
     sortCombo_->addItem(tr("Sort: Relevance"), static_cast<int>(SortOrder::Relevance));
@@ -192,36 +251,210 @@ QWidget *MarketplacePage::buildCatalogView()
     sortCombo_->addItem(tr("Sort: Recently updated"), static_cast<int>(SortOrder::Updated));
     sortCombo_->addItem(tr("Sort: Downloads"), static_cast<int>(SortOrder::Downloads));
 
-    compatibleOnly_ = new QCheckBox(tr("Compatible only"));
+    compatibleOnly_ = new QCheckBox(tr("Compatible only"), page);
     compatibleOnly_->setObjectName("marketplaceCompatibleOnly");
-    installedOnly_ = new QCheckBox(tr("Installed"));
+    installedOnly_ = new QCheckBox(tr("Installed"), page);
     installedOnly_->setObjectName("marketplaceInstalledOnly");
 
-    filterBar->addWidget(providerFilter_);
+    providerFilter_->hide();
+    categoryFilter_->hide();
     filterBar->addWidget(kindFilter_);
-    filterBar->addWidget(categoryFilter_);
     filterBar->addWidget(sortCombo_);
     filterBar->addWidget(compatibleOnly_);
     filterBar->addWidget(installedOnly_);
     filterBar->addStretch();
     layout->addLayout(filterBar);
 
-    providerNotice_ = new InlineNotice(NoticeTone::Info);
+    categoryStripWidget_ = new QWidget(page);
+    categoryStripWidget_->setObjectName("marketplaceCategoryStrip");
+    auto *catStripLayout = new QHBoxLayout(categoryStripWidget_);
+    catStripLayout->setContentsMargins(0, 0, 0, 0);
+    catStripLayout->setSpacing(6);
+    const QList<QPair<QString, int>> quickCats{
+        {tr("All Categories"), static_cast<int>(ContentCategory::All)},
+        {tr("Endstone Plugins"), static_cast<int>(ContentCategory::EndstonePlugins)},
+        {tr("LeviLamina Mods"), static_cast<int>(ContentCategory::LeviLaminaMods)},
+        {tr("Add-ons"), static_cast<int>(ContentCategory::Addons)},
+        {tr("Resource Packs"), static_cast<int>(ContentCategory::ResourcePacks)},
+        {tr("Worlds"), static_cast<int>(ContentCategory::Worlds)},
+        {tr("Performance"), static_cast<int>(ContentCategory::Performance)}
+    };
+    for (const auto &entry : quickCats) {
+        auto *pill = new ActionButton(entry.first, {}, entry.second == static_cast<int>(ContentCategory::All));
+        pill->setObjectName(QStringLiteral("categoryPill_%1").arg(entry.second));
+        connect(pill, &QPushButton::clicked, this, [this, catVal = entry.second] {
+            const int idx = categoryFilter_->findData(catVal);
+            if (idx >= 0) categoryFilter_->setCurrentIndex(idx);
+        });
+        catStripLayout->addWidget(pill);
+        categoryPills_.insert(entry.second, pill);
+    }
+    catStripLayout->addStretch();
+    layout->addWidget(categoryStripWidget_);
+
+    curseForgeSetupPanel_ = panel("card", page);
+    curseForgeSetupPanel_->setObjectName("curseForgeSetupPanel");
+    curseForgeSetupPanel_->hide();
+    auto *cfLayout = new QVBoxLayout(curseForgeSetupPanel_);
+    cfLayout->setContentsMargins(14, 12, 14, 12);
+    cfLayout->setSpacing(8);
+    cfLayout->addWidget(label(tr("Connect your personal CurseForge API key"), "section", curseForgeSetupPanel_));
+    auto *cfDesc = label(tr("CurseForge requires an official v1 x-api-key header. Endstone Manager never embeds a hardcoded key — enter your own key from console.curseforge.com to search and install Bedrock add-ons and worlds."), "caption", curseForgeSetupPanel_);
+    cfDesc->setWordWrap(true);
+    cfLayout->addWidget(cfDesc);
+    auto *cfRow = new QHBoxLayout;
+    cfRow->setSpacing(8);
+    cfInlineKeyEdit_ = new QLineEdit(curseForgeSetupPanel_);
+    cfInlineKeyEdit_->setObjectName("curseForgeInlineApiKeyEdit");
+    cfInlineKeyEdit_->setEchoMode(QLineEdit::Password);
+    cfInlineKeyEdit_->setPlaceholderText(tr("Paste CurseForge v1 x-api-key…"));
+    cfTestKeyBtn_ = new ActionButton(tr("Test Connection"), "restart", false);
+    cfTestKeyBtn_->setObjectName("curseForgeTestKeyBtn");
+    cfSaveKeyBtn_ = new ActionButton(tr("Save & Connect"), "start", true);
+    cfSaveKeyBtn_->setObjectName("curseForgeSaveKeyBtn");
+    cfGetKeyBtn_ = new ActionButton(tr("Get API Key…"), "search", false);
+    cfGetKeyBtn_->setObjectName("curseForgeGetKeyBtn");
+    cfRow->addWidget(cfInlineKeyEdit_, 1);
+    cfRow->addWidget(cfTestKeyBtn_);
+    cfRow->addWidget(cfSaveKeyBtn_);
+    cfRow->addWidget(cfGetKeyBtn_);
+    cfLayout->addLayout(cfRow);
+    cfTestStatus_ = label({}, "caption", curseForgeSetupPanel_);
+    cfTestStatus_->setObjectName("curseForgeTestStatus");
+    cfTestStatus_->setWordWrap(true);
+    cfTestStatus_->hide();
+    cfLayout->addWidget(cfTestStatus_);
+    layout->addWidget(curseForgeSetupPanel_);
+
+    connect(cfTestKeyBtn_, &QPushButton::clicked, this, [this] {
+        const QString key = cfInlineKeyEdit_->text().trimmed();
+        if (key.isEmpty()) {
+            cfTestStatus_->setText(tr("Enter a personal CurseForge v1 x-api-key to test."));
+            cfTestStatus_->show();
+            return;
+        }
+        cfTestKeyBtn_->setEnabled(false);
+        cfTestStatus_->setText(tr("Testing CurseForge API key…"));
+        cfTestStatus_->show();
+        service_.testCurseForgeKey(key, this, [this](bool ok, const QString &message) {
+            if (cfTestKeyBtn_) cfTestKeyBtn_->setEnabled(true);
+            if (cfTestStatus_) {
+                cfTestStatus_->setText(ok ? tr("✓ %1").arg(message) : tr("✗ %1").arg(message));
+                cfTestStatus_->show();
+            }
+        });
+    });
+    connect(cfSaveKeyBtn_, &QPushButton::clicked, this, [this] {
+        const QString key = cfInlineKeyEdit_->text().trimmed();
+        if (key.isEmpty()) return;
+        auto cfg = service_.loadConfig();
+        cfg.curseForgeApiKey = key;
+        service_.saveConfig(cfg);
+        service_.setProviderEnabled(ProviderId::CurseForge, true);
+        cfInlineKeyEdit_->clear();
+        if (cfTestStatus_) cfTestStatus_->hide();
+        updateProviderBanner();
+        refresh(true);
+    });
+    connect(cfGetKeyBtn_, &QPushButton::clicked, this, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://console.curseforge.com/")));
+    });
+
+    playFabSetupPanel_ = panel("card", page);
+    playFabSetupPanel_->setObjectName("playFabSetupPanel");
+    playFabSetupPanel_->hide();
+    auto *pfLayout = new QVBoxLayout(playFabSetupPanel_);
+    pfLayout->setContentsMargins(14, 12, 14, 12);
+    pfLayout->setSpacing(8);
+    pfLayout->addWidget(label(tr("Connect Minecraft Marketplace Catalog (PlayFab Economy V2)"), "section", playFabSetupPanel_));
+    auto *pfDesc = label(tr("Minecraft's PlayFab Catalog V2 (20ca2.playfabapi.com/Catalog/SearchItems) requires an authorized X-EntityToken or compatible public catalog relay endpoint. Paid/DRM packages never decrypt inside Manager; authorized plain exports open cleanly in Add-on Manager."), "caption", playFabSetupPanel_);
+    pfDesc->setWordWrap(true);
+    pfLayout->addWidget(pfDesc);
+    auto *pfRow = new QHBoxLayout;
+    pfRow->setSpacing(8);
+    playFabEndpointEdit_ = new QLineEdit(service_.loadConfig().playFabEndpoint, playFabSetupPanel_);
+    playFabEndpointEdit_->setObjectName("playFabEndpointEdit");
+    playFabEndpointEdit_->setPlaceholderText(QStringLiteral("https://20ca2.playfabapi.com"));
+    playFabTokenEdit_ = new QLineEdit(playFabSetupPanel_);
+    playFabTokenEdit_->setObjectName("playFabTokenEdit");
+    playFabTokenEdit_->setEchoMode(QLineEdit::Password);
+    playFabTokenEdit_->setPlaceholderText(tr("Authorized PlayFab X-EntityToken (optional for public relay)"));
+    pfRow->addWidget(playFabEndpointEdit_, 1);
+    pfRow->addWidget(playFabTokenEdit_, 1);
+    pfLayout->addLayout(pfRow);
+    auto *pfBtnRow = new QHBoxLayout;
+    pfBtnRow->setSpacing(8);
+    playFabTestBtn_ = new ActionButton(tr("Test Connection"), "restart", false);
+    playFabTestBtn_->setObjectName("playFabTestBtn");
+    playFabSaveBtn_ = new ActionButton(tr("Save & Connect"), "start", true);
+    playFabSaveBtn_->setObjectName("playFabSaveBtn");
+    playFabOpenBtn_ = new ActionButton(tr("Open Official Marketplace…"), "search", false);
+    playFabOpenBtn_->setObjectName("playFabOpenBtn");
+    playFabImportBtn_ = new ActionButton(tr("Open Add-on Manager…"), "files", false);
+    playFabImportBtn_->setObjectName("playFabImportBtn");
+    pfBtnRow->addWidget(playFabTestBtn_);
+    pfBtnRow->addWidget(playFabSaveBtn_);
+    pfBtnRow->addWidget(playFabOpenBtn_);
+    pfBtnRow->addWidget(playFabImportBtn_);
+    pfBtnRow->addStretch();
+    pfLayout->addLayout(pfBtnRow);
+    playFabStatus_ = label({}, "caption", playFabSetupPanel_);
+    playFabStatus_->setObjectName("playFabTestStatus");
+    playFabStatus_->setWordWrap(true);
+    playFabStatus_->hide();
+    pfLayout->addWidget(playFabStatus_);
+    layout->addWidget(playFabSetupPanel_);
+
+    connect(playFabTestBtn_, &QPushButton::clicked, this, [this] {
+        playFabTestBtn_->setEnabled(false);
+        playFabStatus_->setText(tr("Testing PlayFab Catalog V2 endpoint…"));
+        playFabStatus_->show();
+        service_.testPlayFabToken(playFabEndpointEdit_->text(), playFabTokenEdit_->text(), this,
+            [this](bool ok, const QString &message) {
+                if (playFabTestBtn_) playFabTestBtn_->setEnabled(true);
+                if (playFabStatus_) {
+                    playFabStatus_->setText(ok ? tr("✓ %1").arg(message) : tr("✗ %1").arg(message));
+                    playFabStatus_->show();
+                }
+            });
+    });
+    connect(playFabSaveBtn_, &QPushButton::clicked, this, [this] {
+        auto cfg = service_.loadConfig();
+        cfg.playFabEndpoint = playFabEndpointEdit_->text().trimmed();
+        if (cfg.playFabEndpoint.isEmpty())
+            cfg.playFabEndpoint = QStringLiteral("https://20ca2.playfabapi.com");
+        if (!playFabTokenEdit_->text().trimmed().isEmpty())
+            cfg.playFabEntityToken = playFabTokenEdit_->text().trimmed();
+        service_.saveConfig(cfg);
+        service_.setProviderEnabled(ProviderId::OfficialMarketplace, true);
+        playFabTokenEdit_->clear();
+        if (playFabStatus_) playFabStatus_->hide();
+        updateProviderBanner();
+        refresh(true);
+    });
+    connect(playFabOpenBtn_, &QPushButton::clicked, this, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.minecraft.net/en-us/marketplace")));
+    });
+    connect(playFabImportBtn_, &QPushButton::clicked, this, [this] {
+        if (openImportCenter) openImportCenter();
+    });
+
+    providerNotice_ = new InlineNotice(NoticeTone::Info, page);
     providerNotice_->setObjectName("marketplaceProviderNotice");
     providerNotice_->hide();
     layout->addWidget(providerNotice_);
 
-    summaryLabel_ = label(tr("Ready to browse Endstone plugins, LeviLamina mods, Bedrock packs and GitHub releases."), "caption");
+    summaryLabel_ = label(tr("Ready to browse Endstone plugins, LeviLamina mods, Bedrock packs and GitHub releases."), "caption", page);
     summaryLabel_->setWordWrap(true);
     layout->addWidget(summaryLabel_);
 
-    cardsScroll_ = new QScrollArea;
+    cardsScroll_ = new QScrollArea(page);
     cardsScroll_->setObjectName("marketplaceCardsScroll");
     cardsScroll_->setWidgetResizable(true);
     cardsScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     cardsScroll_->viewport()->setAutoFillBackground(false);
 
-    cardsHost_ = new QWidget;
+    cardsHost_ = new QWidget(cardsScroll_);
     cardsHost_->setObjectName("pageRoot");
     cardsHost_->setAttribute(Qt::WA_StyledBackground);
     cardsHost_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::MinimumExpanding);
@@ -230,7 +463,7 @@ QWidget *MarketplacePage::buildCatalogView()
     hostLayout->setSpacing(10);
 
     emptyState_ = new EmptyState("search", tr("No listings match your filters"),
-        tr("Try clearing filters, enabling additional providers in Settings, or refreshing online sources."));
+        tr("Try clearing filters, enabling additional providers in Settings, or refreshing online sources."), cardsHost_);
     emptyState_->setPrimaryAction(tr("Refresh Marketplace"), "restart", [this] { refresh(true); });
     hostLayout->addWidget(emptyState_);
 
@@ -260,11 +493,20 @@ QWidget *MarketplacePage::buildCatalogView()
     connect(searchEdit_, &QLineEdit::textChanged, this, [this] { searchDebounce_.start(); });
     connect(providerFilter_, &QComboBox::currentIndexChanged, this, [this] {
         currentPage_ = 0;
+        const QString selKey = providerFilter_->currentData().toString();
+        for (auto it = providerPills_.cbegin(); it != providerPills_.cend(); ++it)
+            it.value()->setPrimary(it.key() == selKey);
         applyFiltersAndRender();
         updateProviderBanner();
     });
     connect(kindFilter_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
-    connect(categoryFilter_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(categoryFilter_, &QComboBox::currentIndexChanged, this, [this] {
+        currentPage_ = 0;
+        const int selCat = categoryFilter_->currentData().toInt();
+        for (auto it = categoryPills_.cbegin(); it != categoryPills_.cend(); ++it)
+            it.value()->setPrimary(it.key() == selCat);
+        applyFiltersAndRender();
+    });
     connect(sortCombo_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
     connect(compatibleOnly_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
     connect(installedOnly_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
@@ -290,7 +532,7 @@ QWidget *MarketplacePage::buildCatalogView()
 
 QWidget *MarketplacePage::buildDetailView()
 {
-    auto *page = new QWidget;
+    auto *page = new QWidget(stack_);
     auto *outer = new QVBoxLayout(page);
     outer->setContentsMargins(0, 4, 0, 0);
     outer->setSpacing(10);
@@ -298,45 +540,54 @@ QWidget *MarketplacePage::buildDetailView()
     auto *navBar = new QHBoxLayout;
     backBtn_ = new ActionButton(tr("Back to results"), "chevron");
     backBtn_->setObjectName("marketplaceDetailBack");
-    connect(backBtn_, &QPushButton::clicked, this, [this] { stack_->setCurrentWidget(catalogView_); });
+    connect(backBtn_, &QPushButton::clicked, this, [this] {
+        stack_->setCurrentWidget(catalogView_);
+        if (cardsScroll_ && cardsScroll_->verticalScrollBar()) {
+            const int savedPos = catalogScrollPos_;
+            QTimer::singleShot(0, this, [this, savedPos] {
+                if (cardsScroll_ && cardsScroll_->verticalScrollBar())
+                    cardsScroll_->verticalScrollBar()->setValue(savedPos);
+            });
+        }
+    });
     navBar->addWidget(backBtn_);
     navBar->addStretch();
     outer->addLayout(navBar);
 
-    auto *scroll = new QScrollArea;
+    auto *scroll = new QScrollArea(page);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->viewport()->setAutoFillBackground(false);
 
-    auto *body = new QWidget;
+    auto *body = new QWidget(scroll);
     body->setObjectName("pageRoot");
     body->setAttribute(Qt::WA_StyledBackground);
     auto *layout = new QVBoxLayout(body);
     layout->setContentsMargins(2, 4, 4, 14);
     layout->setSpacing(10);
 
-    auto *headerCard = panel("card");
+    auto *headerCard = panel("card", body);
     auto *hdrLayout = new QHBoxLayout(headerCard);
     hdrLayout->setContentsMargins(16, 14, 16, 14);
     hdrLayout->setSpacing(14);
-    detailThumb_ = label({});
+    detailThumb_ = label({}, nullptr, headerCard);
     detailThumb_->setFixedSize(72, 72);
     detailThumb_->setAlignment(Qt::AlignCenter);
     hdrLayout->addWidget(detailThumb_, 0, Qt::AlignTop);
 
     auto *titleCol = new QVBoxLayout;
     titleCol->setSpacing(4);
-    detailTitle_ = label({}, "heading");
+    detailTitle_ = label({}, "heading", headerCard);
     detailTitle_->setWordWrap(true);
     titleCol->addWidget(detailTitle_);
-    detailMeta_ = label({}, "caption");
+    detailMeta_ = label({}, "caption", headerCard);
     detailMeta_->setWordWrap(true);
     titleCol->addWidget(detailMeta_);
     auto *badges = new QHBoxLayout;
     badges->setSpacing(6);
-    detailProviderBadge_ = new StatusBadge;
-    detailCompatBadge_ = new StatusBadge;
-    detailInstallBadge_ = new StatusBadge;
+    detailProviderBadge_ = new StatusBadge({}, NoticeTone::Muted, headerCard);
+    detailCompatBadge_ = new StatusBadge({}, NoticeTone::Muted, headerCard);
+    detailInstallBadge_ = new StatusBadge({}, NoticeTone::Muted, headerCard);
     badges->addWidget(detailProviderBadge_);
     badges->addWidget(detailCompatBadge_);
     badges->addWidget(detailInstallBadge_);
@@ -345,9 +596,17 @@ QWidget *MarketplacePage::buildDetailView()
     hdrLayout->addLayout(titleCol, 1);
     layout->addWidget(headerCard);
 
-    detailNotice_ = new InlineNotice(NoticeTone::Info);
+    detailNotice_ = new InlineNotice(NoticeTone::Info, body);
     detailNotice_->setObjectName("marketplaceDetailNotice");
     layout->addWidget(detailNotice_);
+
+    detailCompatSection_ = new ExpandableSection(tr("Compatibility review & metadata"), false, body);
+    detailCompatSection_->setObjectName("marketplaceDetailCompatSection");
+    detailCompatInfo_ = label({}, "caption", detailCompatSection_);
+    detailCompatInfo_->setWordWrap(true);
+    detailCompatInfo_->setTextFormat(Qt::PlainText);
+    detailCompatSection_->bodyLayout()->addWidget(detailCompatInfo_);
+    layout->addWidget(detailCompatSection_);
 
     auto *installCard = panel("card");
     auto *installLayout = new QVBoxLayout(installCard);
@@ -413,22 +672,7 @@ QWidget *MarketplacePage::buildDetailView()
     outer->addWidget(scroll, 1);
 
     connect(releaseCombo_, &QComboBox::currentIndexChanged, this, [this] {
-        const auto *server = manager_.active();
-        const int rIdx = releaseCombo_->currentIndex();
-        const MarketplaceRelease *rel = (rIdx >= 0 && rIdx < activeDetail_.releases.size())
-            ? &activeDetail_.releases.at(rIdx) : nullptr;
-        const auto compat = evaluateCompatibility(activeDetail_, rel, server ? &server->definition() : nullptr, installedPackageIds_);
-        detailCompatBadge_->setBadge(compat.badgeText, compatibilityTone(compat.status));
-        detailCompatBadge_->setAppearance(theme_);
-        if (rel) {
-            const QString shaText = rel->publisherSha256.isEmpty()
-                ? tr("Publisher SHA-256 not provided (local archive inspection runs before install)")
-                : tr("Publisher SHA-256 provided (%1…)").arg(QString::fromLatin1(rel->publisherSha256.toHex()).left(12));
-            const QString sizeText = rel->fileSizeBytes > 0 ? formatBytes(quint64(rel->fileSizeBytes)) : tr("Unknown size");
-            releaseInfo_->setText(tr("Version: %1 · File: %2 · %3 · %4")
-                .arg(rel->version, rel->fileName.isEmpty() ? tr("Package") : rel->fileName, sizeText, shaText));
-            detailChangelog_->setPlainText(rel->changelog.isEmpty() ? tr("No release changelog provided by author.") : rel->changelog);
-        }
+        renderDetails(false);
     });
     connect(primaryInstallBtn_, &QPushButton::clicked, this, [this] {
         const int rIdx = releaseCombo_->currentIndex();
@@ -473,11 +717,13 @@ void MarketplacePage::refresh(bool forceRemote)
     if (searching_ && !forceRemote) return;
     searching_ = true;
     refreshBtn_->setEnabled(false);
-    refreshInstalledSnapshot();
+    refreshInstalledSnapshot(true);
     const auto q = currentQuery();
     const auto *server = manager_.active();
     service_.search(q, server ? &server->definition() : nullptr,
                     installedPackageIds_, pluginVersions_, packVersions_, lipVersions_);
+    if (filtered_.isEmpty())
+        rebuildCards();
 }
 
 void MarketplacePage::setOfflineModeForTesting(bool offline)
@@ -491,43 +737,59 @@ void MarketplacePage::renderSeededForTesting()
 {
     searching_ = false;
     refreshBtn_->setEnabled(true);
-    refreshInstalledSnapshot();
+    lastRenderSignature_.clear();
+    refreshInstalledSnapshot(false);
     applyFiltersAndRender();
 }
 
-void MarketplacePage::refreshInstalledSnapshot()
+bool MarketplacePage::applyCachedInventorySnapshot(const content::ServerInventorySnapshot &snap)
 {
-    installedPackageIds_.clear();
-    pluginVersions_.clear();
-    packVersions_.clear();
-    lipVersions_.clear();
-    receipts_.clear();
+    if (!snap.valid)
+        return false;
+    if (installedSnapshotServerId_ == snap.serverId && installedSnapshotGen_ == snap.generation)
+        return false;
+    installedSnapshotServerId_ = snap.serverId;
+    installedSnapshotGen_ = snap.generation;
+    installedPackageIds_ = snap.installedPackageIds;
+    pluginVersions_ = snap.pluginVersions;
+    packVersions_ = snap.packVersions;
+    lipVersions_ = snap.lipVersions;
+    receipts_ = snap.receipts;
+    lastRenderSignature_.clear();
+    return true;
+}
 
+void MarketplacePage::refreshInstalledSnapshot(bool requestBackground)
+{
     auto *server = manager_.active();
-    if (!server) return;
-    const auto &def = server->definition();
-    receipts_ = loadProvenanceReceipts(def.directory);
-    for (const auto &r : receipts_) {
-        if (!r.listingId.isEmpty()) installedPackageIds_.append(r.listingId);
-        if (!r.manifestUuid.isEmpty()) installedPackageIds_.append(r.manifestUuid);
-        if (!r.packageId.isEmpty()) installedPackageIds_.append(r.packageId);
+    if (!server) {
+        installedSnapshotServerId_.clear();
+        installedSnapshotGen_ = 0;
+        installedPackageIds_.clear();
+        pluginVersions_.clear();
+        packVersions_.clear();
+        lipVersions_.clear();
+        receipts_.clear();
+        return;
     }
 
-    const auto plugins = content::installedPlugins(def, server->companion().plugins());
-    for (const auto &p : plugins) {
-        const QString idKey = (p.packageId.isEmpty() ? p.name : p.packageId).toCaseFolded();
-        if (!idKey.isEmpty()) {
-            pluginVersions_.insert(idKey, p.version);
-            lipVersions_.insert(idKey, p.version);
-            installedPackageIds_.append(p.packageId.isEmpty() ? p.name : p.packageId);
-        }
+    const auto &def = server->definition();
+    if (const auto *cached = inventory_->cached(def.id)) {
+        applyCachedInventorySnapshot(*cached);
+    } else if (installedSnapshotServerId_ != def.id) {
+        installedSnapshotServerId_.clear();
+        installedSnapshotGen_ = 0;
+        installedPackageIds_.clear();
+        pluginVersions_.clear();
+        packVersions_.clear();
+        lipVersions_.clear();
+        receipts_.clear();
     }
-    const auto packs = content::installedPacks(def);
-    for (const auto &pk : packs) {
-        if (!pk.uuid.isEmpty()) {
-            packVersions_.insert(pk.uuid.toCaseFolded(), pk.version);
-            installedPackageIds_.append(pk.uuid);
-        }
+
+    if (requestBackground) {
+        const QJsonArray companionPlugins = server->companion().supports("plugins")
+            ? server->companion().plugins() : QJsonArray{};
+        inventory_->requestRefresh(def, companionPlugins, false);
     }
 }
 
@@ -548,8 +810,41 @@ void MarketplacePage::applyFiltersAndRender()
     rebuildCards();
 }
 
+void MarketplacePage::selectProvider(const QString &providerKey)
+{
+    if (stack_ && catalogView_)
+        stack_->setCurrentWidget(catalogView_);
+    const int idx = providerFilter_->findData(providerKey);
+    if (idx >= 0) {
+        if (providerFilter_->currentIndex() == idx) {
+            updateProviderBanner();
+            applyFiltersAndRender();
+        } else {
+            providerFilter_->setCurrentIndex(idx);
+        }
+    }
+}
+
+void MarketplacePage::updateGuidedPanels()
+{
+    const QString selProvider = providerFilter_ ? providerFilter_->currentData().toString() : QString{};
+    const auto cfg = service_.loadConfig();
+    if (curseForgeSetupPanel_) {
+        const bool showCf = selProvider == QStringLiteral("curseforge") && cfg.curseForgeApiKey.trimmed().isEmpty();
+        curseForgeSetupPanel_->setVisible(showCf);
+    }
+    if (playFabSetupPanel_) {
+        const bool isDefaultPf = cfg.playFabEndpoint.trimmed().isEmpty()
+            || cfg.playFabEndpoint.contains(QStringLiteral("playfabapi.com"), Qt::CaseInsensitive);
+        const bool showPf = selProvider == QStringLiteral("marketplace")
+            && cfg.playFabEntityToken.trimmed().isEmpty() && isDefaultPf;
+        playFabSetupPanel_->setVisible(showPf);
+    }
+}
+
 void MarketplacePage::updateProviderBanner()
 {
+    updateGuidedPanels();
     const QString selProvider = providerFilter_->currentData().toString();
     QStringList alerts;
     NoticeTone worst = NoticeTone::Info;
@@ -602,9 +897,41 @@ bool MarketplacePage::inDetailView() const
 
 void MarketplacePage::rebuildCards()
 {
+    const auto *server = manager_.active();
+    const ServerDefinition *def = server ? &server->definition() : nullptr;
+    const int targetCols = responsiveColumns();
+    const bool offline = service_.loadConfig().offlineMode;
+
+    const QString renderSig = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10")
+        .arg(def ? def->id : QString{})
+        .arg(installedSnapshotGen_)
+        .arg(searching_ ? 1 : 0)
+        .arg(currentPage_)
+        .arg(targetCols)
+        .arg(filtered_.size())
+        .arg(offline ? 1 : 0)
+        .arg(theme_.background.rgb(), 0, 16)
+        .arg(theme_.accent.rgb(), 0, 16)
+        .arg(animated_ ? 1 : 0)
+        + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7")
+            .arg(searchEdit_->text())
+            .arg(providerFilter_->currentIndex())
+            .arg(kindFilter_->currentIndex())
+            .arg(categoryFilter_->currentIndex())
+            .arg(sortCombo_->currentIndex())
+            .arg(compatibleOnly_->isChecked() ? 1 : 0)
+            .arg(installedOnly_->isChecked() ? 1 : 0);
+    if (!renderSig.isEmpty() && renderSig == lastRenderSignature_)
+        return;
+    lastRenderSignature_ = renderSig;
+
+    cardsHost_->setUpdatesEnabled(false);
+
     while (QLayoutItem *child = cardsGrid_->takeAt(0)) {
-        if (auto *w = child->widget())
+        if (auto *w = child->widget()) {
+            w->hide();
             w->deleteLater();
+        }
         delete child;
     }
 
@@ -622,68 +949,99 @@ void MarketplacePage::rebuildCards()
     prevPageBtn_->setEnabled(currentPage_ > 0);
     nextPageBtn_->setEnabled(end < total);
 
-    emptyState_->setVisible(total == 0);
-    if (total == 0) {
-        cardsHost_->setMinimumHeight(0);
+    const bool showSkeleton = searching_ && total == 0;
+    emptyState_->setVisible(total == 0 && !showSkeleton);
+    columns_ = targetCols;
+
+    if (showSkeleton) {
+        for (int i = 0; i < columns_; ++i) {
+            auto *skel = new QFrame(cardsHost_);
+            skel->setObjectName("marketplaceCard");
+            skel->setProperty("marketplaceCard", true);
+            skel->setMinimumHeight(188);
+            auto *sl = new QVBoxLayout(skel);
+            sl->setContentsMargins(14, 12, 14, 12);
+            sl->setSpacing(8);
+            sl->addWidget(label(tr("Loading marketplace catalog…"), "section", skel));
+            sl->addWidget(label(tr("Fetching provider metadata in the background while your workspace stays interactive."), "caption", skel));
+            sl->addStretch();
+            cardsGrid_->addWidget(skel, 0, i);
+        }
+        for (int c = 0; c < columns_; ++c)
+            cardsGrid_->setColumnStretch(c, 1);
+        cardsGrid_->invalidate();
         cardsHost_->updateGeometry();
+        cardsHost_->setUpdatesEnabled(true);
         return;
     }
 
-    columns_ = responsiveColumns();
-    const auto *server = manager_.active();
-    const ServerDefinition *def = server ? &server->definition() : nullptr;
-    const bool offline = service_.loadConfig().offlineMode;
+    if (total == 0) {
+        cardsHost_->setMinimumHeight(0);
+        cardsHost_->updateGeometry();
+        cardsHost_->setUpdatesEnabled(true);
+        return;
+    }
 
     for (int i = start; i < end; ++i) {
         const auto &item = filtered_.at(i);
-        const MarketplaceRelease *firstRel = item.releases.isEmpty() ? nullptr : &item.releases.first();
+        const int bestRelIdx = selectBestCompatibleRelease(item, def, installedPackageIds_);
+        const MarketplaceRelease *firstRel = bestRelIdx >= 0 ? &item.releases.at(bestRelIdx) : nullptr;
         const auto compat = evaluateCompatibility(item, firstRel, def, installedPackageIds_);
         const auto inst = matchInstalledContent(item, def, receipts_, pluginVersions_, packVersions_, lipVersions_);
 
-        auto *card = new QFrame;
+        auto *card = new QFrame(cardsHost_);
         card->setObjectName("marketplaceCard");
         card->setProperty("marketplaceCard", true);
         card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-        card->setMinimumHeight(188);
+        card->setMinimumHeight(236);
         auto *cardLayout = new QVBoxLayout(card);
         cardLayout->setContentsMargins(14, 12, 14, 12);
         cardLayout->setSpacing(8);
 
-        auto *head = new QHBoxLayout;
-        head->setSpacing(10);
-        auto *thumb = label({});
-        thumb->setFixedSize(44, 44);
+        auto *banner = new QFrame(card);
+        banner->setFixedHeight(78);
+        banner->setStyleSheet(QStringLiteral("background: rgba(128,128,128,0.08); border-radius: 8px;"));
+        auto *bannerLay = new QHBoxLayout(banner);
+        bannerLay->setContentsMargins(10, 6, 10, 6);
+        bannerLay->setSpacing(10);
+
+        auto *thumb = label({}, nullptr, banner);
+        thumb->setFixedSize(64, 64);
         thumb->setAlignment(Qt::AlignCenter);
-        const QPixmap fallbackPix = interfaceIcon("plugins", theme_.accent).pixmap(QSize(28, 28), devicePixelRatioF());
+        const QPixmap fallbackPix = interfaceIcon(
+            item.provider == ProviderId::GitHubReleases ? "download" : "plugins", theme_.accent)
+            .pixmap(QSize(34, 34), devicePixelRatioF());
         thumb->setPixmap(fallbackPix);
         if (item.thumbnailUrl.isValid()) {
             const QPointer<QLabel> thumbGuard(thumb);
             service_.thumbnailCache().fetch(item.thumbnailUrl, offline, [thumbGuard](const QPixmap &pix) {
                 if (thumbGuard && !pix.isNull())
-                    thumbGuard->setPixmap(pix.scaled(44, 44, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+                    thumbGuard->setPixmap(pix.scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation));
             });
         }
-        head->addWidget(thumb, 0, Qt::AlignTop);
+        bannerLay->addWidget(thumb, 0, Qt::AlignVCenter);
 
         auto *metaCol = new QVBoxLayout;
-        metaCol->setSpacing(2);
-        auto *titleLbl = label(item.title, "section");
+        metaCol->setSpacing(3);
+        auto *titleLbl = label(item.title, "section", banner);
         titleLbl->setWordWrap(true);
         metaCol->addWidget(titleLbl);
         const QString authorText = item.author.isEmpty() ? providerDisplayName(item.provider)
             : QString("%1 · %2").arg(item.author, providerDisplayName(item.provider));
-        metaCol->addWidget(label(authorText, "caption"));
-        head->addLayout(metaCol, 1);
-        cardLayout->addLayout(head);
+        metaCol->addWidget(label(authorText, "caption", banner));
+        metaCol->addStretch();
+        bannerLay->addLayout(metaCol, 1);
+        cardLayout->addWidget(banner);
 
-        auto *descLbl = label(item.summary.left(180), "caption");
+        auto *descLbl = label(item.summary.left(180), "caption", card);
         descLbl->setWordWrap(true);
         cardLayout->addWidget(descLbl);
 
         auto *badgeRow = new QHBoxLayout;
         badgeRow->setSpacing(5);
-        auto *kindBadge = new StatusBadge(contentKindLabel(item.kind), NoticeTone::Muted);
-        auto *compatBadge = new StatusBadge(compat.badgeText, compatibilityTone(compat.status));
+        auto *kindBadge = new StatusBadge(contentKindLabel(item.kind), NoticeTone::Muted, card);
+        auto *compatBadge = new StatusBadge(compat.badgeText, compatibilityTone(compat.status), card);
+        compatBadge->setToolTip(compat.reason);
         kindBadge->setAppearance(theme_);
         compatBadge->setAppearance(theme_);
         badgeRow->addWidget(kindBadge);
@@ -691,7 +1049,7 @@ void MarketplacePage::rebuildCards()
         if (inst.installed) {
             auto *instBadge = new StatusBadge(inst.updateAvailable ? tr("Update %1").arg(inst.availableVersion)
                                                                    : tr("Installed"),
-                                              inst.updateAvailable ? NoticeTone::Warning : NoticeTone::Accent);
+                                              inst.updateAvailable ? NoticeTone::Warning : NoticeTone::Accent, card);
             instBadge->setAppearance(theme_);
             badgeRow->addWidget(instBadge);
         }
@@ -704,7 +1062,7 @@ void MarketplacePage::rebuildCards()
         if (item.downloadCount >= 0) stats << tr("%1 downloads").arg(formatDownloads(item.downloadCount));
         if (firstRel && firstRel->fileSizeBytes > 0) stats << formatBytes(quint64(firstRel->fileSizeBytes));
         if (!stats.isEmpty())
-            cardLayout->addWidget(label(stats.join(QStringLiteral(" · ")), "muted"));
+            cardLayout->addWidget(label(stats.join(QStringLiteral(" · ")), "muted", card));
 
         auto *actions = new QHBoxLayout;
         actions->setSpacing(6);
@@ -754,18 +1112,23 @@ void MarketplacePage::rebuildCards()
         hostLayout->activate();
     }
     cardsHost_->updateGeometry();
+    cardsHost_->setUpdatesEnabled(true);
 }
 
 void MarketplacePage::openDetails(const MarketplaceListing &listing)
 {
+    if (cardsScroll_ && cardsScroll_->verticalScrollBar())
+        catalogScrollPos_ = cardsScroll_->verticalScrollBar()->value();
     activeDetail_ = listing;
     stack_->setCurrentWidget(detailView_);
-    renderDetails();
-    if (listing.provider == ProviderId::LeviMc || listing.provider == ProviderId::Bedrinth)
+    renderDetails(true);
+    if (listing.provider == ProviderId::LeviMc || listing.provider == ProviderId::Bedrinth
+        || listing.provider == ProviderId::CurseForge || listing.provider == ProviderId::OfficialMarketplace) {
         service_.loadDetails(listing);
+    }
 }
 
-void MarketplacePage::renderDetails()
+void MarketplacePage::renderDetails(bool selectBestRelease)
 {
     const auto &l = activeDetail_;
     const auto *server = manager_.active();
@@ -792,6 +1155,7 @@ void MarketplacePage::renderDetails()
     detailProviderBadge_->setBadge(providerDisplayName(l.provider), NoticeTone::Info);
     detailProviderBadge_->setAppearance(theme_);
 
+    int selectedRelIdx = releaseCombo_->currentIndex();
     {
         const QSignalBlocker block(releaseCombo_);
         releaseCombo_->clear();
@@ -803,9 +1167,17 @@ void MarketplacePage::renderDetails()
                 labelText += tr(" (prerelease)");
             releaseCombo_->addItem(labelText, rel.id);
         }
+        if (!l.releases.isEmpty()) {
+            if (selectBestRelease || selectedRelIdx < 0 || selectedRelIdx >= l.releases.size())
+                selectedRelIdx = qMax(0, selectBestCompatibleRelease(l, def, installedPackageIds_));
+            releaseCombo_->setCurrentIndex(selectedRelIdx);
+        } else {
+            selectedRelIdx = -1;
+        }
     }
 
-    const MarketplaceRelease *rel = l.releases.isEmpty() ? nullptr : &l.releases.first();
+    const MarketplaceRelease *rel = (selectedRelIdx >= 0 && selectedRelIdx < l.releases.size())
+        ? &l.releases.at(selectedRelIdx) : nullptr;
     const auto compat = evaluateCompatibility(l, rel, def, installedPackageIds_);
     detailCompatBadge_->setBadge(compat.badgeText, compatibilityTone(compat.status));
     detailCompatBadge_->setAppearance(theme_);
@@ -825,7 +1197,58 @@ void MarketplacePage::renderDetails()
     detailNotice_->setAppearance(theme_, animated_);
     detailNotice_->show();
 
+    if (detailCompatInfo_) {
+        const QString serverVer = def && !def->minecraft.isEmpty() ? def->minecraft : tr("Unknown");
+        const QString loaderName = !def ? tr("None selected")
+            : !def->leviLamina.isEmpty() ? tr("LeviLamina %1").arg(def->leviLamina)
+            : !def->endstone.isEmpty() ? tr("Endstone %1").arg(def->endstone)
+            : tr("Bedrock Dedicated Server");
+        const QString minV = rel && !rel->minBedrockVersion.isEmpty() ? rel->minBedrockVersion : l.minBedrockVersion;
+        const QString maxV = rel && !rel->maxBedrockVersion.isEmpty() ? rel->maxBedrockVersion : l.maxBedrockVersion;
+        const QStringList tested = rel && !rel->bedrockVersions.isEmpty() ? rel->bedrockVersions : l.supportedBedrockVersions;
+        const QString nextAction = !compat.installable
+            ? (rel && rel->downloadMode == DownloadMode::ExternalBrowserOnly
+                ? tr("Open Provider Website, download the package, and import it in Add-on Manager.")
+                : tr("Select a compatible release candidate or matching server loader."))
+            : (compat.status == CompatibilityStatus::RequiresExperimental
+                ? tr("Download & Install, then enable matching Experimental / Beta APIs in Configuration if needed.")
+                : tr("Safe to proceed with Download & Install or local Add-on Manager inspection."));
+        QStringList reviewLines{
+            tr("Installed BDS Version: %1").arg(serverVer),
+            tr("Selected Server Loader: %1").arg(loaderName),
+            tr("Content Type: %1").arg(contentKindLabel(l.kind)),
+            tr("Minimum Engine Version: %1%2").arg(minV.isEmpty() ? tr("Unspecified") : minV,
+                maxV.isEmpty() ? QString{} : tr(" · Max: %1").arg(maxV)),
+            tr("Provider Tested Versions: %1").arg(tested.isEmpty() ? tr("Unspecified") : tested.join(", ")),
+            tr("Assessment Reason: %1").arg(compat.reason),
+            tr("Recommended Action: %1").arg(nextAction)
+        };
+        detailCompatInfo_->setText(reviewLines.join('\n'));
+    }
+
     detailDescription_->setPlainText(l.fullDescription.isEmpty() ? l.summary : l.fullDescription);
+    if (screenshotsContainer_ && screenshotsLayout_) {
+        while (QLayoutItem *child = screenshotsLayout_->takeAt(0)) {
+            if (auto *w = child->widget()) w->deleteLater();
+            delete child;
+        }
+        const int shotCount = qMin(4, l.screenshotUrls.size());
+        screenshotsContainer_->setVisible(shotCount > 0);
+        const bool offline = service_.loadConfig().offlineMode;
+        for (int i = 0; i < shotCount; ++i) {
+            auto *shotLbl = label({}, nullptr, screenshotsContainer_);
+            shotLbl->setFixedSize(160, 90);
+            shotLbl->setAlignment(Qt::AlignCenter);
+            shotLbl->setStyleSheet(QStringLiteral("background: rgba(128,128,128,0.10); border-radius: 6px;"));
+            screenshotsLayout_->addWidget(shotLbl);
+            const QPointer<QLabel> guard(shotLbl);
+            service_.thumbnailCache().fetch(l.screenshotUrls.at(i), offline, [guard](const QPixmap &pix) {
+                if (guard && !pix.isNull())
+                    guard->setPixmap(pix.scaled(160, 90, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            });
+        }
+        screenshotsLayout_->addStretch();
+    }
     if (rel) {
         const QString shaText = rel->publisherSha256.isEmpty()
             ? tr("Publisher SHA-256 not provided")
@@ -854,13 +1277,13 @@ void MarketplacePage::renderDetails()
             else if (d.state == DependencyState::Missing || d.state == DependencyState::OptionalMissing) dTone = NoticeTone::Warning;
             else dTone = NoticeTone::Error;
 
-            auto *row = new QWidget;
+            auto *row = new QWidget(depsContainer_);
             auto *hl = new QHBoxLayout(row);
             hl->setContentsMargins(0, 2, 0, 2);
-            auto *badge = new StatusBadge(d.name, dTone);
+            auto *badge = new StatusBadge(d.name, dTone, row);
             badge->setAppearance(theme_);
             hl->addWidget(badge);
-            hl->addWidget(label(QString("%1 %2").arg(d.requiredVersion, d.note).trimmed(), "caption"), 1);
+            hl->addWidget(label(QString("%1 %2").arg(d.requiredVersion, d.note).trimmed(), "caption", row), 1);
             depsLayout_->addWidget(row);
         }
     }
@@ -1007,7 +1430,11 @@ void MarketplacePage::installSelectedRelease()
             receipt.installedAt = QDateTime::currentDateTimeUtc();
             recordProvenanceReceipt(destDef.directory, receipt);
 
-            refreshInstalledSnapshot();
+            inventory_->invalidate(destDef.id);
+            const QJsonArray destCompanion = (destServer && destServer->companion().supports("plugins"))
+                ? destServer->companion().plugins() : QJsonArray{};
+            inventory_->requestRefresh(destDef, destCompanion, true);
+            refreshInstalledSnapshot(false);
             applyFiltersAndRender();
             if (stack_->currentWidget() == detailView_)
                 renderDetails();
@@ -1070,6 +1497,15 @@ void MarketplacePage::openSettingsDialog()
     ghToken->setPlaceholderText(tr("Optional GitHub Personal Access Token (higher rate limit)"));
     form->addRow(tr("GitHub PAT"), ghToken);
 
+    auto *pfEndpoint = new QLineEdit(cfg.playFabEndpoint);
+    pfEndpoint->setPlaceholderText(QStringLiteral("https://20ca2.playfabapi.com"));
+    form->addRow(tr("PlayFab endpoint"), pfEndpoint);
+
+    auto *pfToken = new QLineEdit(cfg.playFabEntityToken);
+    pfToken->setEchoMode(QLineEdit::Password);
+    pfToken->setPlaceholderText(tr("Optional PlayFab X-EntityToken for Marketplace SearchItems"));
+    form->addRow(tr("PlayFab X-EntityToken"), pfToken);
+
     auto *expirySpin = new QSpinBox;
     expirySpin->setRange(1, 30);
     expirySpin->setValue(service_.metadataCache().expiryDays());
@@ -1103,6 +1539,8 @@ void MarketplacePage::openSettingsDialog()
     cfg.offlineMode = offlineBox->isChecked();
     cfg.curseForgeApiKey = cfKey->text();
     cfg.githubToken = ghToken->text();
+    cfg.playFabEndpoint = pfEndpoint->text().trimmed();
+    cfg.playFabEntityToken = pfToken->text().trimmed();
     service_.saveConfig(cfg);
     service_.metadataCache().setExpiryDays(expirySpin->value());
     service_.metadataCache().setMaxDiskBytes(qint64(cacheMbSpin->value()) * 1024 * 1024);
@@ -1114,12 +1552,22 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
 {
     theme_ = theme;
     animated_ = animated;
+    lastRenderSignature_.clear();
     for (auto *btn : {refreshBtn_, addRepoBtn_, downloadsBtn_, settingsBtn_, backBtn_,
-                      primaryInstallBtn_, openProviderBtn_, importFallbackBtn_}) {
+                      primaryInstallBtn_, openProviderBtn_, importFallbackBtn_,
+                      cfTestKeyBtn_, cfSaveKeyBtn_, cfGetKeyBtn_,
+                      playFabTestBtn_, playFabSaveBtn_, playFabOpenBtn_, playFabImportBtn_}) {
         if (btn) btn->setAppearance(theme, animated);
+    }
+    for (auto *pill : providerPills_) {
+        if (pill) pill->setAppearance(theme, animated);
+    }
+    for (auto *pill : categoryPills_) {
+        if (pill) pill->setAppearance(theme, animated);
     }
     if (providerNotice_) providerNotice_->setAppearance(theme, animated);
     if (detailNotice_) detailNotice_->setAppearance(theme, animated);
+    if (detailCompatSection_) detailCompatSection_->setAppearance(theme);
     if (emptyState_) emptyState_->setAppearance(theme, animated);
     if (detailProviderBadge_) detailProviderBadge_->setAppearance(theme);
     if (detailCompatBadge_) detailCompatBadge_->setAppearance(theme);
@@ -1131,7 +1579,7 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
 void MarketplacePage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    refreshInstalledSnapshot();
+    refreshInstalledSnapshot(true);
     if (!initialLoaded_) {
         initialLoaded_ = true;
         refresh(false);

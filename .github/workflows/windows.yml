@@ -280,6 +280,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path preview | Out-Null
           Copy-Item build/msvc/Release/EndstoneManager.exe preview/
+          Copy-Item build/msvc/Release/EndstoneManagerUpdater.exe preview/
           ./installer/copy-notices.ps1 -Destination preview
           if (!(Test-Path preview/sbom -PathType Container)) { throw 'The Qt supplier SBOM is missing.' }
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations --no-compiler-runtime --no-ffmpeg --exclude-plugins ffmpegmediaplugin preview/EndstoneManager.exe

@@ -3,6 +3,7 @@
 #include "content/Plugins.hpp"
 #include "marketplace/MarketplaceModels.hpp"
 #include "services/CompanionInstaller.hpp"
+#include "services/ExtensionRegistry.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "services/ServerInstaller.hpp"
 
@@ -36,6 +37,27 @@ QString updateCategoryLabel(UpdateCategory category)
     case UpdateCategory::LipMod: return trU("Lip Mod");
     case UpdateCategory::Plugin: return trU("Plugin");
     case UpdateCategory::MarketplaceAddon: return trU("Marketplace Add-on");
+    case UpdateCategory::BundledExtension: return trU("Bundled Extension");
+    }
+    return {};
+}
+
+QString updateStatusLabel(UpdateStatus status)
+{
+    switch (status) {
+    case UpdateStatus::Checking: return trU("Checking");
+    case UpdateStatus::UpToDate: return trU("Up to date");
+    case UpdateStatus::UpdateAvailable: return trU("Update available");
+    case UpdateStatus::Downloading: return trU("Downloading");
+    case UpdateStatus::Verifying: return trU("Verifying");
+    case UpdateStatus::ReadyToInstall: return trU("Ready to install");
+    case UpdateStatus::Installing: return trU("Installing");
+    case UpdateStatus::RestartRequired: return trU("Restart required");
+    case UpdateStatus::IncompatibleUpdate: return trU("Incompatible update");
+    case UpdateStatus::UpdateFailed: return trU("Update failed");
+    case UpdateStatus::Offline: return trU("Offline");
+    case UpdateStatus::VersionUnknown: return trU("Version unknown");
+    case UpdateStatus::NotInstalled: return trU("Not installed");
     }
     return {};
 }
@@ -57,12 +79,22 @@ QList<UpdateEntry> inspectServerUpdates(
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = QStringLiteral("Endstone Manager");
         e.installedVersion = managerInstalled;
-        e.availableVersion = remoteManagerVersion.isEmpty() ? managerInstalled : remoteManagerVersion;
-        e.updateAvailable = versionNewer(e.installedVersion, e.availableVersion);
+        e.latestVerifiedVersion = managerInstalled;
+        e.availableVersion = remoteManagerVersion.isEmpty() ? QStringLiteral("Unchecked") : remoteManagerVersion;
+        e.latestUpstreamVersion = remoteManagerVersion;
+        e.latestCompatibleVersion = remoteManagerVersion;
+        e.updateAvailable = !remoteManagerVersion.isEmpty() && versionNewer(e.installedVersion, e.availableVersion);
+        e.status = remoteManagerVersion.isEmpty()
+            ? UpdateStatus::VersionUnknown
+            : (e.updateAvailable ? UpdateStatus::UpdateAvailable : UpdateStatus::UpToDate);
+        e.statusReason = remoteManagerVersion.isEmpty()
+            ? trU("Remote upstream releases have not been fetched yet.")
+            : (e.updateAvailable ? trU("Newer official release available.") : trU("Matches upstream release."));
         e.compatibility = trU("Apache-2.0 native Qt 6 release");
         e.changelogSummary = e.updateAvailable
             ? trU("Newer verified GitHub release available; inspect release notes before updating.")
             : trU("Check online GitHub Releases for newer packages.");
+        e.releaseUrl = QUrl(QStringLiteral("https://github.com/BuilderH7X/endstone-manager/releases"));
         e.checksumAvailable = true;
         e.restartRequired = true;
         out.append(e);
@@ -75,12 +107,19 @@ QList<UpdateEntry> inspectServerUpdates(
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = QStringLiteral("Bedrock Dedicated Server");
         e.installedVersion = server.minecraft.isEmpty() ? trU("Unknown") : server.minecraft;
-        e.availableVersion = !server.leviLamina.isEmpty() ? QStringLiteral("1.26.60.6") : recommended.minecraft;
-        e.updateAvailable = !server.minecraft.isEmpty() && versionNewer(server.minecraft, e.availableVersion);
+        const QString pinnedTarget = !server.leviLamina.isEmpty() ? QStringLiteral("1.26.60.6") : recommended.minecraft;
+        e.latestVerifiedVersion = pinnedTarget;
+        e.latestCompatibleVersion = pinnedTarget;
+        e.availableVersion = pinnedTarget;
+        e.updateAvailable = !server.minecraft.isEmpty() && versionNewer(server.minecraft, pinnedTarget);
+        e.status = server.minecraft.isEmpty() ? UpdateStatus::VersionUnknown : UpdateStatus::VersionUnknown;
+        e.statusReason = trU("Refresh upstream Microsoft BDS links to discover newer server builds.");
         e.compatibility = !server.leviLamina.isEmpty()
-            ? trU("Pinned to LeviLamina 26.60.14 runtime")
-            : trU("Matched to verified Endstone %1").arg(recommended.version);
+            ? trU("Pinned reference: LeviLamina 26.60.14 runtime")
+            : trU("Verified reference: Endstone %1 (%2)").arg(recommended.version, recommended.minecraft);
         e.changelogSummary = trU("Back up worlds before upgrading Bedrock binaries.");
+        e.serverId = server.id;
+        e.serverName = server.name;
         out.append(e);
     }
 
@@ -91,23 +130,35 @@ QList<UpdateEntry> inspectServerUpdates(
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = QStringLiteral("LeviLamina");
         e.installedVersion = server.leviLamina;
+        e.latestVerifiedVersion = QStringLiteral("26.60.14");
+        e.latestCompatibleVersion = QStringLiteral("26.60.14");
         e.availableVersion = QStringLiteral("26.60.14");
         e.updateAvailable = versionNewer(e.installedVersion, e.availableVersion);
+        e.status = UpdateStatus::VersionUnknown;
+        e.statusReason = trU("Check LiteLDev/LeviLamina releases for upstream builds.");
         e.compatibility = trU("Windows x64 native runtime");
         e.changelogSummary = trU("Review LeviLamina & Lip dependencies before applying updates.");
         e.checksumAvailable = false;
+        e.serverId = server.id;
+        e.serverName = server.name;
         out.append(e);
     } else {
         UpdateEntry e;
         e.category = UpdateCategory::EndstoneRuntime;
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = QStringLiteral("Endstone");
-        e.installedVersion = server.endstone.isEmpty() ? trU("Unavailable") : server.endstone;
+        e.installedVersion = server.endstone.isEmpty() ? trU("Not installed") : server.endstone;
+        e.latestVerifiedVersion = recommended.version;
+        e.latestCompatibleVersion = recommended.version;
         e.availableVersion = recommended.version;
-        e.updateAvailable = !server.endstone.isEmpty() && versionNewer(server.endstone, e.availableVersion);
-        e.compatibility = trU("Tested with Bedrock %1").arg(recommended.minecraft);
-        e.changelogSummary = trU("Reviewed pip/bundle runtime update; stop server first.");
+        e.updateAvailable = !server.endstone.isEmpty() && versionNewer(server.endstone, recommended.version);
+        e.status = server.endstone.isEmpty() ? UpdateStatus::NotInstalled : UpdateStatus::VersionUnknown;
+        e.statusReason = trU("Check EndstoneMC GitHub & PyPI upstream for newer releases.");
+        e.compatibility = trU("Verified reference: Bedrock %1").arg(recommended.minecraft);
+        e.changelogSummary = trU("Reviewed pip/bundle runtime update; stop server and verify backup first.");
         e.checksumAvailable = true;
+        e.serverId = server.id;
+        e.serverName = server.name;
         out.append(e);
     }
 
@@ -122,11 +173,18 @@ QList<UpdateEntry> inspectServerUpdates(
         e.installedVersion = compVerified
             ? QStringLiteral("0.7.0 (%1)").arg(QString::fromLatin1(companionSdk))
             : companionInstallationStatus(comp);
-        e.availableVersion = QStringLiteral("0.7.0 (%1)").arg(QString::fromLatin1(companionSdk));
+        e.latestVerifiedVersion = QStringLiteral("0.7.0 (%1)").arg(QString::fromLatin1(companionSdk));
+        e.latestCompatibleVersion = e.latestVerifiedVersion;
+        e.availableVersion = e.latestVerifiedVersion;
         e.updateAvailable = !compVerified;
+        e.status = comp == CompanionInstallation::Missing
+            ? UpdateStatus::NotInstalled
+            : (compVerified ? UpdateStatus::UpToDate : UpdateStatus::UpdateAvailable);
         e.compatibility = companionInstallationStatus(comp);
         e.changelogSummary = trU("Provides Protocol v1/v2 IPC telemetry, player admin, and command metadata.");
         e.checksumAvailable = true;
+        e.serverId = server.id;
+        e.serverName = server.name;
         out.append(e);
 
         // 5. Endstone Optimizer
@@ -134,14 +192,20 @@ QList<UpdateEntry> inspectServerUpdates(
         opt.category = UpdateCategory::EndstoneOptimizer;
         opt.categoryLabel = updateCategoryLabel(opt.category);
         opt.itemName = QStringLiteral("Endstone Optimizer");
-        opt.installedVersion = optimizerBinaryPresent(server) ? trU("Present") : trU("Not installed");
+        const bool present = optimizerBinaryPresent(server);
+        opt.installedVersion = present ? trU("Installed") : trU("Not installed");
+        opt.latestVerifiedVersion = QStringLiteral("1.0.0");
+        opt.latestCompatibleVersion = optimizerRuntimeSupported(server) ? QStringLiteral("1.0.0") : QString{};
         opt.availableVersion = QStringLiteral("v1.0.0");
-        opt.updateAvailable = !optimizerBinaryPresent(server);
+        opt.updateAvailable = !present && optimizerRuntimeSupported(server);
+        opt.status = present ? UpdateStatus::VersionUnknown : UpdateStatus::NotInstalled;
         opt.compatibility = optimizerRuntimeSupported(server)
             ? trU("Compatible with Endstone 0.11.17 / BDS 26.70")
             : trU("Requires Endstone 0.11.17 / BDS 26.70");
         opt.changelogSummary = trU("Official companion C++ optimization & telemetry plugin (GitHub SHA-256 verified).");
         opt.checksumAvailable = true;
+        opt.serverId = server.id;
+        opt.serverName = server.name;
         out.append(opt);
     }
 
@@ -153,8 +217,11 @@ QList<UpdateEntry> inspectServerUpdates(
         e.itemName = lip.spec;
         e.installedVersion = lip.version;
         e.availableVersion = trU("Review via Lip dry-run");
+        e.status = UpdateStatus::VersionUnknown;
         e.compatibility = lip.lockedCore ? trU("Core protected package") : trU("LeviLamina Lip package");
         e.changelogSummary = trU("Preview upstream Lip changes before updating.");
+        e.serverId = server.id;
+        e.serverName = server.name;
         out.append(e);
     }
 
@@ -166,11 +233,14 @@ QList<UpdateEntry> inspectServerUpdates(
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = p.name;
         e.installedVersion = p.version.isEmpty() ? trU("Unknown") : p.version;
-        e.availableVersion = p.source.isEmpty() ? trU("Manual check") : trU("Check provider");
+        e.availableVersion = p.source.isEmpty() ? trU("Manual check") : trU("Refresh Marketplace");
+        e.status = UpdateStatus::VersionUnknown;
         e.compatibility = p.error.isEmpty() ? p.compatibility : p.error;
         e.changelogSummary = p.description.left(120);
         e.dependencies = p.requiresPlugins;
         e.downloadBytes = p.size;
+        e.serverId = server.id;
+        e.serverName = server.name;
         out.append(e);
     }
 
@@ -183,13 +253,35 @@ QList<UpdateEntry> inspectServerUpdates(
             e.categoryLabel = updateCategoryLabel(e.category);
             e.itemName = r.title.isEmpty() ? r.manifestUuid : r.title;
             e.installedVersion = r.version.isEmpty() ? trU("Installed") : r.version;
-            e.availableVersion = r.providerKey == "github" || r.providerKey == "levimc"
+            e.availableVersion = r.providerKey == "github" || r.providerKey == "levimc" || r.providerKey == "mcpedl"
                 ? trU("Refresh Marketplace") : trU("Manual provider check");
+            e.status = UpdateStatus::VersionUnknown;
             e.compatibility = r.providerKey;
             e.changelogSummary = trU("Receipt SHA-256 verified (%1)").arg(QString::fromLatin1(r.installedSha256.left(12)));
             e.checksumAvailable = !r.installedSha256.isEmpty();
+            e.serverId = server.id;
+            e.serverName = server.name;
             out.append(e);
         }
+    }
+
+    // 9. Bundled Extensions
+    for (const auto &desc : extensions::ExtensionRegistry::allDescriptors()) {
+        const auto st = extensions::ExtensionRegistry::evaluateState(desc.id, nullptr);
+        UpdateEntry e;
+        e.category = UpdateCategory::BundledExtension;
+        e.categoryLabel = updateCategoryLabel(e.category);
+        e.itemName = desc.title;
+        e.installedVersion = desc.version;
+        e.latestVerifiedVersion = desc.version;
+        e.latestCompatibleVersion = desc.version;
+        e.availableVersion = trU("Bundled with Manager");
+        e.status = st.enabled ? UpdateStatus::UpToDate : UpdateStatus::NotInstalled;
+        e.compatibility = desc.capabilitySummary;
+        e.changelogSummary = st.statusText.isEmpty() ? desc.summary : st.statusText;
+        e.restartRequired = false;
+        e.requiresReview = false;
+        out.append(e);
     }
 
     return out;

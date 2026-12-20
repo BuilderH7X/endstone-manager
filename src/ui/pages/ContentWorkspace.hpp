@@ -1,5 +1,7 @@
 #pragma once
 
+#include "content/ContentInventory.hpp"
+#include "services/ExtensionRegistry.hpp"
 #include "ui/themes/Theme.hpp"
 
 #include <QWidget>
@@ -32,8 +34,11 @@ public:
 
     bool busy() const;
     ImportPage *importPage() const { return import_; }
+    ContentPage *pluginsPage() const { return plugins_; }
+    ContentPage *addonsPage() const { return addons_; }
     LeviCataloguePage *cataloguePage() const { return catalogue_; }
     MarketplacePage *marketplacePage() const { return marketplace_; }
+    content::ContentInventoryService &inventory() { return inventory_; }
     void refreshExtensionStates();
 
     std::function<void()> openPerformance;
@@ -44,6 +49,7 @@ public:
 
 protected:
     void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     void switchTab(const QString &id);
@@ -55,6 +61,7 @@ private:
     QWidget *buildImportHost();
 
     ServerManager &manager_;
+    content::ContentInventoryService inventory_;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
 
@@ -80,13 +87,20 @@ private:
     ImportPage *import_ = nullptr;
 
     struct ExtensionWidgets {
+        extensions::ExtensionId id = extensions::ExtensionId::AddonManager;
         QString key;
         QString sectionId;
+        QString providerKey;
         StatusBadge *badge = nullptr;
         QLabel *status = nullptr;
-        ActionButton *change = nullptr;
-        ActionButton *remove = nullptr;
         ActionButton *open = nullptr;
+        ActionButton *change = nullptr;
+        ActionButton *settingsBtn = nullptr;
+        ActionButton *refreshBtn = nullptr;
+        ActionButton *clearCacheBtn = nullptr;
+        ActionButton *repairBtn = nullptr;
+        ActionButton *diagBtn = nullptr;
+        ActionButton *remove = nullptr;
     };
     QList<ExtensionWidgets> extWidgets_;
 };

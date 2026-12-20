@@ -8,27 +8,33 @@
 #include "ui/pages/LeviCataloguePage.hpp"
 #include "ui/pages/MarketplacePage.hpp"
 
+#include <QApplication>
+#include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QPlainTextEdit>
 #include <QScrollArea>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
 namespace {
-struct ExtensionMeta {
-    const char *key;
-    const char *objectSuffix;
-    const char *sectionId;
-    const char *title;
-    const char *description;
-};
-
-constexpr ExtensionMeta bundledExtensions[] = {
-    {"extensions/importCenter", "Import", "import", "Import Center",
-     "Reads selected local packages and writes reviewed content to a stopped managed server."},
-    {"extensions/leviCatalogue", "Catalogue", "marketplace", "LeviMC Catalogue",
-     "Reads the public LeviMC catalogue and stores a bounded offline copy on this device."}
-};
+NoticeTone healthTone(extensions::ExtensionHealth health)
+{
+    using H = extensions::ExtensionHealth;
+    switch (health) {
+    case H::Enabled: return NoticeTone::Accent;
+    case H::ExternalPortal:
+    case H::Offline: return NoticeTone::Info;
+    case H::AuthRequired:
+    case H::Unavailable: return NoticeTone::Warning;
+    case H::Failed: return NoticeTone::Error;
+    case H::Disabled:
+    default: return NoticeTone::Muted;
+    }
+}
 
 QString loaderDisplayName(const ServerDefinition &def)
 {
@@ -39,7 +45,7 @@ QString loaderDisplayName(const ServerDefinition &def)
 }
 
 ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
-    : QWidget(parent), manager_(manager)
+    : QWidget(parent), manager_(manager), inventory_(this)
 {
     setObjectName("pageRoot");
     setAttribute(Qt::WA_StyledBackground);
@@ -49,7 +55,7 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
     layout->setSpacing(10);
 
     header_ = new PageHeader(tr("Content"),
-        tr("Manage marketplace listings, server plugins or mods, add-ons, extensions and local imports."));
+        tr("Manage marketplace listings, server plugins or mods, add-ons, extensions and local imports."), this);
     importButton_ = new ActionButton(tr("Import Content"), "download", true);
     importButton_->setObjectName("importContentButton");
     importButton_->setToolTip(tr("Inspect and import a local world, add-on, or plugin package"));
@@ -57,7 +63,7 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
     header_->addAction(importButton_);
     layout->addWidget(header_);
 
-    tabs_ = new SectionTabs;
+    tabs_ = new SectionTabs(this);
     tabs_->setObjectName("contentSectionTabs");
     tabs_->addTab("marketplace", tr("Marketplace"), "search", tr("Browse server mods and marketplace content"));
     tabs_->addTab("plugins", tr("Plugins & Mods"), "plugins", tr("Manage Endstone plugins or LeviLamina mods"));
@@ -66,19 +72,19 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
     tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
     layout->addWidget(tabs_);
 
-    importBar_ = new QWidget;
+    importBar_ = new QWidget(this);
     auto *barLayout = new QHBoxLayout(importBar_);
     barLayout->setContentsMargins(0, 0, 0, 0);
     barLayout->setSpacing(8);
     backFromImport_ = new ActionButton(tr("Back to Content"), "chevron");
     barLayout->addWidget(backFromImport_);
-    barLayout->addWidget(label(tr("Contextual Import — drop or browse a local package for the active server"), "caption"));
+    barLayout->addWidget(label(tr("Contextual Import — drop or browse a local package for the active server"), "caption", importBar_));
     barLayout->addStretch();
     connect(backFromImport_, &QPushButton::clicked, this, [this] { openSection("plugins"); });
     importBar_->hide();
     layout->addWidget(importBar_);
 
-    stack_ = new QStackedWidget;
+    stack_ = new QStackedWidget(this);
     stack_->setObjectName("contentWorkspaceStack");
     layout->addWidget(stack_, 1);
 
@@ -99,12 +105,12 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
 
 QWidget *ContentWorkspace::buildMarketplaceHost()
 {
-    auto *host = new QWidget;
+    auto *host = new QWidget(stack_);
     auto *layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
 
-    loaderNotice_ = new InlineNotice(NoticeTone::Info);
+    loaderNotice_ = new InlineNotice(NoticeTone::Info, host);
     loaderNotice_->setObjectName("contentMarketplaceNotice");
     loaderNotice_->hide();
     layout->addWidget(loaderNotice_);
@@ -114,13 +120,13 @@ QWidget *ContentWorkspace::buildMarketplaceHost()
 
 QWidget *ContentWorkspace::buildImportHost()
 {
-    auto *host = new QWidget;
+    auto *host = new QWidget(stack_);
     auto *layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
     importDisabled_ = new EmptyState("download", tr("Import Center Disabled"),
-        tr("Enable the Import Center extension in Extensions to inspect and stage local .mcaddon, .mcpack, .mcworld and plugin files."));
+        tr("Enable the Import Center extension in Extensions to inspect and stage local .mcaddon, .mcpack, .mcworld and plugin files."), host);
     importDisabled_->setPrimaryAction(tr("Enable Import Center"), "extensions", [this] {
         applyExtensionState("extensions/importCenter", "enabled");
     });
@@ -130,62 +136,198 @@ QWidget *ContentWorkspace::buildImportHost()
 
 QWidget *ContentWorkspace::buildExtensionsView()
 {
-    auto *scroll = new QScrollArea;
+    auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->viewport()->setAutoFillBackground(false);
 
-    auto *center = new QWidget;
+    auto *center = new QWidget(scroll);
     center->setObjectName("pageRoot");
     center->setAttribute(Qt::WA_StyledBackground);
     auto *layout = new QVBoxLayout(center);
     layout->setContentsMargins(4, 6, 4, 12);
     layout->setSpacing(10);
 
-    auto *intro = label(tr("Bundled Manager extensions run inside this workspace and release resources when disabled."), "caption");
+    auto *intro = label(tr("Manage built-in content extensions and storefront providers. Each extension reports live readiness, authentication requirements, cache usage, repair tools, and diagnostics."), "caption", center);
     intro->setWordWrap(true);
     layout->addWidget(intro);
 
-    for (const auto &meta : bundledExtensions) {
-        auto *card = new ContentCard(tr(meta.title), tr(meta.description));
-        card->setMetadata(tr("Bundled extension 1.0 · Manager extension API %1 · Updates come with Endstone Manager")
-            .arg(ExtensionPage::interfaceVersion));
+    for (const auto &desc : extensions::ExtensionRegistry::allDescriptors()) {
+        auto *card = new ContentCard(desc.title, desc.summary, center);
+        card->setObjectName(QStringLiteral("extensionCard_%1").arg(desc.key));
+        card->setMetadata(QStringLiteral("%1 · Extension v%2 (API %3)")
+            .arg(desc.capabilitySummary, desc.version, QString::number(ExtensionPage::interfaceVersion)));
 
-        auto *badge = new StatusBadge({}, NoticeTone::Muted);
-        auto *status = label({}, "caption");
+        auto *badge = new StatusBadge({}, NoticeTone::Muted, card);
+        auto *status = label({}, "caption", card);
         status->setTextFormat(Qt::PlainText);
 
-        auto *open = new ActionButton(tr("Open"), "plugins");
+        auto *open = new ActionButton(tr("Open"), desc.iconName);
         auto *change = new ActionButton(tr("Enable"), {}, true);
-        auto *remove = new ActionButton(tr("Remove"));
-        change->setObjectName("change" + QString::fromLatin1(meta.objectSuffix) + "Extension");
-        remove->setObjectName("remove" + QString::fromLatin1(meta.objectSuffix) + "Extension");
+        auto *settingsBtn = new ActionButton(tr("Settings…"), "settings");
+        auto *refreshBtn = new ActionButton(tr("Refresh"), "restart");
+        auto *clearCacheBtn = new ActionButton(tr("Clear Cache"), "trash");
+        auto *repairBtn = new ActionButton(tr("Repair"), "reset");
+        auto *diagBtn = new ActionButton(tr("Diagnostics"), "info");
+        ActionButton *remove = nullptr;
 
+        if (desc.id == extensions::ExtensionId::AddonManager) {
+            change->setObjectName(QStringLiteral("changeImportExtension"));
+            remove = new ActionButton(tr("Remove"));
+            remove->setObjectName(QStringLiteral("removeImportExtension"));
+        } else if (desc.id == extensions::ExtensionId::LeviMc) {
+            change->setObjectName(QStringLiteral("changeCatalogueExtension"));
+            remove = new ActionButton(tr("Remove"));
+            remove->setObjectName(QStringLiteral("removeCatalogueExtension"));
+        } else {
+            change->setObjectName(QStringLiteral("changeExtension_%1").arg(desc.key));
+        }
+        open->setObjectName(QStringLiteral("openExtension_%1").arg(desc.key));
+        settingsBtn->setObjectName(QStringLiteral("settingsExtension_%1").arg(desc.key));
+        refreshBtn->setObjectName(QStringLiteral("refreshExtension_%1").arg(desc.key));
+        clearCacheBtn->setObjectName(QStringLiteral("clearCacheExtension_%1").arg(desc.key));
+        repairBtn->setObjectName(QStringLiteral("repairExtension_%1").arg(desc.key));
+        diagBtn->setObjectName(QStringLiteral("diagExtension_%1").arg(desc.key));
+
+        status->setWordWrap(true);
         card->addAction(badge);
         card->addAction(status);
-        card->addAction(open);
-        card->addAction(change);
-        card->addAction(remove);
+        if (auto *cardLayout = qobject_cast<QVBoxLayout *>(card->layout())) {
+            auto *btnBar = new QWidget(card);
+            auto *btnRow = new QHBoxLayout(btnBar);
+            btnRow->setContentsMargins(0, 4, 0, 0);
+            btnRow->setSpacing(6);
+            btnRow->addWidget(open);
+            btnRow->addWidget(change);
+            btnRow->addWidget(settingsBtn);
+            btnRow->addWidget(refreshBtn);
+            btnRow->addWidget(clearCacheBtn);
+            btnRow->addWidget(repairBtn);
+            btnRow->addWidget(diagBtn);
+            if (remove)
+                btnRow->addWidget(remove);
+            btnRow->addStretch();
+            cardLayout->addWidget(btnBar);
+        } else {
+            card->addAction(open);
+            card->addAction(change);
+            card->addAction(settingsBtn);
+            card->addAction(refreshBtn);
+            card->addAction(clearCacheBtn);
+            card->addAction(repairBtn);
+            card->addAction(diagBtn);
+            if (remove)
+                card->addAction(remove);
+        }
         layout->addWidget(card);
 
         ExtensionWidgets widgets;
-        widgets.key = QString::fromLatin1(meta.key);
-        widgets.sectionId = QString::fromLatin1(meta.sectionId);
+        widgets.id = desc.id;
+        widgets.key = desc.id == extensions::ExtensionId::AddonManager ? QStringLiteral("extensions/importCenter")
+                    : desc.id == extensions::ExtensionId::LeviMc ? QStringLiteral("extensions/leviCatalogue")
+                    : QStringLiteral("extensions/registry/%1").arg(desc.key);
+        widgets.sectionId = desc.targetSection;
+        widgets.providerKey = desc.providerKey;
         widgets.badge = badge;
         widgets.status = status;
         widgets.open = open;
         widgets.change = change;
+        widgets.settingsBtn = settingsBtn;
+        widgets.refreshBtn = refreshBtn;
+        widgets.clearCacheBtn = clearCacheBtn;
+        widgets.repairBtn = repairBtn;
+        widgets.diagBtn = diagBtn;
         widgets.remove = remove;
         extWidgets_.append(widgets);
 
-        connect(open, &QPushButton::clicked, this, [this, section = widgets.sectionId] { openSection(section); });
-        connect(change, &QPushButton::clicked, this, [this, key = widgets.key] {
-            const auto current = QSettings().value(key, "installed").toString();
-            applyExtensionState(key, current == "installed" ? QStringLiteral("enabled") : QStringLiteral("installed"));
+        connect(open, &QPushButton::clicked, this, [this, section = widgets.sectionId, prov = widgets.providerKey] {
+            openSection(section);
+            if (section == QStringLiteral("marketplace") && marketplace_ && !prov.isEmpty())
+                marketplace_->selectProvider(prov);
         });
-        connect(remove, &QPushButton::clicked, this, [this, key = widgets.key] {
-            applyExtensionState(key, QStringLiteral("removed"));
+        connect(change, &QPushButton::clicked, this, [this, id = desc.id, key = widgets.key] {
+            if (id == extensions::ExtensionId::AddonManager || id == extensions::ExtensionId::LeviMc) {
+                const QString defVal = extensions::ExtensionRegistry::descriptor(id).defaultEnabled
+                    ? QStringLiteral("enabled") : QStringLiteral("installed");
+                const auto current = QSettings().value(key, defVal).toString();
+                const bool turnOn = (current == QStringLiteral("installed"));
+                const QString next = current == QStringLiteral("removed") ? QStringLiteral("installed")
+                    : turnOn ? QStringLiteral("enabled") : QStringLiteral("installed");
+                applyExtensionState(key, next);
+            } else {
+                const bool currentlyEnabled = extensions::ExtensionRegistry::isEnabled(id);
+                extensions::ExtensionRegistry::setEnabled(id, !currentlyEnabled,
+                    marketplace_ ? &marketplace_->service() : nullptr);
+                refreshExtensionStates();
+                if (marketplace_) marketplace_->refresh(false);
+            }
         });
+        connect(settingsBtn, &QPushButton::clicked, this, [this, id = desc.id, section = widgets.sectionId, prov = widgets.providerKey] {
+            if (id == extensions::ExtensionId::AddonManager) {
+                openSection("import");
+                return;
+            }
+            openSection("marketplace");
+            if (marketplace_)
+                marketplace_->selectProvider(prov);
+        });
+        connect(refreshBtn, &QPushButton::clicked, this, [this, id = desc.id, prov = widgets.providerKey] {
+            if (id == extensions::ExtensionId::AddonManager) {
+                if (const auto *s = manager_.active())
+                    inventory_.invalidate(s->definition().id);
+                refreshExtensionStates();
+                if (notify) notify(tr("Add-on Manager inventory cache refreshed."));
+                return;
+            }
+            ensureSection("marketplace");
+            if (marketplace_) {
+                marketplace_->selectProvider(prov);
+                marketplace_->refresh(true);
+            }
+            refreshExtensionStates();
+        });
+        connect(clearCacheBtn, &QPushButton::clicked, this, [this, id = desc.id, title = desc.title] {
+            extensions::ExtensionRegistry::clearCache(id, marketplace_ ? &marketplace_->service() : nullptr);
+            if (id == extensions::ExtensionId::AddonManager) {
+                if (const auto *s = manager_.active())
+                    inventory_.invalidate(s->definition().id);
+            }
+            refreshExtensionStates();
+            if (notify) notify(tr("Cleared cache for %1.").arg(title));
+        });
+        connect(repairBtn, &QPushButton::clicked, this, [this, id = desc.id, title = desc.title] {
+            const QString msg = extensions::ExtensionRegistry::repair(id, marketplace_ ? &marketplace_->service() : nullptr);
+            refreshExtensionStates();
+            if (marketplace_) marketplace_->refresh(false);
+            if (notify) notify(tr("%1: %2").arg(title, msg));
+        });
+        connect(diagBtn, &QPushButton::clicked, this, [this, id = desc.id, title = desc.title] {
+            const QString report = extensions::ExtensionRegistry::diagnosticsReport(
+                id, marketplace_ ? &marketplace_->service() : nullptr);
+            QDialog dlg(this);
+            dlg.setObjectName("extensionDiagnosticsDialog");
+            dlg.setWindowTitle(tr("Extension Diagnostics — %1").arg(title));
+            dlg.resize(580, 420);
+            auto *dl = new QVBoxLayout(&dlg);
+            auto *view = new QPlainTextEdit(report, &dlg);
+            view->setReadOnly(true);
+            dl->addWidget(view, 1);
+            auto *bb = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+            auto *copyBtn = bb->addButton(tr("Copy Sanitized Report"), QDialogButtonBox::ActionRole);
+            connect(copyBtn, &QPushButton::clicked, &dlg, [report, copyBtn] {
+                if (auto *cb = QApplication::clipboard())
+                    cb->setText(report);
+                copyBtn->setText(tr("Copied"));
+            });
+            connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+            dl->addWidget(bb);
+            dlg.exec();
+        });
+        if (remove) {
+            connect(remove, &QPushButton::clicked, this, [this, key = widgets.key] {
+                applyExtensionState(key, QStringLiteral("removed"));
+            });
+        }
     }
     layout->addStretch();
     scroll->setWidget(center);
@@ -210,6 +352,8 @@ void ContentWorkspace::applyExtensionState(const QString &key, const QString &va
             import_->deleteLater();
             import_ = nullptr;
         }
+        QSettings().setValue(key, value);
+        QSettings().setValue(QStringLiteral("extensions/registry/addon-manager/enabled"), value == "enabled");
     } else if (key == "extensions/leviCatalogue") {
         if (value != "enabled" && catalogue_ && catalogue_->busy()) {
             for (const auto &item : extWidgets_) {
@@ -220,12 +364,14 @@ void ContentWorkspace::applyExtensionState(const QString &key, const QString &va
                                 "An extension state change was deferred during active work.");
             return;
         }
-        if (marketplace_)
-            marketplace_->service().setProviderEnabled(marketplace::ProviderId::LeviMc, value == "enabled");
+        QSettings().setValue(key, value);
+        extensions::ExtensionRegistry::setEnabled(extensions::ExtensionId::LeviMc, value == "enabled",
+                                                  marketplace_ ? &marketplace_->service() : nullptr);
+    } else {
+        QSettings().setValue(key, value);
     }
-    QSettings().setValue(key, value);
     Diagnostics::record(Diagnostics::Level::Info, Diagnostics::Area::Extensions, "EXT-002",
-                        "A bundled extension state changed.");
+                        "An extension state changed.");
     refreshExtensionStates();
     if (value == "enabled" && key == "extensions/importCenter" && !importBar_->isHidden()) {
         ensureSection("import");
@@ -237,26 +383,43 @@ void ContentWorkspace::applyExtensionState(const QString &key, const QString &va
 void ContentWorkspace::refreshExtensionStates()
 {
     const QSettings settings;
+    marketplace::MarketplaceService *svc = marketplace_ ? &marketplace_->service() : nullptr;
     for (const auto &item : extWidgets_) {
-        const auto state = settings.value(item.key, "installed").toString();
-        const bool enabled = state == "enabled";
-        const bool removed = state == "removed";
+        const auto desc = extensions::ExtensionRegistry::descriptor(item.id);
+        const bool isLegacyToggle = item.id == extensions::ExtensionId::AddonManager
+                                    || item.id == extensions::ExtensionId::LeviMc;
+        const QString defVal = desc.defaultEnabled ? QStringLiteral("enabled") : QStringLiteral("installed");
+        const QString state = isLegacyToggle ? settings.value(item.key, defVal).toString()
+                                             : (extensions::ExtensionRegistry::isEnabled(item.id) ? QStringLiteral("enabled") : QStringLiteral("disabled"));
+        const bool enabled = (state == QStringLiteral("enabled"));
+        const bool removed = (state == QStringLiteral("removed"));
+
         if (item.change)
             item.change->setText(removed ? tr("Install") : enabled ? tr("Disable") : tr("Enable"));
         if (item.remove)
             item.remove->setVisible(!removed);
         if (item.open)
             item.open->setVisible(enabled);
-        if (item.badge) {
-            item.badge->setBadge(enabled ? tr("Enabled") : removed ? tr("Available") : tr("Disabled"),
-                                 enabled ? NoticeTone::Accent : NoticeTone::Muted);
-            item.badge->setAppearance(theme_);
+
+        const auto runtimeState = extensions::ExtensionRegistry::evaluateState(item.id, svc);
+        if (removed) {
+            if (item.badge) {
+                item.badge->setBadge(tr("Available"), NoticeTone::Muted);
+                item.badge->setAppearance(theme_);
+            }
+            if (item.status)
+                item.status->setText(tr("Not installed · zero allocation"));
+        } else {
+            if (item.badge) {
+                item.badge->setBadge(runtimeState.badgeText, healthTone(runtimeState.health));
+                item.badge->setAppearance(theme_);
+            }
+            if (item.status)
+                item.status->setText(runtimeState.statusText);
         }
-        if (item.status)
-            item.status->setText(removed ? tr("Not installed · zero allocation") : enabled ? tr("Loaded in ContentWorkspace") : tr("Installed · unloaded when disabled"));
     }
 
-    const bool importEnabled = settings.value("extensions/importCenter", "installed").toString() == "enabled";
+    const bool importEnabled = settings.value("extensions/importCenter", "enabled").toString() == "enabled";
     if (importDisabled_)
         importDisabled_->setVisible(!importEnabled);
     if (import_)
@@ -267,7 +430,7 @@ void ContentWorkspace::ensureSection(const QString &id)
 {
     const QSettings settings;
     if (id == "plugins" && !plugins_) {
-        plugins_ = new ContentPage(manager_, false);
+        plugins_ = new ContentPage(manager_, false, &inventory_, stack_);
         plugins_->setAppearance(theme_, animated_);
         plugins_->openPerformance = [this] { if (openPerformance) openPerformance(); };
         plugins_->openOptimization = [this] { if (openOptimization) openOptimization(); };
@@ -277,21 +440,23 @@ void ContentWorkspace::ensureSection(const QString &id)
         plugins_->notify = [this](const QString &text) { if (notify) notify(text); };
         stack_->addWidget(plugins_);
     } else if (id == "addons" && !addons_) {
-        addons_ = new ContentPage(manager_, true);
+        addons_ = new ContentPage(manager_, true, &inventory_, stack_);
         addons_->setAppearance(theme_, animated_);
         addons_->openPerformance = [this] { if (openPerformance) openPerformance(); };
         addons_->openMarketplace = [this] { openSection("marketplace"); };
         addons_->notify = [this](const QString &text) { if (notify) notify(text); };
         stack_->addWidget(addons_);
     } else if (id == "marketplace" && !marketplace_) {
-        marketplace_ = new MarketplacePage(manager_);
+        marketplace_ = new MarketplacePage(manager_, {}, &inventory_, marketplaceHost_);
         marketplace_->setAppearance(theme_, animated_);
         marketplace_->openImportCenter = [this] { openSection("import"); };
         marketplace_->openPluginsTab = [this] { openSection("plugins"); };
         marketplace_->notify = [this](const QString &text) { if (notify) notify(text); };
+        connect(&marketplace_->service(), &marketplace::MarketplaceService::searchFinished,
+                this, [this](quint64) { refreshExtensionStates(); });
         marketplaceHost_->layout()->addWidget(marketplace_);
-    } else if (id == "import" && settings.value("extensions/importCenter", "installed").toString() == "enabled" && !import_) {
-        import_ = new ImportPage(manager_);
+    } else if (id == "import" && settings.value("extensions/importCenter", "enabled").toString() == "enabled" && !import_) {
+        import_ = new ImportPage(manager_, &inventory_, importHost_);
         import_->setAppearance(theme_, animated_);
         importHost_->layout()->addWidget(import_);
         importDisabled_->hide();
@@ -346,7 +511,16 @@ void ContentWorkspace::selectWorld(const QString &world)
 
 void ContentWorkspace::updateContext()
 {
-    const auto *server = manager_.active();
+    auto *server = manager_.active();
+    if (isVisible()) {
+        if (server) {
+            const QJsonArray companionPlugins = server->companion().supports("plugins")
+                ? server->companion().plugins() : QJsonArray{};
+            inventory_.setActiveObservation(true, server->definition(), companionPlugins);
+        } else {
+            inventory_.setActiveObservation(false);
+        }
+    }
     if (!server) {
         header_->setContextBadge(tr("No server selected"), NoticeTone::Muted);
         header_->setSubtitle(tr("Select or create a server to manage plugins, mods, add-ons and local imports."));
@@ -406,6 +580,11 @@ void ContentWorkspace::setAppearance(const Theme &theme, bool animated)
         if (item.badge) item.badge->setAppearance(theme);
         if (item.open) item.open->setAppearance(theme, animated);
         if (item.change) item.change->setAppearance(theme, animated);
+        if (item.settingsBtn) item.settingsBtn->setAppearance(theme, animated);
+        if (item.refreshBtn) item.refreshBtn->setAppearance(theme, animated);
+        if (item.clearCacheBtn) item.clearCacheBtn->setAppearance(theme, animated);
+        if (item.repairBtn) item.repairBtn->setAppearance(theme, animated);
+        if (item.diagBtn) item.diagBtn->setAppearance(theme, animated);
         if (item.remove) item.remove->setAppearance(theme, animated);
     }
 }
@@ -415,4 +594,10 @@ void ContentWorkspace::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
     refreshExtensionStates();
     updateContext();
+}
+
+void ContentWorkspace::hideEvent(QHideEvent *event)
+{
+    inventory_.setActiveObservation(false);
+    QWidget::hideEvent(event);
 }

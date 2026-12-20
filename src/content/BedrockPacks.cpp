@@ -31,19 +31,27 @@ QString uuid(const QJsonValue &value)
 
 QString version(const QJsonValue &value, bool semantic = false)
 {
-    if (value.isString() && semantic) {
-        static const QRegularExpression pattern("^(0|[1-9][0-9]{0,7})(\\.(0|[1-9][0-9]{0,7})){2}(-[a-zA-Z0-9.-]{1,64})?$");
-        const auto text = value.toString();
-        return pattern.match(text).hasMatch() ? text : QString{};
+    if (value.isString()) {
+        const auto text = value.toString().trimmed();
+        if (semantic) {
+            static const QRegularExpression pattern("^(0|[1-9][0-9]{0,7})(\\.(0|[1-9][0-9]{0,7})){1,2}(-[a-zA-Z0-9.-]{1,64})?$");
+            return pattern.match(text).hasMatch() ? text : QString{};
+        }
+        static const QRegularExpression dotPattern("^(\\d{1,4})\\.(\\d{1,4})(?:\\.(\\d{1,4}))?(?:\\.(\\d{1,4}))?(?:-[0-9A-Za-z._-]+)?$");
+        const auto m = dotPattern.match(text);
+        if (!m.hasMatch()) return {};
+        return QVersionNumber({m.captured(1).toInt(), m.captured(2).toInt(),
+                               m.captured(3).isEmpty() ? 0 : m.captured(3).toInt()}).toString();
     }
     const auto array = value.toArray();
-    if (array.size() != 3) return {};
+    if (array.size() < 2 || array.size() > 3) return {};
     QList<int> parts;
     for (const auto &entry : array) {
         const auto piece = entry.toInt(-1);
         if (piece < 0 || piece > 99999999) return {};
         parts.append(piece);
     }
+    while (parts.size() < 3) parts.append(0);
     return QVersionNumber(parts).toString();
 }
 
@@ -71,21 +79,33 @@ void checkScript(Pack &pack, const PackDependency &dependency, const QVersionNum
         return;
     }
     if (request.contains('-')) {
-        add(pack, Finding::Warning, "script_experimental", module,
-            QStringLiteral("%1 requires the matching experimental API and world settings. Verify at runtime.").arg(request));
+        add(pack, Finding::Experimental, "script_experimental", module,
+            QStringLiteral("%1 requires Beta APIs / Experimental Gameplay enabled in world settings.").arg(request));
         return;
     }
-    // The 26.60 through 26.70 stable release family supports @minecraft/server 2.11.0.
+    const bool knownScriptModule = (module == "@minecraft/server" || module == "@minecraft/server-ui"
+        || module == "@minecraft/server-common" || module == "@minecraft/server-gametest"
+        || module == "@minecraft/server-net" || module == "@minecraft/server-admin");
+    if (!knownScriptModule) {
+        add(pack, Finding::Unknown, "script_catalog", module,
+            QStringLiteral("Script module %1 is not in the built-in catalog (%2); inspect before activating.").arg(module, request));
+        return;
+    }
+
     const auto requested = QVersionNumber::fromString(request);
     if (module == "@minecraft/server" && target >= QVersionNumber(1, 26, 60) && target <= QVersionNumber(1, 26, 70)) {
         if (requested.majorVersion() == 2 && requested > QVersionNumber(2, 11, 0))
             add(pack, Finding::Incompatible, "script_newer", module,
                 QStringLiteral("Requested %1 exceeds the verified 2.11.0 stable API for Bedrock 26.60–26.70.").arg(request));
+        else if (requested.majorVersion() == 1)
+            add(pack, Finding::Warning, "script_legacy_major", module,
+                QStringLiteral("Requested legacy Script API %1; verify compatibility on newer Bedrock servers.").arg(request));
         else if (requested.majorVersion() != 2)
-            add(pack, Finding::Unknown, "script_major", module, QStringLiteral("This release catalog does not verify the requested API major version."));
-    } else {
-        add(pack, Finding::Unknown, "script_catalog", module,
-            QStringLiteral("The catalog has no verified mapping for %1 on this Bedrock release.").arg(request));
+            add(pack, Finding::Unknown, "script_major", module,
+                QStringLiteral("Unrecognized Script API major version %1; verify at runtime.").arg(request));
+    } else if (module == "@minecraft/server-ui" && requested.majorVersion() > 2) {
+        add(pack, Finding::Warning, "script_ui_newer", module,
+            QStringLiteral("Requested UI Script API %1 may require a newer server release.").arg(request));
     }
 }
 
@@ -137,12 +157,21 @@ QString manifestKey(const QJsonObject &entry)
 
 QVersionNumber engineVersion(const QString &reported)
 {
+    QString clean = reported.trimmed();
+    if (clean.isEmpty() || clean.contains(QStringLiteral("java"), Qt::CaseInsensitive))
+        return {};
+    static const QRegularExpression prefixRe(QStringLiteral(R"(^(?:bedrock\s*(?:edition)?|mcpe|v|>=|<=|~|\^|=|\s)+)"), QRegularExpression::CaseInsensitiveOption);
+    clean.remove(prefixRe);
+    clean.replace(QStringLiteral(".x"), QStringLiteral(".0"), Qt::CaseInsensitive);
+    clean.replace(QStringLiteral(".*"), QStringLiteral(".0"));
+    clean = clean.trimmed();
     static const QRegularExpression pattern("^(\\d{1,4})\\.(\\d{1,4})(?:\\.(\\d{1,4}))?(?:\\.(\\d{1,4}))?$");
-    const auto parsed = pattern.match(reported.trimmed());
+    const auto parsed = pattern.match(clean);
     if (!parsed.hasMatch()) return {};
-    const auto a = parsed.captured(1).toInt(), b = parsed.captured(2).toInt(), c = parsed.captured(3).toInt();
-    if (a == 1 && !parsed.captured(3).isEmpty()) return QVersionNumber(a, b, c);
-    if (a == 26 && parsed.captured(4).isEmpty()) return QVersionNumber(1, a, b);
+    const auto a = parsed.captured(1).toInt(), b = parsed.captured(2).toInt();
+    const auto c = parsed.captured(3).isEmpty() ? 0 : parsed.captured(3).toInt();
+    if (a == 1) return QVersionNumber(a, b, c);
+    if (a >= 26 && parsed.captured(4).isEmpty()) return QVersionNumber(1, a, b);
     return {};
 }
 
@@ -150,7 +179,8 @@ QString packStatus(const Pack &pack)
 {
     for (const auto &[finding, title] : {std::pair{Finding::Unsupported, "Unsupported"},
          {Finding::Incompatible, "Incompatible"}, {Finding::Missing, "Missing Dependency"},
-         {Finding::Conflict, "Potential Conflict"}, {Finding::Warning, "Compatible with Warnings"}, {Finding::Unknown, "Unknown"}}) {
+         {Finding::Conflict, "Potential Conflict"}, {Finding::Experimental, "Requires Experimental"},
+         {Finding::Warning, "Compatible with Warnings"}, {Finding::Unknown, "Unknown"}}) {
         if (std::ranges::any_of(pack.issues, [finding](const PackIssue &issue) { return issue.finding == finding; }))
             return QString::fromLatin1(title);
     }
@@ -185,36 +215,40 @@ Pack parseManifest(const QString &directory, const QString &engine)
     pack.manifest = doc.object();
     const auto header = pack.manifest.value("header").toObject();
     const auto format = pack.manifest.value("format_version").toInt(-1);
-    if (format != 2) {
+    if (format < 1 || format > 3) {
         add(pack, Finding::Unsupported, "manifest_format", "format_version",
-            QStringLiteral("Format %1 needs a supported stable manifest schema. This installer supports format 2.").arg(format));
+            QStringLiteral("Unsupported manifest format_version %1 (expected 1, 2, or 3).").arg(format));
         return pack;
     }
+    if (format == 1) {
+        add(pack, Finding::Warning, "manifest_legacy_format", "format_version",
+            QStringLiteral("Uses legacy Bedrock format_version 1; verify behavior on modern Bedrock servers."));
+    } else if (format == 3) {
+        add(pack, Finding::Warning, "manifest_v3_format", "format_version",
+            QStringLiteral("Uses newer manifest format_version 3; verify schema compatibility on this server."));
+    }
     pack.name = localized(directory, header.value("name").toString().left(300));
+    if (pack.name.isEmpty()) pack.name = QFileInfo(directory).fileName();
     pack.description = localized(directory, header.value("description").toString().left(1000));
     pack.uuid = uuid(header.value("uuid"));
     pack.rawVersion = header.value("version");
     pack.version = version(pack.rawVersion);
     pack.minimumEngine = version(header.value("min_engine_version"));
-    if (pack.name.isEmpty() || pack.uuid.isEmpty() || pack.version.isEmpty() || pack.minimumEngine.isEmpty())
-        add(pack, Finding::Incompatible, "header_fields", "header", "A name, valid UUID, and three-part version and engine vectors are required.");
-    const auto target = engineVersion(engine);
-    if (target.isNull())
-        add(pack, Finding::Unknown, "engine_unknown", "min_engine_version", "Select a server with a verified Bedrock version.");
-    else if (!pack.minimumEngine.isEmpty() && QVersionNumber::fromString(pack.minimumEngine) > target)
-        add(pack, Finding::Incompatible, "engine_too_old", "min_engine_version",
-            QStringLiteral("Pack requires %1. Server reports %2.").arg(pack.minimumEngine, engine));
+    if (pack.uuid.isEmpty() || pack.version.isEmpty())
+        add(pack, Finding::Incompatible, "header_fields", "header", "Valid UUID and version are required in header.");
+
     const auto modules = pack.manifest.value("modules").toArray();
-    QSet<QString> ids{pack.uuid};
+    QSet<QString> ids;
+    if (!pack.uuid.isEmpty()) ids.insert(pack.uuid);
     QSet<PackKind> kinds;
     for (const auto &entry : modules) {
         const auto module = entry.toObject();
         const auto id = uuid(module.value("uuid"));
         const auto type = module.value("type").toString();
         if (id.isEmpty() || ids.contains(id) || version(module.value("version")).isEmpty())
-            add(pack, Finding::Incompatible, "module_identity", "modules", "Module UUIDs must be unique and carry a valid version vector.");
+            add(pack, Finding::Incompatible, "module_identity", "modules", "Module UUIDs must be unique and carry a valid version.");
         ids.insert(id);
-        if (type == "resources") kinds.insert(PackKind::Resource);
+        if (type == "resources" || type == "client_data") kinds.insert(PackKind::Resource);
         else if (type == "data" || type == "script") kinds.insert(PackKind::Behavior);
         else kinds.insert(PackKind::Unsupported);
         if (type == "script") {
@@ -228,6 +262,21 @@ Pack parseManifest(const QString &directory, const QString &engine)
     if (kinds.size() != 1 || kinds.contains(PackKind::Unsupported))
         add(pack, Finding::Unsupported, "pack_type", "modules", "Expected one supported Behavior Pack or Resource Pack type.");
     else pack.kind = *kinds.begin();
+
+    const auto target = engineVersion(engine);
+    if (pack.minimumEngine.isEmpty()) {
+        if (pack.kind == PackKind::Resource || format == 1)
+            add(pack, Finding::Warning, "engine_unspecified", "min_engine_version",
+                QStringLiteral("No min_engine_version declared; resource and legacy packs generally load on newer BDS releases."));
+        else
+            add(pack, Finding::Unknown, "engine_unspecified", "min_engine_version",
+                QStringLiteral("No min_engine_version declared; test in a disposable world copy."));
+    } else if (target.isNull()) {
+        add(pack, Finding::Unknown, "engine_unknown", "min_engine_version", "Select a server with a verified Bedrock version.");
+    } else if (QVersionNumber::fromString(pack.minimumEngine) > target) {
+        add(pack, Finding::Incompatible, "engine_too_old", "min_engine_version",
+            QStringLiteral("Pack requires Bedrock %1 or newer. Server reports %2.").arg(pack.minimumEngine, engine));
+    }
     for (const auto &entry : pack.manifest.value("dependencies").toArray()) {
         const auto object = entry.toObject();
         PackDependency dep{uuid(object.value("uuid")), object.value("module_name").toString(),

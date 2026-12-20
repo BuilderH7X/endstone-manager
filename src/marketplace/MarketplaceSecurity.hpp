@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QList>
 #include <QStringList>
+#include <QVersionNumber>
 
 namespace marketplace {
 
@@ -31,10 +32,16 @@ struct ResolvedDependency {
 bool isSafeProviderUrl(const QUrl &url);
 QString redactCredentials(QString text);
 QString hostPlatformTag();
+QVersionNumber normalizeBedrockVersion(const QString &raw);
 
 CompatibilityResult evaluateCompatibility(
     const MarketplaceListing &listing,
     const MarketplaceRelease *release,
+    const ServerDefinition *server,
+    const QStringList &installedPackageIds = {});
+
+int selectBestCompatibleRelease(
+    const MarketplaceListing &listing,
     const ServerDefinition *server,
     const QStringList &installedPackageIds = {});
 

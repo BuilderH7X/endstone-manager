@@ -221,7 +221,12 @@ QListWidgetItem *packReference(QListWidget &list, const QJsonValue &value, const
 } // namespace
 
 ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
-    : QWidget(parent), manager_(manager), packs_(packs)
+    : ContentPage(manager, packs, nullptr, parent)
+{
+}
+
+ContentPage::ContentPage(ServerManager &manager, bool packs, content::ContentInventoryService *inventory, QWidget *parent)
+    : QWidget(parent), manager_(manager), inventory_(inventory), packs_(packs)
 {
     setAcceptDrops(true);
     setObjectName(packs ? "addonsContentPage" : "pluginsContentPage");
@@ -230,33 +235,33 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    pageStack_ = new QStackedWidget;
+    pageStack_ = new QStackedWidget(this);
     root->addWidget(pageStack_, 1);
 
     // -------------------------------------------------------------------------
     // View 0: Catalog & Cards
     // -------------------------------------------------------------------------
-    catalogView_ = new QWidget;
+    catalogView_ = new QWidget(pageStack_);
     auto *layout = new QVBoxLayout(catalogView_);
     layout->setContentsMargins(20, 12, 20, 14);
     layout->setSpacing(8);
 
     auto *headerRow = new QHBoxLayout;
-    heading_ = label(packs ? tr("Add-ons") : tr("Plugins & Mods"), "heading");
+    heading_ = label(packs ? tr("Add-ons") : tr("Plugins & Mods"), "heading", catalogView_);
     headerRow->addWidget(heading_);
     headerRow->addStretch();
-    viewModeBtn_ = new QPushButton(tr("Compact table"));
+    viewModeBtn_ = new QPushButton(tr("Compact table"), catalogView_);
     viewModeBtn_->setObjectName(packs ? "addonsViewModeButton" : "pluginsViewModeButton");
     viewModeBtn_->setCheckable(true);
     connect(viewModeBtn_, &QPushButton::toggled, this, &ContentPage::setCompactTableMode);
     headerRow->addWidget(viewModeBtn_);
     layout->addLayout(headerRow);
 
-    status_ = label({}, "caption");
+    status_ = label({}, "caption", catalogView_);
     status_->setWordWrap(true);
     layout->addWidget(status_);
 
-    countsSummary_ = label({}, "caption");
+    countsSummary_ = label({}, "caption", catalogView_);
     countsSummary_->setWordWrap(true);
     countsSummary_->setVisible(packs);
     layout->addWidget(countsSummary_);
@@ -317,33 +322,34 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     auto *selectors = new QHBoxLayout;
     selectors->setSpacing(6);
 
-    world_ = new QComboBox;
+    world_ = new QComboBox(catalogView_);
     world_->setObjectName("addonsWorldSelector");
     world_->setAccessibleName(tr("World"));
-    filter_ = new QComboBox;
+    filter_ = new QComboBox(catalogView_);
     filter_->setObjectName(packs ? "addonsStateFilter" : "pluginsStateFilter");
     if (packs)
         filter_->addItems({tr("All user & custom"), tr("Active in world"), tr("Inactive in world"), tr("With scripts")});
     else
         filter_->addItems({tr("All states"), tr("Enabled"), tr("Loaded at runtime"), tr("Disabled"), tr("Updates available")});
 
-    originFilter_ = new QComboBox;
+    originFilter_ = new QComboBox(catalogView_);
     originFilter_->setObjectName("addonsOriginFilter");
     originFilter_->addItems({tr("All origins"), tr("Marketplace"), tr("Manager"), tr("Manual"), tr("World-local"), tr("Unverified"), tr("Invalid / Conflicting")});
 
-    kind_ = new QComboBox;
+    kind_ = new QComboBox(catalogView_);
     kind_->setObjectName("addonsKindFilter");
     kind_->addItems({tr("All types"), tr("Behavior"), tr("Resource"), tr("Combined BP+RP")});
 
-    compatibility_ = new QComboBox;
+    compatibility_ = new QComboBox(catalogView_);
     compatibility_->setObjectName(packs ? "addonsCompatFilter" : "pluginsCompatFilter");
     if (packs)
-        compatibility_->addItems({tr("All checks"), tr("Checks Passed"), tr("Compatible with Warnings"), tr("Missing Dependency"),
+        compatibility_->addItems({tr("All checks"), tr("Checks Passed"), tr("Compatible with Warnings"),
+                                  tr("Requires Experimental"), tr("Missing Dependency"),
                                   tr("Potential Conflict"), tr("Incompatible"), tr("Unsupported"), tr("Unknown")});
     else
         compatibility_->addItems({tr("All checks"), tr("Compatible / Verified"), tr("Issues or warnings"), tr("Protected")});
 
-    sortCombo_ = new QComboBox;
+    sortCombo_ = new QComboBox(catalogView_);
     sortCombo_->setObjectName(packs ? "addonsSortCombo" : "pluginsSortCombo");
     sortCombo_->addItems({tr("Sort: Name"), tr("Sort: Status"), tr("Sort: Version"), tr("Sort: Size"), tr("Sort: Installed")});
 
@@ -357,12 +363,12 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
         connect(c, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
     }
 
-    showBuiltinCheck_ = new QCheckBox(tr("Show built-in Minecraft packs"));
+    showBuiltinCheck_ = new QCheckBox(tr("Show built-in Minecraft packs"), catalogView_);
     showBuiltinCheck_->setObjectName("showBuiltinPacksCheck");
     showBuiltinCheck_->setVisible(packs);
     connect(showBuiltinCheck_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
 
-    bulkModeCheck_ = new QCheckBox(tr("Select multiple"));
+    bulkModeCheck_ = new QCheckBox(tr("Select multiple"), catalogView_);
     bulkModeCheck_->setObjectName(packs ? "addonsBulkCheck" : "pluginsBulkCheck");
     connect(bulkModeCheck_, &QCheckBox::toggled, this, [this](bool on) {
         bulkMode_ = on;
@@ -519,7 +525,7 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     // -------------------------------------------------------------------------
     // View 1: Unified Detail Panel
     // -------------------------------------------------------------------------
-    detailView_ = new QWidget;
+    detailView_ = new QWidget(pageStack_);
     auto *detailOuter = new QVBoxLayout(detailView_);
     detailOuter->setContentsMargins(20, 12, 20, 14);
     detailOuter->setSpacing(10);
@@ -533,40 +539,40 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     navBar->addStretch();
     detailOuter->addLayout(navBar);
 
-    auto *detailScroll = new QScrollArea;
+    auto *detailScroll = new QScrollArea(detailView_);
     detailScroll->setWidgetResizable(true);
     detailScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     detailScroll->viewport()->setAutoFillBackground(false);
 
-    auto *detailBody = new QWidget;
+    auto *detailBody = new QWidget(detailScroll);
     detailBody->setObjectName("pageRoot");
     detailBody->setAttribute(Qt::WA_StyledBackground);
     auto *dl = new QVBoxLayout(detailBody);
     dl->setContentsMargins(2, 4, 4, 14);
     dl->setSpacing(10);
 
-    auto *hdrCard = panel("card");
+    auto *hdrCard = panel("card", detailBody);
     auto *hdrLay = new QHBoxLayout(hdrCard);
     hdrLay->setContentsMargins(16, 14, 16, 14);
     hdrLay->setSpacing(12);
-    detailIcon_ = label({});
+    detailIcon_ = label({}, nullptr, hdrCard);
     detailIcon_->setFixedSize(48, 48);
     detailIcon_->setAlignment(Qt::AlignCenter);
     hdrLay->addWidget(detailIcon_, 0, Qt::AlignTop);
 
     auto *hdrCol = new QVBoxLayout;
     hdrCol->setSpacing(4);
-    detailTitle_ = label({}, "heading");
+    detailTitle_ = label({}, "heading", hdrCard);
     detailTitle_->setWordWrap(true);
     hdrCol->addWidget(detailTitle_);
-    detailMeta_ = label({}, "caption");
+    detailMeta_ = label({}, "caption", hdrCard);
     detailMeta_->setWordWrap(true);
     hdrCol->addWidget(detailMeta_);
     auto *hdrBadges = new QHBoxLayout;
     hdrBadges->setSpacing(6);
-    detailOriginBadge_ = new StatusBadge;
-    detailCompatBadge_ = new StatusBadge;
-    detailStateBadge_ = new StatusBadge;
+    detailOriginBadge_ = new StatusBadge({}, NoticeTone::Muted, hdrCard);
+    detailCompatBadge_ = new StatusBadge({}, NoticeTone::Muted, hdrCard);
+    detailStateBadge_ = new StatusBadge({}, NoticeTone::Muted, hdrCard);
     hdrBadges->addWidget(detailOriginBadge_);
     hdrBadges->addWidget(detailCompatBadge_);
     hdrBadges->addWidget(detailStateBadge_);
@@ -638,26 +644,50 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, QWidget *parent)
     detailOuter->addWidget(detailScroll, 1);
     pageStack_->addWidget(detailView_);
 
-    // Debounced live directory watcher (only active when page is visible)
-    watcherDebounce_.setSingleShot(true);
-    watcherDebounce_.setInterval(500);
-    connect(&watcherDebounce_, &QTimer::timeout, this, [this] {
-        if (isVisible() && !busy_ && !syntheticMode_)
-            refresh();
-    });
-    connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this] {
-        watcherDebounce_.start();
-    });
+    if (inventory_) {
+        connect(inventory_, &content::ContentInventoryService::snapshotStarted, this, [this](const QString &serverId) {
+            auto *active = manager_.active();
+            if (syntheticMode_ || !active || active->definition().id != serverId)
+                return;
+            if (loadedServerId_ != serverId)
+                setBusy(true, tr("Scanning %1…").arg(active->definition().name));
+        });
+        connect(inventory_, &content::ContentInventoryService::snapshotReady, this, [this](const QString &serverId, quint64) {
+            auto *active = manager_.active();
+            if (syntheticMode_ || !active || active->definition().id != serverId)
+                return;
+            if (const auto *snap = inventory_->cached(serverId))
+                applyInventorySnapshot(*snap);
+        });
+    } else {
+        // Debounced live directory watcher (only when running standalone without shared ContentInventoryService)
+        watcherDebounce_.setSingleShot(true);
+        watcherDebounce_.setInterval(500);
+        connect(&watcherDebounce_, &QTimer::timeout, this, [this] {
+            if (isVisible() && !busy_ && !syntheticMode_)
+                refresh(true);
+        });
+        connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this] {
+            watcherDebounce_.start();
+        });
+    }
 
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
         selectedBulkIds_.clear();
         syntheticMode_ = false;
+        lastRenderSignature_.clear();
         if (pageStack_->currentWidget() == detailView_)
             pageStack_->setCurrentWidget(catalogView_);
-        if (isVisible()) { syncWatcher(); refresh(); }
+        if (isVisible()) { syncWatcher(); refresh(false); }
     });
     connect(&manager_, &ServerManager::changed, this, [this] {
-        if (isVisible() && !syntheticMode_) refresh();
+        if (isVisible() && !syntheticMode_) {
+            if (inventory_) {
+                if (auto *active = manager_.active())
+                    inventory_->invalidate(active->definition().id);
+            }
+            refresh(true);
+        }
     });
 }
 
@@ -665,6 +695,7 @@ void ContentPage::setAppearance(const Theme &theme, bool animated)
 {
     theme_ = theme;
     animated_ = animated;
+    lastRenderSignature_.clear();
     for (auto *b : buttons_) if (b) b->setAppearance(theme, animated);
     if (emptyState_) emptyState_->setAppearance(theme, animated);
     if (detailOriginBadge_) detailOriginBadge_->setAppearance(theme);
@@ -681,7 +712,7 @@ void ContentPage::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
     syncWatcher();
     if (!syntheticMode_)
-        refresh();
+        refresh(false);
 }
 
 void ContentPage::hideEvent(QHideEvent *event)
@@ -703,6 +734,8 @@ void ContentPage::syncWatcher()
 {
     if (!watcher_.directories().isEmpty())
         watcher_.removePaths(watcher_.directories());
+    if (inventory_)
+        return;
     const auto *active = manager_.active();
     if (!active || !isVisible()) return;
     const QDir base(active->definition().directory);
@@ -796,23 +829,87 @@ QString ContentPage::findUpdateVersion(const QString &identity, const QString &u
     return check(identity);
 }
 
-void ContentPage::refresh()
+void ContentPage::applyInventorySnapshot(const content::ServerInventorySnapshot &res)
+{
+    auto *current = manager_.active();
+    if (syntheticMode_ || !current || current->definition().id != res.serverId)
+        return;
+
+    const auto &def = current->definition();
+    scanGeneration_ = res.generation;
+    loadedServerId_ = res.serverId;
+    rawAddons_ = res.packs;
+    classifiedAddons_ = res.classifiedPacks;
+    addonGroups_ = res.addonGroups;
+    worldsData_ = res.worldsData;
+    plugins_ = res.plugins;
+    pluginConfigFiles_ = res.pluginConfigFiles;
+    receipts_ = res.receipts;
+    marketCatalogIndex_ = res.marketCatalog;
+    worlds_ = res.worlds;
+    lastRenderSignature_.clear();
+
+    if (packs_) {
+        const auto selWorld = preferredWorld_.isEmpty() ? world_->currentText() : preferredWorld_;
+        preferredWorld_.clear();
+        const QSignalBlocker blocking(world_);
+        world_->clear();
+        world_->addItems(worlds_);
+        const auto fallback = readServerProperties(def.directory).value("level-name");
+        world_->setCurrentIndex(qMax(0, qMax(world_->findText(selWorld), selWorld.isEmpty() ? world_->findText(fallback) : -1)));
+    }
+
+    applyFiltersAndRender();
+    setBusy(false, displayingMods()
+        ? tr("%1 · %2 mod manifests · Lip managed").arg(def.name).arg(plugins_.size())
+        : packs_
+            ? tr("%1 · %2 custom add-ons (%3 protected built-in hidden by default)")
+                .arg(def.name).arg(addonCounts_.custom + addonCounts_.unverified + addonCounts_.issues).arg(addonCounts_.builtin)
+            : tr("%1 · %2 packages · %3").arg(def.name).arg(plugins_.size())
+                .arg(current->running() ? tr("Restart may be needed for disk changes") : tr("Offline changes apply on the next launch")));
+}
+
+void ContentPage::refresh(bool force)
 {
     if (syntheticMode_) return;
-    if (busy_) { rescan_ = true; return; }
     auto *active = manager_.active();
     if (!active) {
+        loadedServerId_.clear();
         rawAddons_.clear(); classifiedAddons_.clear(); addonGroups_.clear();
-        worldsData_.clear(); plugins_.clear(); receipts_.clear(); worlds_.clear();
+        worldsData_.clear(); plugins_.clear(); pluginConfigFiles_.clear();
+        receipts_.clear(); worlds_.clear(); lastRenderSignature_.clear();
         applyFiltersAndRender();
         setBusy(false, tr("Select a managed server."));
         return;
     }
 
-    const quint64 gen = ++scanGeneration_;
     const auto def = active->definition();
     const QJsonArray companionPlugins = active->companion().supports("plugins") ? active->companion().plugins() : QJsonArray{};
-    const QString cacheDir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("cache/marketplace");
+
+    if (inventory_) {
+        if (force)
+            inventory_->invalidate(def.id);
+
+        if (const auto *cached = inventory_->cached(def.id)) {
+            if (loadedServerId_ != def.id || scanGeneration_ != cached->generation)
+                applyInventorySnapshot(*cached);
+            if (!force && inventory_->isFresh(def.id))
+                return;
+        } else if (loadedServerId_ != def.id) {
+            rawAddons_.clear(); classifiedAddons_.clear(); addonGroups_.clear();
+            worldsData_.clear(); plugins_.clear(); pluginConfigFiles_.clear();
+            receipts_.clear(); worlds_.clear(); lastRenderSignature_.clear();
+            applyFiltersAndRender();
+            setBusy(true, tr("Scanning %1…").arg(def.name));
+        }
+
+        inventory_->requestRefresh(def, companionPlugins, force);
+        return;
+    }
+
+    if (busy_) { rescan_ = true; return; }
+    const quint64 gen = ++scanGeneration_;
+    const QString cacheDir = content::ContentInventoryService::defaultCacheDirectory();
     setBusy(true, tr("Scanning %1…").arg(def.name));
 
     runAsync(this, [def, companionPlugins, cacheDir, packs = packs_, gen] {
@@ -854,19 +951,24 @@ void ContentPage::refresh()
         // Drop stale scan results cleanly when the user switched servers mid-scan
         if (syntheticMode_ || !current || current->definition().id != res.serverId || res.generation != scanGeneration_) {
             setBusy(false, {});
-            if (!syntheticMode_ && current && rescan_) { rescan_ = false; refresh(); }
+            if (!syntheticMode_ && current && rescan_) { rescan_ = false; refresh(true); }
             return;
         }
-        if (rescan_) { rescan_ = false; setBusy(false, {}); refresh(); return; }
+        if (rescan_) { rescan_ = false; setBusy(false, {}); refresh(true); return; }
 
+        loadedServerId_ = res.serverId;
         rawAddons_ = res.packs;
         classifiedAddons_ = res.classified;
         addonGroups_ = res.groups;
         worldsData_ = res.worldsData;
         plugins_ = res.plugins;
+        pluginConfigFiles_.clear();
+        for (const auto &p : plugins_)
+            pluginConfigFiles_.insert(p.path, content::detectPluginConfigFiles(def, p));
         receipts_ = res.receipts;
         marketCatalogIndex_ = res.marketCatalog;
         worlds_ = res.worlds;
+        lastRenderSignature_.clear();
 
         if (packs_) {
             const auto selWorld = preferredWorld_.isEmpty() ? world_->currentText() : preferredWorld_;
@@ -895,6 +997,8 @@ void ContentPage::renderSyntheticInventoryForTesting(int count)
     ++scanGeneration_;
     rescan_ = false;
     busy_ = false;
+    lastRenderSignature_.clear();
+    pluginConfigFiles_.clear();
     const QString selectedWorld = world_ ? world_->currentText() : QString{};
     rawAddons_.clear();
     classifiedAddons_.clear();
@@ -1065,6 +1169,40 @@ void ContentPage::applyFiltersAndRender()
 
 void ContentPage::rebuildCards()
 {
+    auto *server = manager_.active();
+    const ServerDefinition def = server ? server->definition() : ServerDefinition{};
+    const QString selectedWorld = world_ ? world_->currentText() : QString{};
+    const bool companionConnected = server && server->companion().state() == CompanionConnection::State::Connected;
+    const bool mods = displayingMods();
+    const int targetCols = responsiveColumns();
+
+    const QString renderSig = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12")
+        .arg(loadedServerId_)
+        .arg(scanGeneration_)
+        .arg(syntheticMode_ ? addonGroups_.size() + plugins_.size() : 0)
+        .arg(currentPage_)
+        .arg(targetCols)
+        .arg(bulkMode_ ? 1 : 0)
+        .arg(companionConnected ? 1 : 0)
+        .arg(mods ? 1 : 0)
+        .arg(selectedWorld)
+        .arg(filteredIndices_.size())
+        .arg(theme_.background.rgb(), 0, 16)
+        .arg(theme_.accent.rgb(), 0, 16)
+        + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7")
+            .arg(searchEdit_ ? searchEdit_->text() : QString{})
+            .arg(filter_ ? filter_->currentIndex() : 0)
+            .arg(originFilter_ ? originFilter_->currentIndex() : 0)
+            .arg(kind_ ? kind_->currentIndex() : 0)
+            .arg(compatibility_ ? compatibility_->currentIndex() : 0)
+            .arg(sortCombo_ ? sortCombo_->currentIndex() : 0)
+            .arg(packs_ && showBuiltinCheck_ && showBuiltinCheck_->isChecked() ? 1 : 0);
+    if (!renderSig.isEmpty() && renderSig == lastRenderSignature_)
+        return;
+    lastRenderSignature_ = renderSig;
+
+    cardsHost_->setUpdatesEnabled(false);
+
     const auto clearGrid = [](QGridLayout *grid) {
         while (QLayoutItem *child = grid->takeAt(0)) {
             if (auto *w = child->widget()) {
@@ -1108,15 +1246,11 @@ void ContentPage::rebuildCards()
     if (!hasAnyVisible) {
         cardsHost_->setMinimumHeight(0);
         cardsHost_->updateGeometry();
+        cardsHost_->setUpdatesEnabled(true);
         return;
     }
 
-    columns_ = responsiveColumns();
-    auto *server = manager_.active();
-    const ServerDefinition def = server ? server->definition() : ServerDefinition{};
-    const QString selectedWorld = world_ ? world_->currentText() : QString{};
-    const bool companionConnected = server && server->companion().state() == CompanionConnection::State::Connected;
-    const bool mods = displayingMods();
+    columns_ = targetCols;
 
     int primarySlot = 0;
     int builtinSlot = 0;
@@ -1125,7 +1259,7 @@ void ContentPage::rebuildCards()
         const int idx = filteredIndices_[pos];
         const bool isBuiltinCard = packs_ && addonGroups_[idx].origin == content::ContentOrigin::VerifiedBuiltinBds;
 
-        auto *card = new QFrame;
+        auto *card = new QFrame(cardsHost_);
         card->setObjectName("marketplaceCard");
         card->setProperty("marketplaceCard", true);
         card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
@@ -1140,7 +1274,7 @@ void ContentPage::rebuildCards()
             head->setSpacing(10);
 
             if (bulkMode_ && !g.protectedBuiltin) {
-                auto *chk = new QCheckBox;
+                auto *chk = new QCheckBox(card);
                 chk->setChecked(selectedBulkIds_.contains(g.id));
                 chk->setAccessibleName(tr("Select %1").arg(g.title));
                 connect(chk, &QCheckBox::toggled, this, [this, id = g.id](bool checked) {
@@ -1151,7 +1285,7 @@ void ContentPage::rebuildCards()
                 head->addWidget(chk, 0, Qt::AlignTop);
             }
 
-            auto *icon = label({});
+            auto *icon = label({}, nullptr, card);
             icon->setFixedSize(40, 40);
             icon->setAlignment(Qt::AlignCenter);
             icon->setPixmap(interfaceIcon("addons", theme_.accent).pixmap(QSize(26, 26), devicePixelRatioF()));
@@ -1159,44 +1293,44 @@ void ContentPage::rebuildCards()
 
             auto *metaCol = new QVBoxLayout;
             metaCol->setSpacing(2);
-            auto *titleLbl = label(g.title, "section");
+            auto *titleLbl = label(g.title, "section", card);
             titleLbl->setWordWrap(true);
             metaCol->addWidget(titleLbl);
             const QString typeStr = (g.hasBehavior && g.hasResource)
                 ? tr("Combined Behavior + Resource (%1 packs)").arg(g.components.size())
                 : g.hasBehavior ? tr("Behavior pack") : g.hasResource ? tr("Resource pack") : tr("Unsupported pack");
-            metaCol->addWidget(label(QStringLiteral("%1 · v%2").arg(typeStr, g.version.isEmpty() ? tr("unknown") : g.version), "caption"));
+            metaCol->addWidget(label(QStringLiteral("%1 · v%2").arg(typeStr, g.version.isEmpty() ? tr("unknown") : g.version), "caption", card));
             head->addLayout(metaCol, 1);
             cl->addLayout(head);
 
             if (!g.description.isEmpty()) {
-                auto *desc = label(g.description.left(140), "caption");
+                auto *desc = label(g.description.left(140), "caption", card);
                 desc->setWordWrap(true);
                 cl->addWidget(desc);
             }
 
             auto *badges = new QHBoxLayout;
             badges->setSpacing(5);
-            auto *originBadge = new StatusBadge(content::originLabel(g.origin), originTone(g.origin));
+            auto *originBadge = new StatusBadge(content::originLabel(g.origin), originTone(g.origin), card);
             originBadge->setAppearance(theme_);
             badges->addWidget(originBadge);
 
-            auto *compatBadge = new StatusBadge(g.summaryStatus, compatToneFromText(g.summaryStatus, g.origin == content::ContentOrigin::InvalidOrConflicting));
+            auto *compatBadge = new StatusBadge(g.summaryStatus, compatToneFromText(g.summaryStatus, g.origin == content::ContentOrigin::InvalidOrConflicting), card);
             compatBadge->setAppearance(theme_);
             badges->addWidget(compatBadge);
 
             const bool activeHere = selectedWorld.isEmpty() ? !g.activeWorlds.isEmpty() : g.activeWorlds.contains(selectedWorld);
             if (!g.protectedBuiltin) {
-                auto *worldBadge = new StatusBadge(activeHere ? tr("Active") : tr("Inactive"), activeHere ? NoticeTone::Accent : NoticeTone::Muted);
+                auto *worldBadge = new StatusBadge(activeHere ? tr("Active") : tr("Inactive"), activeHere ? NoticeTone::Accent : NoticeTone::Muted, card);
                 worldBadge->setAppearance(theme_);
                 badges->addWidget(worldBadge);
             } else {
-                auto *protBadge = new StatusBadge(tr("Protected BDS"), NoticeTone::Muted);
+                auto *protBadge = new StatusBadge(tr("Protected BDS"), NoticeTone::Muted, card);
                 protBadge->setAppearance(theme_);
                 badges->addWidget(protBadge);
             }
             if (g.hasScripts) {
-                auto *scr = new StatusBadge(tr("Scripts"), NoticeTone::Info);
+                auto *scr = new StatusBadge(tr("Scripts"), NoticeTone::Info, card);
                 scr->setAppearance(theme_);
                 badges->addWidget(scr);
             }
@@ -1206,7 +1340,7 @@ void ContentPage::rebuildCards()
             QStringList infoLine;
             if (!g.activeWorlds.isEmpty()) infoLine << tr("Worlds: %1").arg(g.activeWorlds.join(", "));
             if (g.totalBytes > 0) infoLine << formatBytes(quint64(g.totalBytes));
-            if (!infoLine.isEmpty()) cl->addWidget(label(infoLine.join(QStringLiteral(" · ")), "muted"));
+            if (!infoLine.isEmpty()) cl->addWidget(label(infoLine.join(QStringLiteral(" · ")), "muted", card));
 
             auto *actions = new QHBoxLayout;
             actions->setSpacing(6);
@@ -1235,12 +1369,14 @@ void ContentPage::rebuildCards()
             const bool companion = p.protectedPlugin;
             const QString idKey = p.packageId.isEmpty() ? content::pluginIdentity(p.name) : p.packageId;
             const QString updateVer = companion ? QString{} : findUpdateVersion(idKey, {}, p.version);
-            const QStringList cfgFiles = (syntheticMode_ || def.directory.isEmpty()) ? QStringList{} : content::detectPluginConfigFiles(def, p);
+            const QStringList cfgFiles = pluginConfigFiles_.contains(p.path)
+                ? pluginConfigFiles_.value(p.path)
+                : ((syntheticMode_ || def.directory.isEmpty()) ? QStringList{} : content::detectPluginConfigFiles(def, p));
 
             auto *head = new QHBoxLayout;
             head->setSpacing(10);
             if (bulkMode_ && !companion) {
-                auto *chk = new QCheckBox;
+                auto *chk = new QCheckBox(card);
                 chk->setChecked(selectedBulkIds_.contains(p.path));
                 chk->setAccessibleName(tr("Select %1").arg(p.name));
                 connect(chk, &QCheckBox::toggled, this, [this, path = p.path](bool checked) {
@@ -1251,7 +1387,7 @@ void ContentPage::rebuildCards()
                 head->addWidget(chk, 0, Qt::AlignTop);
             }
 
-            auto *icon = label({});
+            auto *icon = label({}, nullptr, card);
             icon->setFixedSize(40, 40);
             icon->setAlignment(Qt::AlignCenter);
             icon->setPixmap(interfaceIcon(optimizer ? "performance" : "plugins", theme_.accent).pixmap(QSize(26, 26), devicePixelRatioF()));
@@ -1259,16 +1395,16 @@ void ContentPage::rebuildCards()
 
             auto *metaCol = new QVBoxLayout;
             metaCol->setSpacing(2);
-            auto *titleLbl = label(p.name, "section");
+            auto *titleLbl = label(p.name, "section", card);
             titleLbl->setWordWrap(true);
             metaCol->addWidget(titleLbl);
             const QString auth = p.author.isEmpty() ? p.type : QStringLiteral("%1 · %2").arg(p.author, p.type);
-            metaCol->addWidget(label(QStringLiteral("%1 · v%2").arg(auth, p.version.isEmpty() ? tr("unknown") : p.version), "caption"));
+            metaCol->addWidget(label(QStringLiteral("%1 · v%2").arg(auth, p.version.isEmpty() ? tr("unknown") : p.version), "caption", card));
             head->addLayout(metaCol, 1);
             cl->addLayout(head);
 
             if (!p.description.isEmpty()) {
-                auto *desc = label(p.description.left(140), "caption");
+                auto *desc = label(p.description.left(140), "caption", card);
                 desc->setWordWrap(true);
                 cl->addWidget(desc);
             }
@@ -1284,27 +1420,27 @@ void ContentPage::rebuildCards()
                 stateStr = companionConnected ? tr("Companion Connected") : tr("Bridge DLL Installed (Offline)");
                 stTone = companionConnected ? NoticeTone::Accent : NoticeTone::Warning;
             }
-            auto *stBadge = new StatusBadge(stateStr, stTone);
+            auto *stBadge = new StatusBadge(stateStr, stTone, card);
             stBadge->setAppearance(theme_);
             badges->addWidget(stBadge);
 
             const QString compatText = p.error.isEmpty() ? p.compatibility : tr("Incompatible");
-            auto *compatBadge = new StatusBadge(compatText, compatToneFromText(compatText, !p.error.isEmpty()));
+            auto *compatBadge = new StatusBadge(compatText, compatToneFromText(compatText, !p.error.isEmpty()), card);
             compatBadge->setAppearance(theme_);
             badges->addWidget(compatBadge);
 
             if (companion) {
-                auto *prot = new StatusBadge(tr("Protected"), NoticeTone::Muted);
+                auto *prot = new StatusBadge(tr("Protected"), NoticeTone::Muted, card);
                 prot->setAppearance(theme_);
                 badges->addWidget(prot);
             }
             if (!updateVer.isEmpty()) {
-                auto *upd = new StatusBadge(tr("Update %1").arg(updateVer), NoticeTone::Warning);
+                auto *upd = new StatusBadge(tr("Update %1").arg(updateVer), NoticeTone::Warning, card);
                 upd->setAppearance(theme_);
                 badges->addWidget(upd);
             }
             if (!p.warnings.isEmpty()) {
-                auto *warn = new StatusBadge(tr("%1 warning(s)").arg(p.warnings.size()), NoticeTone::Warning);
+                auto *warn = new StatusBadge(tr("%1 warning(s)").arg(p.warnings.size()), NoticeTone::Warning, card);
                 warn->setAppearance(theme_);
                 badges->addWidget(warn);
             }
@@ -1316,7 +1452,7 @@ void ContentPage::rebuildCards()
             if (!p.packageId.isEmpty()) infoParts << p.packageId;
             if (p.size > 0) infoParts << formatBytes(quint64(p.size));
             if (!cfgFiles.isEmpty()) infoParts << tr("%1 config file(s)").arg(cfgFiles.size());
-            if (!infoParts.isEmpty()) cl->addWidget(label(infoParts.join(QStringLiteral(" · ")), "muted"));
+            if (!infoParts.isEmpty()) cl->addWidget(label(infoParts.join(QStringLiteral(" · ")), "muted", card));
 
             auto *actions = new QHBoxLayout;
             actions->setSpacing(6);
@@ -1392,6 +1528,7 @@ void ContentPage::rebuildCards()
         hostLayout->activate();
     }
     cardsHost_->updateGeometry();
+    cardsHost_->setUpdatesEnabled(true);
 }
 
 void ContentPage::updateTable()
@@ -1659,6 +1796,7 @@ void ContentPage::openConfigEditor(const QString &relativePath)
             QMessageBox::warning(&dlg, tr("Validation or save failed"), err);
             return;
         }
+        if (inventory_) inventory_->invalidate(def.id);
         if (notify) notify(tr("Saved %1 safely (restart server if already running).").arg(relativePath));
         dlg.accept();
     });
@@ -1988,7 +2126,11 @@ void ContentPage::mutate(std::function<QString()> work)
         if (!error.isEmpty()) {
             QMessageBox::warning(this, tr("Content operation notice"), error);
         }
-        refresh();
+        if (inventory_) {
+            if (auto *cur = manager_.active())
+                inventory_->invalidate(cur->definition().id);
+        }
+        refresh(true);
     });
 }
 

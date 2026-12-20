@@ -1,12 +1,17 @@
 #include "ui/pages/Settings.hpp"
 #include "ui/Language.hpp"
 #include "services/Diagnostics.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/themes/DesignTokens.hpp"
+#include "ui/themes/Theme.hpp"
 
+#include <QColorDialog>
 #include <QComboBox>
 #include <QCheckBox>
 #include <QFrame>
 #include <QLabel>
+#include <QPushButton>
 #include <QSettings>
 #include <QVBoxLayout>
 
@@ -60,12 +65,19 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     accentRow->addWidget(label(tr("Accent color")));
     accentRow->addStretch();
     auto *accent = new QComboBox;
+    accent->setObjectName(QStringLiteral("accentPresetCombo"));
     accent->setAccessibleName(tr("Accent color"));
-    accent->addItem(tr("Green"), "green");
-    accent->addItem(tr("Blue"), "blue");
-    accent->addItem(tr("Purple"), "purple");
-    accent->setCurrentIndex(qMax(0, accent->findData(QSettings().value("appearance/accent"))));
+    for (const auto &preset : design::accentPresets()) {
+        accent->addItem(QString::fromLatin1(preset.label), QString::fromLatin1(preset.id));
+    }
+    accent->addItem(tr("Custom color…"), QStringLiteral("custom"));
+    const QString savedPreset = Theme::savedAccentPreset();
+    accent->setCurrentIndex(qMax(0, accent->findData(savedPreset)));
     accentRow->addWidget(accent);
+    auto *customColorBtn = new QPushButton(tr("Pick…"));
+    customColorBtn->setObjectName(QStringLiteral("customAccentButton"));
+    customColorBtn->setVisible(savedPreset == QStringLiteral("custom"));
+    accentRow->addWidget(customColorBtn);
     column->addLayout(accentRow);
     auto *languageRow = new QHBoxLayout;
     languageRow->addWidget(label(tr("Language")));
@@ -82,9 +94,25 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     connect(language, &QComboBox::currentIndexChanged, this, [language](int index) {
         QSettings().setValue("appearance/language", language->itemData(index));
     });
-    connect(accent, &QComboBox::currentIndexChanged, this, [accent, visualChanged] {
-        QSettings().setValue("appearance/accent", accent->currentData());
+    connect(accent, &QComboBox::currentIndexChanged, this, [this, accent, customColorBtn, visualChanged] {
+        const QString id = accent->currentData().toString();
+        customColorBtn->setVisible(id == QStringLiteral("custom"));
+        if (id == QStringLiteral("custom")) {
+            const QColor chosen = QColorDialog::getColor(Theme::savedCustomAccent(), this, tr("Choose Custom Accent Color"));
+            if (chosen.isValid())
+                Theme::saveAccentPreference(QStringLiteral("custom"), chosen);
+        } else {
+            Theme::saveAccentPreference(id);
+        }
+        QSettings().setValue("appearance/accent", id);
         visualChanged();
+    });
+    connect(customColorBtn, &QPushButton::clicked, this, [this, visualChanged] {
+        const QColor chosen = QColorDialog::getColor(Theme::savedCustomAccent(), this, tr("Choose Custom Accent Color"));
+        if (chosen.isValid()) {
+            Theme::saveAccentPreference(QStringLiteral("custom"), chosen);
+            visualChanged();
+        }
     });
     auto *effects = new QGridLayout;
     int i = 0;
@@ -125,22 +153,23 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     });
     layout->addWidget(card);
     auto *console = new ActionButton(tr("Console settings"), "console");
-    console->setAppearance(Theme::make(light), animations);
+    console->setAppearance(Theme::makeFromSettings(light), animations);
     connect(console, &QPushButton::clicked, this, std::move(consoleSettings));
     layout->addWidget(console, 0, Qt::AlignLeft);
     auto *resources = new ActionButton(tr("Resource monitoring"), "dashboard");
-    resources->setAppearance(Theme::make(light), animations);
+    resources->setAppearance(Theme::makeFromSettings(light), animations);
     connect(resources, &QPushButton::clicked, this, std::move(resourceSettings));
     layout->addWidget(resources, 0, Qt::AlignLeft);
     auto *companion = new ActionButton(tr("Companion settings"), "players");
-    companion->setAppearance(Theme::make(light), animations);
+    companion->setAppearance(Theme::makeFromSettings(light), animations);
     connect(companion, &QPushButton::clicked, this, std::move(companionSettings));
     layout->addWidget(companion, 0, Qt::AlignLeft);
     auto *additional = new QHBoxLayout;
     auto *audio = new ActionButton(tr("Audio and sound effects"));
     auto *diagnostics = new ActionButton(tr("Diagnostics Center (F12)"));
     auto *product = new ActionButton(tr("About"));
-    auto *updateCenter = new ActionButton(tr("Update Center"));
+    auto *updateCenter = new ActionButton(tr("Updates"));
+    updateCenter->setObjectName(QStringLiteral("settingsOpenUpdatesButton"));
     connect(audio, &QPushButton::clicked, this, std::move(audioSettings));
     connect(diagnostics, &QPushButton::clicked, this, std::move(diagnosticsCenter));
     connect(product, &QPushButton::clicked, this, std::move(about));

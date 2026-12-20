@@ -10,7 +10,7 @@
 
 namespace content {
 enum class PackKind { Behavior, Resource, Unsupported };
-enum class Finding { Warning, Unknown, Conflict, Missing, Incompatible, Unsupported };
+enum class Finding { Warning, Experimental, Unknown, Conflict, Missing, Incompatible, Unsupported };
 
 struct PackIssue {
     Finding finding;

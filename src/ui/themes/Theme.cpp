@@ -1,29 +1,160 @@
 #include "ui/themes/Theme.hpp"
 
+#include "ui/themes/DesignTokens.hpp"
+#include "ui/themes/TypographyManager.hpp"
+
 #include <QFile>
 #include <QGuiApplication>
 #include <QHash>
 #include <QPainter>
 #include <QPalette>
+#include <QSettings>
 #include <QSvgRenderer>
 #include <QVariant>
 #include <QWidget>
 
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+QColor blend(const QColor &a, const QColor &b, double t)
+{
+    const double u = 1.0 - t;
+    return QColor::fromRgbF(
+        static_cast<float>(a.redF() * u + b.redF() * t),
+        static_cast<float>(a.greenF() * u + b.greenF() * t),
+        static_cast<float>(a.blueF() * u + b.blueF() * t));
+}
+
+QColor makeHoverAccent(const QColor &accent, bool light)
+{
+    return light ? accent.darker(114) : blend(accent, QColor("#FFFFFF"), 0.22);
+}
+
+QColor makeSelection(const QColor &accent, const QColor &card, bool light)
+{
+    return blend(card, accent, light ? 0.14 : 0.24);
+}
+
+void resolveAccent(Theme &t, const QString &presetId, const QColor &customAccent)
+{
+    const QString id = presetId.trimmed().toLower();
+    if (id == QStringLiteral("custom") && customAccent.isValid()) {
+        t.accentPreset = QStringLiteral("custom");
+        t.accent = design::ensureReadableAccent(customAccent, t.card, t.light, 3.2);
+        t.hoverAccent = makeHoverAccent(t.accent, t.light);
+        t.selection = makeSelection(t.accent, t.card, t.light);
+        t.onAccent = design::readableTextOn(t.accent);
+        return;
+    }
+
+    for (const auto &preset : design::accentPresets()) {
+        if (id == QLatin1String(preset.id)) {
+            t.accentPreset = QString::fromLatin1(preset.id);
+            t.accent = QColor(t.light ? preset.lightAccent : preset.darkAccent);
+            t.hoverAccent = QColor(t.light ? preset.lightHover : preset.darkHover);
+            t.selection = QColor(t.light ? preset.lightSelection : preset.darkSelection);
+            t.onAccent = design::readableTextOn(t.accent);
+            return;
+        }
+    }
+
+    // Default: Endstone Purple
+    const auto &purple = design::accentPresets().first();
+    t.accentPreset = QString::fromLatin1(purple.id);
+    t.accent = QColor(t.light ? purple.lightAccent : purple.darkAccent);
+    t.hoverAccent = QColor(t.light ? purple.lightHover : purple.darkHover);
+    t.selection = QColor(t.light ? purple.lightSelection : purple.darkSelection);
+    t.onAccent = design::readableTextOn(t.accent);
+}
+
+} // namespace
+
 Theme Theme::make(bool light)
 {
-    if (light)
-        return {"#F2F5F7", "#E9EEF2", "#FFFFFF", "#D2DAE2", "#247D43", "#318A51",
-                "#142027", "#52616C", "#B63434", "#865900", "#2A60A3", "#E7EDF2",
-                "#F5F8FA", "#E1E8ED", "#D2EBDC"};
-    return {"#0B1117", "#0E161D", "#142029", "#2B3A45", "#55E87A", "#83F39E",
-            "#F1F5F9", "#9EADBC", "#F06470", "#F5C66A", "#52B9F5", "#080F15",
-            "#101A22", "#1A2731", "#1B4730"};
+    return make(light, QStringLiteral("purple"));
+}
+
+Theme Theme::make(bool light, const QString &accentPreset, const QColor &customAccent)
+{
+    Theme t;
+    t.light = light;
+    if (light) {
+        t.background = QColor("#F5F6FA");
+        t.sidebar = QColor("#ECEEF5");
+        t.card = QColor("#FFFFFF");
+        t.border = QColor("#D7DCE8");
+        t.text = QColor("#14171F");
+        t.muted = QColor("#5A6275");
+        t.error = QColor("#C62828");
+        t.warning = QColor("#9A5B00");
+        t.info = QColor("#1D4ED8");
+        t.console = QColor("#EEF1F7");
+        t.inset = QColor("#F2F4F9");
+        t.hover = QColor("#E6EAF3");
+    } else {
+        t.background = QColor("#0D0F14");
+        t.sidebar = QColor("#11141B");
+        t.card = QColor("#161A23");
+        t.border = QColor("#272E3D");
+        t.text = QColor("#F3F4F8");
+        t.muted = QColor("#98A2B3");
+        t.error = QColor("#F87171");
+        t.warning = QColor("#FBBF24");
+        t.info = QColor("#60A5FA");
+        t.console = QColor("#0A0C10");
+        t.inset = QColor("#12161E");
+        t.hover = QColor("#1E2430");
+    }
+    resolveAccent(t, accentPreset, customAccent);
+    return t;
+}
+
+QString Theme::savedAccentPreset()
+{
+    QSettings s;
+    const QString preset = s.value(QStringLiteral("ui/accentPreset"), QStringLiteral("purple")).toString().trimmed().toLower();
+    if (preset == QStringLiteral("custom"))
+        return preset;
+    for (const auto &p : design::accentPresets()) {
+        if (preset == QLatin1String(p.id))
+            return preset;
+    }
+    return QStringLiteral("purple");
+}
+
+QColor Theme::savedCustomAccent()
+{
+    QSettings s;
+    const QColor c(s.value(QStringLiteral("ui/customAccent")).toString());
+    return c.isValid() ? c : QColor("#8B5CF6");
+}
+
+void Theme::saveAccentPreference(const QString &preset, const QColor &customAccent)
+{
+    QSettings s;
+    s.setValue(QStringLiteral("ui/accentPreset"), preset.trimmed().toLower());
+    if (customAccent.isValid())
+        s.setValue(QStringLiteral("ui/customAccent"), customAccent.name());
+}
+
+Theme Theme::makeFromSettings(bool light)
+{
+    return make(light, savedAccentPreset(), savedCustomAccent());
 }
 
 void Theme::apply(QWidget *root) const
 {
-    const QString themeKey = QStringLiteral("%1|%2|%3|%4")
-        .arg(background.name(), accent.name(), selection.name(), gradients ? QStringLiteral("1") : QStringLiteral("0"));
+    if (!root)
+        return;
+    auto &typo = TypographyManager::instance();
+    const QString typoSig = typo.styleTokenSignature();
+    const QString themeKey = QStringLiteral("%1|%2|%3|%4|%5|%6")
+        .arg(background.name(), accent.name(), selection.name(),
+             gradients ? QStringLiteral("1") : QStringLiteral("0"),
+             light ? QStringLiteral("L") : QStringLiteral("D"),
+             typoSig);
     if (root->property("emThemeKey").toString() == themeKey && !root->styleSheet().isEmpty())
         return;
 
@@ -31,14 +162,17 @@ void Theme::apply(QWidget *root) const
     palette.setColor(QPalette::Window, background);
     palette.setColor(QPalette::WindowText, text);
     palette.setColor(QPalette::Base, inset);
+    palette.setColor(QPalette::AlternateBase, card);
     palette.setColor(QPalette::Text, text);
     palette.setColor(QPalette::Button, card);
     palette.setColor(QPalette::ButtonText, text);
     palette.setColor(QPalette::Highlight, accent);
-    palette.setColor(QPalette::HighlightedText, QColor{"#091510"});
+    palette.setColor(QPalette::HighlightedText, onAccent.isValid() ? onAccent : design::readableTextOn(accent));
     palette.setColor(QPalette::PlaceholderText, muted);
     palette.setColor(QPalette::ToolTipBase, card);
     palette.setColor(QPalette::ToolTipText, text);
+    palette.setColor(QPalette::Disabled, QPalette::Text, muted);
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText, muted);
     if (root->palette() != palette)
         root->setPalette(palette);
 
@@ -46,19 +180,69 @@ void Theme::apply(QWidget *root) const
     auto it = styleCache.constFind(themeKey);
     if (it == styleCache.constEnd()) {
         static const QString source = [] {
-            QFile file{":/styles/interface.qss"};
+            QFile file{QStringLiteral(":/styles/interface.qss")};
             return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString{};
         }();
         QString compiled = source;
-        compiled.replace("@ONLINE_BACKGROUND@", gradients ? "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 @SELECTION@,stop:0.57 @INSET@)" : "@INSET@");
-        compiled.replace("@METRIC_BACKGROUND@", gradients ? "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @CARD@,stop:1 @INSET@)" : "@CARD@");
+        compiled.replace("@ONLINE_BACKGROUND@", gradients
+            ? "qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 @SELECTION@,stop:0.57 @INSET@)"
+            : "@INSET@");
+        compiled.replace("@METRIC_BACKGROUND@", gradients
+            ? "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @CARD@,stop:1 @INSET@)"
+            : "@CARD@");
         const std::pair<const char *, QColor> tokens[] = {
             {"BACKGROUND", background}, {"SIDEBAR", sidebar}, {"CARD", card}, {"BORDER", border},
-            {"ACCENT", accent}, {"TEXT", text}, {"MUTED", muted}, {"ERROR", error},
+            {"ACCENT", accent}, {"HOVER_ACCENT", hoverAccent}, {"ON_ACCENT", onAccent.isValid() ? onAccent : design::readableTextOn(accent)},
+            {"TEXT", text}, {"MUTED", muted}, {"ERROR", error},
             {"INFO", info}, {"WARNING", warning}, {"CONSOLE", console}, {"INSET", inset},
             {"HOVER", hover}, {"SELECTION", selection}};
         for (const auto &[token, color] : tokens)
             compiled.replace(QStringLiteral("@%1@").arg(QString::fromLatin1(token)), color.name());
+
+        const auto &tp = typo.preferences();
+        const int basePx = std::clamp(tp.baseFontSize, design::typography::minBaseSize, design::typography::maxBaseSize);
+        const double hScale = std::clamp(tp.headingScale, design::typography::minHeadingScale, design::typography::maxHeadingScale);
+        const bool bold = tp.boldMode;
+        const int bodyW = tp.bodyWeight;
+        const int brandW = bold ? 800 : 700;
+        const int headingW = bold ? 800 : 700;
+        const int sectionW = bold ? 700 : std::max(bodyW, 600);
+        const int cardTitleW = bold ? 700 : std::max(bodyW, 600);
+        const int metricW = bold ? 800 : 700;
+        const int btnW = bold ? 700 : std::max(bodyW, 600);
+        const int navW = bold ? 600 : bodyW;
+        const int captionW = bold ? 500 : 400;
+
+        const QString appFamilyQss = typo.qssFontFamilyString(typo.resolvedAppFamily(tp), false);
+        const QString conFamilyQss = typo.qssFontFamilyString(typo.resolvedConsoleFamily(tp), true);
+
+        const std::pair<const char *, QString> typoTokens[] = {
+            {"APP_FONT", appFamilyQss},
+            {"CONSOLE_FONT", conFamilyQss},
+            {"BASE_SIZE", QString::number(basePx)},
+            {"BRAND_SIZE", QString::number(static_cast<int>(std::round((basePx + 1) * std::min(1.15, hScale))))},
+            {"HEADING_SIZE", QString::number(static_cast<int>(std::round((basePx + 17) * hScale)))},
+            {"SERVER_NAME_SIZE", QString::number(static_cast<int>(std::round((basePx + 7) * hScale)))},
+            {"SECTION_SIZE", QString::number(static_cast<int>(std::round((basePx + 3) * hScale)))},
+            {"METRIC_SIZE", QString::number(static_cast<int>(std::round((basePx + 15) * hScale)))},
+            {"CARD_TITLE_SIZE", QString::number(basePx + 1)},
+            {"CAPTION_SIZE", QString::number(std::max(10, basePx - 1))},
+            {"CONSOLE_SIZE", QString::number(tp.consoleFontSize)},
+            {"BODY_WEIGHT", QString::number(bodyW)},
+            {"BRAND_WEIGHT", QString::number(brandW)},
+            {"HEADING_WEIGHT", QString::number(headingW)},
+            {"SECTION_WEIGHT", QString::number(sectionW)},
+            {"CARD_TITLE_WEIGHT", QString::number(cardTitleW)},
+            {"METRIC_WEIGHT", QString::number(metricW)},
+            {"BTN_WEIGHT", QString::number(btnW)},
+            {"NAV_WEIGHT", QString::number(navW)},
+            {"CAPTION_WEIGHT", QString::number(captionW)},
+        };
+        for (const auto &[token, val] : typoTokens)
+            compiled.replace(QStringLiteral("@%1@").arg(QString::fromLatin1(token)), val);
+
+        if (styleCache.size() >= 16)
+            styleCache.clear();
         it = styleCache.insert(themeKey, compiled);
     }
     root->setProperty("emThemeKey", themeKey);
@@ -66,35 +250,45 @@ void Theme::apply(QWidget *root) const
         root->setStyleSheet(it.value());
 }
 
-QIcon interfaceIcon(const QString &name, const QColor &color)
+QIcon interfaceIcon(const QString &name, const QColor &color, int sizePx)
 {
     static QSvgRenderer svg{QStringLiteral(":/icons/interface.svg")};
     static QHash<QString, QIcon> cache;
     static const QHash<QString, QString> aliases{
         {"addons", "worlds"}, {"content", "plugins"}, {"performance", "cpu"},
-        {"download", "files"}, {"extensions", "plugins"}, {"catalogue", "search"},
-        {"optimization", "cpu"}, {"gamerules", "configuration"}
+        {"download", "files"}, {"downloads", "files"}, {"extensions", "plugins"}, {"catalogue", "search"},
+        {"optimization", "cpu"}, {"gamerules", "configuration"},
+        {"updates", "clock"}, {"refresh", "restart"}, {"releases", "clock"},
+        {"history", "files"}, {"backup", "backups"},
+        {"typography", "configuration"}, {"motion", "start"}, {"accent", "dashboard"},
+        {"play", "start"}, {"check", "start"}, {"warning", "force"}
     };
+    const int clampedSize = std::clamp(sizePx, 12, 64);
     const int maxScale = (qGuiApp && qGuiApp->devicePixelRatio() > 2.0) ? 3 : 2;
-    const QString key = QStringLiteral("%1|%2|%3").arg(name, color.name(QColor::HexArgb)).arg(maxScale);
+    const QString key = QStringLiteral("%1|%2|%3|%4")
+        .arg(name, color.name(QColor::HexArgb))
+        .arg(clampedSize)
+        .arg(maxScale);
     if (const auto found = cache.constFind(key); found != cache.cend())
         return found.value();
 
     const QString &element = aliases.value(name, name);
     QIcon icon;
+    const double pad = clampedSize * 0.125;
+    const QRectF target(pad, pad, clampedSize - 2.0 * pad, clampedSize - 2.0 * pad);
     for (int scale = 1; scale <= maxScale; ++scale) {
-        QPixmap pixmap(24 * scale, 24 * scale);
+        QPixmap pixmap(clampedSize * scale, clampedSize * scale);
         pixmap.setDevicePixelRatio(scale);
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
-        svg.render(&painter, element, QRectF(3, 3, 18, 18));
+        svg.render(&painter, element, target);
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(QRect(0, 0, 24, 24), color);
+        painter.fillRect(QRect(0, 0, clampedSize, clampedSize), color);
         painter.end();
         icon.addPixmap(pixmap);
     }
-    if (cache.size() >= 256)
+    if (cache.size() >= design::icons::cacheCapacity)
         cache.clear();
     cache.insert(key, icon);
     return icon;

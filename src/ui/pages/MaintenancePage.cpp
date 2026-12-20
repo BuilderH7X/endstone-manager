@@ -1,4 +1,6 @@
 #include "ui/pages/MaintenancePage.hpp"
+#include "ui/animations/MotionController.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "services/Diagnostics.hpp"
 #include "ui/components/Artwork.hpp"
 #include "ui/components/Controls.hpp"
@@ -87,8 +89,8 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
     progress_->setTextVisible(false);
     progressAnimation_.setTargetObject(progress_);
     progressAnimation_.setPropertyName("value");
-    progressAnimation_.setDuration(250);
-    progressAnimation_.setEasingCurve(QEasingCurve::OutCubic);
+    progressAnimation_.setDuration(design::motion::progressMs);
+    progressAnimation_.setEasingCurve(design::motion::standardEase);
     layout->addWidget(progressStatus_);
     layout->addWidget(progress_);
     progressStatus_->hide();

@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSet>
@@ -94,8 +95,42 @@ ImportReview inspectImport(const QString &path, const ServerDefinition &server)
     ImportReview review;
     const QFileInfo file(path);
     review.source = file.absoluteFilePath();
-    if (!file.isAbsolute() || !file.isFile() || !pathWithoutLinks(file.absolutePath(), file.fileName())) {
-        review.error = tr("Choose a local package file.");
+    if (!file.isAbsolute() || (!file.isFile() && !file.isDir())) {
+        review.error = tr("Choose a local package file or unpacked pack folder.");
+        return review;
+    }
+    if (file.isFile()) {
+        if (!pathWithoutLinks(file.absolutePath(), file.fileName())) {
+            review.error = tr("Choose a local package file.");
+            return review;
+        }
+    } else {
+        QDir parent(file.absoluteFilePath());
+        if (file.isSymLink() || !parent.cdUp() || !pathWithoutLinks(parent.absolutePath(), file.fileName())) {
+            review.error = tr("Choose a safe unpacked pack directory without symlinks.");
+            return review;
+        }
+        int checked = 0;
+        QDirIterator it(review.source, QDir::Files | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDirIterator::Subdirectories);
+        while (it.hasNext() && ++checked <= 4096) {
+            it.next();
+            const QFileInfo member = it.fileInfo();
+            if (member.fileName().compare("contents.json", Qt::CaseInsensitive) == 0) {
+                review.error = tr("Directories containing protected-content indexes require an authorized provider workflow.");
+                return review;
+            }
+        }
+        review.kind = ImportReview::Kind::Packs;
+        review.packs = inspectPacks(review.source, server);
+        review.error = review.packs.error;
+        for (const auto &pack : review.packs.packs) {
+            const auto destination = pack.kind == PackKind::Behavior ? tr("Behavior packs")
+                                   : pack.kind == PackKind::Resource ? tr("Resource packs") : tr("Unsupported");
+            review.details << tr("%1 %2 · %3").arg(pack.name, pack.version, destination)
+                           << tr("UUID: %1 · %2").arg(pack.uuid, packStatus(pack));
+            for (const auto &dep : pack.dependencies)
+                review.details << tr("Dependency: %1 %2").arg(dep.uuid.isEmpty() ? dep.module : dep.uuid, dep.version);
+        }
         return review;
     }
     const auto suffix = file.suffix().toLower();
@@ -187,7 +222,7 @@ QString applyImport(const ImportReview &review, const ServerDefinition &server, 
     switch (review.kind) {
     case ImportReview::Kind::World: return changeWorld(server, WorldAction::Import, worldName, review.worldDirectory);
     case ImportReview::Kind::Plugin: return installPlugin(server, review.plugin, {}, review.source);
-    case ImportReview::Kind::Packs: return installPacks(server, review.packs, {});
+    case ImportReview::Kind::Packs: return installPacks(server, review.packs, worldName);
     case ImportReview::Kind::Unknown: return tr("Choose a supported package first.");
     }
     return tr("Choose a supported package first.");

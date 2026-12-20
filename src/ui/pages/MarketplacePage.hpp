@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/ContentInventory.hpp"
 #include "marketplace/MarketplaceProviders.hpp"
 #include "ui/themes/Theme.hpp"
 
@@ -12,9 +13,11 @@
 class ActionButton;
 class ContentCard;
 class EmptyState;
+class ExpandableSection;
 class InlineNotice;
 class QCheckBox;
 class QComboBox;
+class QFrame;
 class QGridLayout;
 class QHBoxLayout;
 class QLabel;
@@ -31,9 +34,12 @@ class StatusBadge;
 class MarketplacePage final : public QWidget {
 public:
     MarketplacePage(ServerManager &manager, const QString &cacheDirectory = {}, QWidget *parent = nullptr);
+    MarketplacePage(ServerManager &manager, const QString &cacheDirectory,
+                    content::ContentInventoryService *inventory, QWidget *parent = nullptr);
 
     void setAppearance(const Theme &theme, bool animated);
     void refresh(bool forceRemote = false);
+    void selectProvider(const QString &providerKey);
     void renderSeededForTesting();
     void setOfflineModeForTesting(bool offline);
 
@@ -57,12 +63,14 @@ private:
     QWidget *buildDetailView();
 
     marketplace::MarketplaceQuery currentQuery() const;
-    void refreshInstalledSnapshot();
+    void refreshInstalledSnapshot(bool requestBackground = true);
+    bool applyCachedInventorySnapshot(const content::ServerInventorySnapshot &snap);
     void applyFiltersAndRender();
     void rebuildCards();
     void updateProviderBanner();
+    void updateGuidedPanels();
     void openDetails(const marketplace::MarketplaceListing &listing);
-    void renderDetails();
+    void renderDetails(bool selectBestRelease = false);
     void installSelectedRelease();
     void reviewLipPlan();
     void openSettingsDialog();
@@ -71,6 +79,7 @@ private:
 
     ServerManager &manager_;
     marketplace::MarketplaceService service_;
+    content::ContentInventoryService *inventory_ = nullptr;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
     bool initialLoaded_ = false;
@@ -78,6 +87,10 @@ private:
     int activeDownloads_ = 0;
     int currentPage_ = 0;
     int columns_ = 2;
+    quint64 installedSnapshotGen_ = 0;
+    int catalogScrollPos_ = 0;
+    QString installedSnapshotServerId_;
+    QString lastRenderSignature_;
 
     QTimer searchDebounce_;
     QStackedWidget *stack_ = nullptr;
@@ -96,6 +109,24 @@ private:
     ActionButton *downloadsBtn_ = nullptr;
     ActionButton *settingsBtn_ = nullptr;
     InlineNotice *providerNotice_ = nullptr;
+    QWidget *providerStripWidget_ = nullptr;
+    QHash<QString, ActionButton *> providerPills_;
+    QWidget *categoryStripWidget_ = nullptr;
+    QHash<int, ActionButton *> categoryPills_;
+    QFrame *curseForgeSetupPanel_ = nullptr;
+    QLineEdit *cfInlineKeyEdit_ = nullptr;
+    ActionButton *cfSaveKeyBtn_ = nullptr;
+    ActionButton *cfTestKeyBtn_ = nullptr;
+    ActionButton *cfGetKeyBtn_ = nullptr;
+    QLabel *cfTestStatus_ = nullptr;
+    QFrame *playFabSetupPanel_ = nullptr;
+    QLineEdit *playFabEndpointEdit_ = nullptr;
+    QLineEdit *playFabTokenEdit_ = nullptr;
+    ActionButton *playFabTestBtn_ = nullptr;
+    ActionButton *playFabSaveBtn_ = nullptr;
+    ActionButton *playFabOpenBtn_ = nullptr;
+    ActionButton *playFabImportBtn_ = nullptr;
+    QLabel *playFabStatus_ = nullptr;
     QLabel *summaryLabel_ = nullptr;
     QScrollArea *cardsScroll_ = nullptr;
     QWidget *cardsHost_ = nullptr;
@@ -115,6 +146,8 @@ private:
     StatusBadge *detailCompatBadge_ = nullptr;
     StatusBadge *detailInstallBadge_ = nullptr;
     InlineNotice *detailNotice_ = nullptr;
+    ExpandableSection *detailCompatSection_ = nullptr;
+    QLabel *detailCompatInfo_ = nullptr;
     QComboBox *releaseCombo_ = nullptr;
     QLabel *releaseInfo_ = nullptr;
     QPlainTextEdit *detailDescription_ = nullptr;

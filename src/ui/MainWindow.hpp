@@ -20,6 +20,7 @@ class ContentWorkspace;
 class Dashboard;
 class FeedbackParticles;
 class FilesPage;
+class MotionSettingsPage;
 class PageTransition;
 class PerformanceWorkspace;
 class QCloseEvent;
@@ -29,10 +30,17 @@ class QLabel;
 class QMenu;
 class QStackedWidget;
 class QToolButton;
+class SectionTabs;
 class ServersPage;
 class SoundManager;
 class StatusDot;
+class TypographySettingsPage;
+class UpdatesPage;
 class WorldsWorkspace;
+
+namespace updates {
+class UpdateEngine;
+}
 
 class MainWindow final : public QMainWindow {
 public:
@@ -40,6 +48,7 @@ public:
     ~MainWindow() override;
 
     static Page migrateLegacyPageName(const QString &legacyName, QString *section = nullptr);
+    void runStartupUpdateFlow();
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -50,6 +59,12 @@ protected:
 private:
 #ifdef ENDSTONE_SMOKE_TEST
     friend int runPhase9Interaction(const QString &fixture, int seconds);
+    friend int runPhase18Stage1Fixes();
+    friend int runPhase19Stage2ContentRepair(const QString &screenshotDir);
+    friend int runPhase20Stage3Updates(const QStringList &arguments);
+    friend int runPhase21Stage4DesignMotion(const QStringList &arguments);
+    friend int runPhase22Stage5Redesign(const QStringList &arguments);
+    friend int runPhase23Stage6ReleaseCandidate(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();
@@ -61,7 +76,7 @@ private:
     void lifecycleFeedback(ServerProcess::State state);
     void observeCompanion();
     void openDiagnostics();
-    void openApplicationSettings();
+    void openApplicationSettings(const QString &initialTab = {});
     void openFilesDialog();
     void openSettingsMenu(const QPoint &where);
     void updateMaximizeButton();
@@ -85,7 +100,7 @@ private:
     bool light_ = settings_.value("appearance/light", false).toBool();
     bool animated_ = settings_.value("appearance/animations", true).toBool();
     bool lowResource_ = settings_.value("appearance/lowResource", false).toBool();
-    Theme theme_ = Theme::make(light_);
+    Theme theme_ = Theme::makeFromSettings(light_);
     QWidget *shell_ = nullptr;
     QWidget *dragArea_ = nullptr;
     Sidebar *sidebar_;
@@ -108,6 +123,12 @@ private:
     WorldsWorkspace *worldsWorkspace_ = nullptr;
     QPointer<QDialog> settingsDialog_, filesDialog_;
     QPointer<FilesPage> filesPage_;
+    QPointer<UpdatesPage> updatesPage_;
+    QPointer<TypographySettingsPage> typographyPage_;
+    QPointer<MotionSettingsPage> motionPage_;
+    SectionTabs *settingsTabs_ = nullptr;
+    updates::UpdateEngine *startupUpdates_ = nullptr;
+    QString startupCheckBannerVersion_;
     QMenu *settingsMenu_ = nullptr;
     QMenu *serverMenu_ = nullptr;
     bool consoleFullScreen_ = false, beforeConsoleMaximized_ = false;

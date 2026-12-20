@@ -1,0 +1,162 @@
+#pragma once
+
+#include <QColor>
+#include <QEasingCurve>
+#include <QString>
+#include <QVector>
+
+#include <algorithm>
+#include <cmath>
+
+namespace design {
+
+namespace spacing {
+inline constexpr int xs = 4;
+inline constexpr int sm = 8;
+inline constexpr int md = 12;
+inline constexpr int lg = 16;
+inline constexpr int xl = 20;
+inline constexpr int xxl = 28;
+inline constexpr int pageMargin = 24;
+inline constexpr int cardPadding = 16;
+inline constexpr int sectionGap = 18;
+} // namespace spacing
+
+namespace radius {
+inline constexpr int xs = 4;
+inline constexpr int sm = 6;
+inline constexpr int md = 8;
+inline constexpr int lg = 12;
+inline constexpr int xl = 14;
+inline constexpr int pill = 999;
+} // namespace radius
+
+namespace icons {
+inline constexpr int xs = 14;
+inline constexpr int sm = 16;
+inline constexpr int md = 18;
+inline constexpr int lg = 22;
+inline constexpr int xl = 28;
+inline constexpr int cacheCapacity = 512;
+} // namespace icons
+
+namespace typography {
+inline constexpr int weightRegular = 400;
+inline constexpr int weightMedium = 500;
+inline constexpr int weightSemibold = 600;
+inline constexpr int weightBold = 700;
+inline constexpr int weightExtraBold = 800;
+
+inline constexpr int defaultBaseSize = 13;
+inline constexpr int minBaseSize = 11;
+inline constexpr int maxBaseSize = 18;
+inline constexpr int defaultConsoleSize = 12;
+inline constexpr int minConsoleSize = 8;
+inline constexpr int maxConsoleSize = 28;
+inline constexpr double defaultHeadingScale = 1.0;
+inline constexpr double minHeadingScale = 0.85;
+inline constexpr double maxHeadingScale = 1.35;
+inline constexpr double defaultLetterSpacing = 0.0;
+inline constexpr double minLetterSpacing = -0.5;
+inline constexpr double maxLetterSpacing = 2.0;
+
+inline constexpr const char *defaultAppFamily = "Inter";
+inline constexpr const char *defaultConsoleFamily = "JetBrains Mono";
+inline constexpr const char *arabicFallbackFamily = "Noto Sans Arabic";
+inline constexpr const char *latinFallbackFamily = "Noto Sans";
+} // namespace typography
+
+namespace motion {
+inline constexpr int hoverMs = 130;
+inline constexpr int pressMs = 90;
+inline constexpr int rippleMs = 280;
+inline constexpr int toggleMs = 160;
+inline constexpr int tabIndicatorMs = 190;
+inline constexpr int pageTransitionMs = 210;
+inline constexpr int sidebarWidthMs = 220;
+inline constexpr int sidebarIndicatorMs = 180;
+inline constexpr int expandableMs = 200;
+inline constexpr int dialogOpenMs = 180;
+inline constexpr int toastMs = 220;
+inline constexpr int counterMs = 260;
+inline constexpr int graphMs = 260;
+inline constexpr int skeletonPulseMs = 1300;
+inline constexpr int statusPulseMs = 1100;
+inline constexpr int progressMs = 200;
+inline constexpr int cardEntranceMs = 210;
+inline constexpr int cardEntranceStaggerMs = 26;
+inline constexpr int maxCardEntranceStaggerItems = 8;
+
+inline constexpr QEasingCurve::Type standardEase = QEasingCurve::OutCubic;
+inline constexpr QEasingCurve::Type emphasisEase = QEasingCurve::OutQuint;
+inline constexpr QEasingCurve::Type exitEase = QEasingCurve::InCubic;
+} // namespace motion
+
+struct AccentPreset {
+    const char *id;
+    const char *label;
+    const char *darkAccent;
+    const char *darkHover;
+    const char *darkSelection;
+    const char *lightAccent;
+    const char *lightHover;
+    const char *lightSelection;
+};
+
+inline const QVector<AccentPreset> &accentPresets()
+{
+    static const QVector<AccentPreset> presets{
+        {"purple", "Endstone Purple", "#8B5CF6", "#A78BFA", "#261E3F", "#6D28D9", "#5B21B6", "#EDE9FE"},
+        {"amethyst", "Amethyst", "#A855F7", "#C084FC", "#2D1C42", "#7E22CE", "#6B21A8", "#F3E8FF"},
+        {"blue", "Ocean Blue", "#3B82F6", "#60A5FA", "#182846", "#2563EB", "#1D4ED8", "#DBEAFE"},
+        {"emerald", "Emerald", "#22C55E", "#4ADE80", "#163126", "#15803D", "#166534", "#DCFCE7"},
+        {"crimson", "Crimson", "#EF4444", "#F87171", "#3B1B22", "#DC2626", "#B91C1C", "#FEE2E2"},
+        {"amber", "Amber", "#F59E0B", "#FBBF24", "#382914", "#B45309", "#92400E", "#FEF3C7"},
+        {"monochrome", "Monochrome", "#94A3B8", "#CBD5E1", "#252B36", "#475569", "#334155", "#E2E8F0"},
+    };
+    return presets;
+}
+
+inline double relativeLuminance(const QColor &color)
+{
+    const auto channel = [](double v) {
+        return v <= 0.03928 ? (v / 12.92) : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF()) + 0.0722 * channel(color.blueF());
+}
+
+inline double contrastRatio(const QColor &a, const QColor &b)
+{
+    const double la = relativeLuminance(a);
+    const double lb = relativeLuminance(b);
+    const double lighter = std::max(la, lb);
+    const double darker = std::min(la, lb);
+    return (lighter + 0.05) / (darker + 0.05);
+}
+
+inline QColor ensureReadableAccent(const QColor &candidate, const QColor &background, bool light, double minRatio = 3.2)
+{
+    if (!candidate.isValid())
+        return QColor(light ? "#6D28D9" : "#8B5CF6");
+    QColor adjusted = candidate;
+    if (contrastRatio(adjusted, background) >= minRatio)
+        return adjusted;
+    float h = 0.0f, s = 0.0f, l = 0.0f, a = 1.0f;
+    adjusted.getHslF(&h, &s, &l, &a);
+    if (h < 0.0f)
+        h = 0.0f;
+    for (int i = 0; i < 40 && contrastRatio(adjusted, background) < minRatio; ++i) {
+        l = light ? std::max(0.18f, l - 0.025f) : std::min(0.88f, l + 0.025f);
+        adjusted.setHslF(h, std::min(s, 0.90f), l, a);
+    }
+    return adjusted;
+}
+
+inline QColor readableTextOn(const QColor &surface)
+{
+    const QColor dark("#0D0F14");
+    const QColor light("#F8FAFC");
+    return contrastRatio(light, surface) >= contrastRatio(dark, surface) ? light : dark;
+}
+
+} // namespace design

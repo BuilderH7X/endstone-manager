@@ -8,7 +8,8 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QFileDialog>
-#include <QGraphicsOpacityEffect>
+#include "ui/animations/MotionController.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -126,8 +127,8 @@ private:
     int mode_ = 0;
 };
 
-PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool plugins)
-    : manager_(manager), records_(records), plugins_(plugins)
+PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool plugins, QWidget *parent)
+    : QWidget(parent), manager_(manager), records_(records), plugins_(plugins)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 23, 28, 24);
@@ -188,16 +189,18 @@ PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool pl
     layout->addWidget(notice_);
     connect(tabs_, &QTabBar::currentChanged, this, [this](int) {
         refresh();
-        if (!animated_ || !isVisible()) return;
-        auto *effect = new QGraphicsOpacityEffect(table_);
-        table_->setGraphicsEffect(effect);
-        auto *animation = new QPropertyAnimation(effect, "opacity", effect);
-        animation->setDuration(150);
-        animation->setStartValue(0.4);
-        animation->setEndValue(1.0);
-        connect(animation, &QPropertyAnimation::finished, table_, [this, effect] {
-            if (table_->graphicsEffect() == effect) effect->setEnabled(false);
-        });
+        auto &motion = MotionController::instance();
+        if (!animated_ || !motion.shouldAnimateWidget(table_, MotionController::Scope::TabIndicator)) return;
+        const int dur = motion.effectiveDuration(design::motion::tabIndicatorMs, MotionController::Scope::TabIndicator);
+        if (dur <= 0) return;
+        const QRect target = table_->geometry();
+        if (!target.isValid()) return;
+        auto *animation = new QPropertyAnimation(table_, "geometry", table_);
+        animation->setDuration(dur);
+        animation->setEasingCurve(motion.effectiveEasing(MotionController::Scope::TabIndicator));
+        animation->setStartValue(target.translated(0, 6));
+        animation->setEndValue(target);
+        motion.trackAnimation(animation);
         animation->start(QAbstractAnimation::DeleteWhenStopped);
     });
     connect(search_, &QLineEdit::textChanged, proxy_, &QSortFilterProxyModel::setFilterFixedString);

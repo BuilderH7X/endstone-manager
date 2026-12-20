@@ -1,10 +1,16 @@
 #include "ui/MainWindow.hpp"
 #include "ipc/CompanionConnection.hpp"
+#include "services/SelfUpdater.hpp"
+#include "services/UpdateEngine.hpp"
 #include "ui/animations/FeedbackParticles.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/animations/PageTransition.hpp"
+#include "ui/themes/DesignTokens.hpp"
+#include "ui/themes/TypographyManager.hpp"
 #include "ui/components/Artwork.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/SoundManager.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/CompanionSettings.hpp"
 #include "ui/pages/ConfigurationWorkspace.hpp"
 #include "ui/pages/ConsolePage.hpp"
@@ -12,8 +18,10 @@
 #include "ui/pages/ContentWorkspace.hpp"
 #include "ui/pages/Dashboard.hpp"
 #include "ui/pages/DiagnosticsCenter.hpp"
+#include "ui/pages/DownloadQueue.hpp"
 #include "ui/pages/Files.hpp"
 #include "ui/pages/MonitoringSettings.hpp"
+#include "ui/pages/MotionSettingsPage.hpp"
 #include "ui/pages/NetworkDoctorDialog.hpp"
 #include "ui/pages/PerformanceWorkspace.hpp"
 #include "ui/pages/Players.hpp"
@@ -21,7 +29,10 @@
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
+#include "ui/pages/TypographySettingsPage.hpp"
 #include "ui/pages/UpdateCenter.hpp"
+#include "ui/pages/UpdatesPage.hpp"
+#include "ui/pages/WhatsNewDialog.hpp"
 #include "ui/pages/WorldsWorkspace.hpp"
 
 #include <QCheckBox>
@@ -33,7 +44,6 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFrame>
-#include <QGraphicsOpacityEffect>
 #include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
@@ -141,7 +151,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     auto *mute = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")), this);
     connect(mute, &QShortcut::activated, [this] { if (sounds_) sounds_->toggleMute(); });
     auto *prefsShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+,")), this);
-    connect(prefsShortcut, &QShortcut::activated, this, &MainWindow::openApplicationSettings);
+    connect(prefsShortcut, &QShortcut::activated, this, [this] { openApplicationSettings(); });
     for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
         const Page target = static_cast<Page>(i);
         auto *navShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(i + 1)), this);
@@ -170,19 +180,41 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         if (!serverMenu_)
             serverMenu_ = new QMenu(this);
         serverMenu_->clear();
-        for (const auto *server : manager_.servers()) {
+        QStringList favs = settings_.value(QStringLiteral("servers/favorites")).toStringList();
+        auto sorted = manager_.servers();
+        std::stable_sort(sorted.begin(), sorted.end(), [&favs](const ServerProcess *a, const ServerProcess *b) {
+            return favs.contains(a->definition().id) && !favs.contains(b->definition().id);
+        });
+        auto switchTo = [this](const QString &id) {
+            if (manager_.active() && manager_.active()->definition().id == id)
+                return;
+            if (configWorkspace_ && configWorkspace_->hasUnsavedChanges() && !configWorkspace_->confirmBeforeClose(this))
+                return;
+            manager_.select(id);
+        };
+        for (const auto *server : sorted) {
             const auto def = server->definition();
+            const bool isFav = favs.contains(def.id);
             const QString tag = !def.leviLamina.isEmpty() ? QStringLiteral("LeviLamina")
                 : !def.endstone.isEmpty() ? QStringLiteral("Endstone") : QStringLiteral("Bedrock");
             auto *item = serverMenu_->addAction(
-                QString("%1  ·  %2  ·  %3").arg(def.name, tag, server->status()),
-                this, [this, id = def.id] { manager_.select(id); });
+                QString("%1%2  ·  %3  ·  %4").arg(isFav ? QStringLiteral("★ ") : QString{}, def.name, tag, server->status()),
+                this, [switchTo, id = def.id] { switchTo(id); });
             item->setCheckable(true);
             item->setChecked(server == manager_.active());
         }
         if (!serverMenu_->isEmpty())
             serverMenu_->addSeparator();
         if (auto *active = manager_.active()) {
+            const QString activeId = active->definition().id;
+            const bool isFav = favs.contains(activeId);
+            serverMenu_->addAction(isFav ? tr("Remove from favorites") : tr("Pin as favorite server"), this, [this, activeId, isFav] {
+                QStringList list = settings_.value(QStringLiteral("servers/favorites")).toStringList();
+                if (isFav) list.removeAll(activeId);
+                else if (!list.contains(activeId)) list.push_back(activeId);
+                settings_.setValue(QStringLiteral("servers/favorites"), list);
+                showToast(isFav ? tr("Removed server from favorites") : tr("Pinned server as favorite"));
+            });
             serverMenu_->addAction(tr("Open server folder"), this, [active] {
                 QDesktopServices::openUrl(QUrl::fromLocalFile(active->definition().directory));
             });
@@ -223,8 +255,8 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     toast_->hide();
     toastAnimation_.setTargetObject(toast_);
     toastAnimation_.setPropertyName("pos");
-    toastAnimation_.setDuration(230);
-    toastAnimation_.setEasingCurve(QEasingCurve::OutCubic);
+    toastAnimation_.setDuration(design::motion::toastMs);
+    toastAnimation_.setEasingCurve(design::motion::standardEase);
     toastTimer_.setSingleShot(true);
     connect(&toastTimer_, &QTimer::timeout, toast_, &QWidget::hide);
 
@@ -420,20 +452,36 @@ QWidget *MainWindow::makeStatusBar()
 QWidget *MainWindow::makePage(Page page)
 {
     if (page == Page::Dashboard) {
-        auto *scroll = new QScrollArea;
+        auto *scroll = new QScrollArea(stack_);
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->viewport()->setAutoFillBackground(false);
-        dashboard_ = new Dashboard(monitoring_);
+        dashboard_ = new Dashboard(monitoring_, scroll);
         dashboard_->setObjectName("pageRoot");
         dashboard_->notify = [this](const QString &message) { showToast(message); };
         dashboard_->configureAlerts = [this](const QString &id) { resourceSettings(id); };
         dashboard_->forceStopRequested = [this] { confirmForceStop(manager_.active()); };
         dashboard_->consoleRequested = [this] { navigate(Page::Console); };
-        dashboard_->performanceRequested = [this] { navigate(Page::Performance); };
+        dashboard_->playersRequested = [this] { navigate(Page::Players); };
+        dashboard_->performanceRequested = [this] { navigate(Page::Performance, QStringLiteral("overview")); };
         dashboard_->configurationRequested = [this] { navigate(Page::Configuration); };
         dashboard_->contentRequested = [this] { navigate(Page::Content); };
+        dashboard_->worldsRequested = [this] { navigate(Page::Worlds); };
         dashboard_->serversRequested = [this] { navigate(Page::Servers); };
+        dashboard_->createServerRequested = [this] {
+            navigate(Page::Servers);
+            if (serversPage_) {
+                if (auto *btn = serversPage_->findChild<QPushButton *>(QStringLiteral("createServer")))
+                    btn->click();
+            }
+        };
+        dashboard_->importServerRequested = [this] {
+            navigate(Page::Servers);
+            if (serversPage_) {
+                if (auto *btn = serversPage_->findChild<QPushButton *>(QStringLiteral("importServer")))
+                    btn->click();
+            }
+        };
         dashboard_->filesRequested = [this] { openFilesDialog(); };
         dashboard_->companionRequested = [this] {
             if (!editCompanionSettings(this)) return;
@@ -454,7 +502,7 @@ QWidget *MainWindow::makePage(Page page)
         return scroll;
     }
     if (page == Page::Servers) {
-        serversPage_ = new ServersPage(manager_, monitoring_);
+        serversPage_ = new ServersPage(manager_, monitoring_, stack_);
         serversPage_->openConsole = [this] { navigate(Page::Console); };
         serversPage_->openFiles = [this] { openFilesDialog(); };
         serversPage_->notify = [this](const QString &text) { showToast(text); };
@@ -463,7 +511,7 @@ QWidget *MainWindow::makePage(Page page)
         return serversPage_;
     }
     if (page == Page::Console) {
-        console_ = new ConsolePage(manager_);
+        console_ = new ConsolePage(manager_, stack_);
         console_->notify = [this](const QString &message) { showToast(message); };
         console_->forceStop = [this](ServerProcess *server) { confirmForceStop(server); };
         console_->openSettings = [this] { consoleSettings(); };
@@ -472,17 +520,17 @@ QWidget *MainWindow::makePage(Page page)
         return console_;
     }
     if (page == Page::Players) {
-        auto *players = new PlayersPage(manager_, playerRecords_);
+        auto *players = new PlayersPage(manager_, playerRecords_, false, stack_);
         players->setAppearance(theme_, animationsEnabled());
         return players;
     }
     if (page == Page::Performance) {
-        perfWorkspace_ = new PerformanceWorkspace(manager_, monitoring_);
+        perfWorkspace_ = new PerformanceWorkspace(manager_, monitoring_, stack_);
         perfWorkspace_->setAppearance(theme_, animationsEnabled());
         return perfWorkspace_;
     }
     if (page == Page::Content) {
-        contentWorkspace_ = new ContentWorkspace(manager_);
+        contentWorkspace_ = new ContentWorkspace(manager_, stack_);
         contentWorkspace_->setAppearance(theme_, animationsEnabled());
         contentWorkspace_->openPerformance = [this] { navigate(Page::Performance, QStringLiteral("metrics")); };
         contentWorkspace_->openOptimization = [this] { navigate(Page::Performance, QStringLiteral("optimization")); };
@@ -495,7 +543,7 @@ QWidget *MainWindow::makePage(Page page)
         return contentWorkspace_;
     }
     if (page == Page::Configuration) {
-        configWorkspace_ = new ConfigurationWorkspace(manager_);
+        configWorkspace_ = new ConfigurationWorkspace(manager_, stack_);
         configWorkspace_->setAppearance(theme_, animationsEnabled());
         configWorkspace_->openAdvancedFiles = [this] { openFilesDialog(); };
         configWorkspace_->openWorlds = [this] { navigate(Page::Worlds, QStringLiteral("worlds")); };
@@ -505,7 +553,7 @@ QWidget *MainWindow::makePage(Page page)
         return configWorkspace_;
     }
     if (page == Page::Worlds) {
-        worldsWorkspace_ = new WorldsWorkspace(manager_, maintenance_);
+        worldsWorkspace_ = new WorldsWorkspace(manager_, maintenance_, stack_);
         worldsWorkspace_->setAppearance(theme_, animationsEnabled());
         worldsWorkspace_->openWorldPacks = [this](const QString &world) {
             navigate(Page::Content, QStringLiteral("addons"));
@@ -563,7 +611,7 @@ void MainWindow::openSettingsMenu(const QPoint &where)
     settingsMenu_->setObjectName("appSettingsMenu");
     settingsMenu_->clear();
 
-    auto *prefs = settingsMenu_->addAction(tr("Application Settings…"), this, &MainWindow::openApplicationSettings);
+    auto *prefs = settingsMenu_->addAction(tr("Application Settings…"), this, [this] { openApplicationSettings(); });
     prefs->setObjectName("openApplicationSettingsAction");
     settingsMenu_->addAction(light_ ? tr("Switch to Dark Theme") : tr("Switch to Light Theme"), this, [this] {
         light_ = !light_;
@@ -572,7 +620,11 @@ void MainWindow::openSettingsMenu(const QPoint &where)
         showToast(light_ ? tr("Light theme applied") : tr("Dark theme applied"));
     });
     settingsMenu_->addSeparator();
-    settingsMenu_->addAction(tr("Check for Updates…"), this, [this] {
+    auto *updatesAct = settingsMenu_->addAction(tr("Updates…"), this, [this] {
+        openApplicationSettings(QStringLiteral("updates"));
+    });
+    updatesAct->setObjectName(QStringLiteral("openUpdatesSettingsAction"));
+    settingsMenu_->addAction(tr("Legacy Update Center…"), this, [this] {
         showUpdateCenter(this, manager_.active(),
             [this] { navigate(Page::Servers); },
             [this] { navigate(Page::Content, QStringLiteral("plugins")); },
@@ -583,9 +635,11 @@ void MainWindow::openSettingsMenu(const QPoint &where)
     settingsMenu_->popup(where);
 }
 
-void MainWindow::openApplicationSettings()
+void MainWindow::openApplicationSettings(const QString &initialTab)
 {
     if (settingsDialog_) {
+        if (settingsTabs_ && !initialTab.isEmpty())
+            settingsTabs_->setCurrentId(initialTab, true);
         settingsDialog_->show();
         settingsDialog_->raise();
         settingsDialog_->activateWindow();
@@ -597,11 +651,28 @@ void MainWindow::openApplicationSettings()
     dialog->setObjectName("applicationSettingsDialog");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(tr("Application Settings"));
-    dialog->resize(820, 740);
+    dialog->resize(900, 760);
 
     auto *outer = new QVBoxLayout(dialog);
-    outer->setContentsMargins(0, 0, 0, 8);
-    auto *scroll = new QScrollArea(dialog);
+    outer->setContentsMargins(16, 12, 16, 10);
+    outer->setSpacing(10);
+
+    auto *appTabs = new SectionTabs(dialog);
+    settingsTabs_ = appTabs;
+    connect(dialog, &QObject::destroyed, this, [this] { settingsTabs_ = nullptr; });
+    appTabs->setObjectName(QStringLiteral("appSettingsSectionTabs"));
+    appTabs->addTab(QStringLiteral("general"), tr("General & Appearance"), QStringLiteral("settings"));
+    appTabs->addTab(QStringLiteral("typography"), tr("Typography"), QStringLiteral("typography"));
+    appTabs->addTab(QStringLiteral("motion"), tr("Motion & Effects"), QStringLiteral("motion"));
+    appTabs->addTab(QStringLiteral("updates"), tr("Updates"), QStringLiteral("updates"));
+    appTabs->setAppearance(theme_);
+    outer->addWidget(appTabs);
+
+    auto *stack = new QStackedWidget(dialog);
+    stack->setObjectName(QStringLiteral("appSettingsSectionStack"));
+    outer->addWidget(stack, 1);
+
+    auto *scroll = new QScrollArea(stack);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->viewport()->setAutoFillBackground(false);
@@ -613,6 +684,7 @@ void MainWindow::openApplicationSettings()
     }, [this](bool animated) {
         animated_ = animated;
         settings_.setValue("appearance/animations", animated);
+        MotionController::instance().syncFromLegacyMode(animated ? 2 : 1, true);
         applyAppearance();
         showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
     }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
@@ -622,21 +694,124 @@ void MainWindow::openApplicationSettings()
             showToast(tr("Companion settings saved"));
         },
         [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
-        [this] { showAbout(this); }, [this] {
-            showUpdateCenter(this, manager_.active(),
-                [this] { navigate(Page::Servers); },
-                [this] { navigate(Page::Content, QStringLiteral("plugins")); },
-                [this] { navigate(Page::Content, QStringLiteral("extensions")); });
+        [this] { showAbout(this); }, [appTabs] {
+            appTabs->setCurrentId(QStringLiteral("updates"), true);
         }));
-    outer->addWidget(scroll, 1);
+    stack->addWidget(scroll);
+
+    auto *typoWidget = new TypographySettingsPage(theme_, stack);
+    typographyPage_ = typoWidget;
+    typoWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    typoWidget->onTypographyApplied = [this] {
+        const auto cp = ConsolePreferences::load();
+        for (auto *server : manager_.servers())
+            server->setConsolePreferences(cp);
+        if (console_)
+            console_->reloadPreferences();
+        applyAppearance();
+    };
+    stack->addWidget(typoWidget);
+
+    auto *motionWidget = new MotionSettingsPage(theme_, stack);
+    motionPage_ = motionWidget;
+    motionWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    motionWidget->onMotionApplied = [this] {
+        animated_ = MotionController::instance().legacyMode() > 0;
+        settings_.setValue("appearance/animations", animated_);
+        applyAppearance();
+    };
+    stack->addWidget(motionWidget);
+
+    auto *updatesWidget = new UpdatesPage(manager_, theme_, animationsEnabled(), stack);
+    updatesPage_ = updatesWidget;
+    updatesWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    updatesWidget->onOpenDownloads = [this, dialog] { showDownloadQueue(dialog); };
+    updatesWidget->onOpenServers = [this, dialog] { dialog->close(); navigate(Page::Servers); };
+    updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("extensions")); };
+    stack->addWidget(updatesWidget);
+
+    appTabs->currentChanged = [stack, motionWidget](const QString &id) {
+        if (id == QStringLiteral("typography")) stack->setCurrentIndex(1);
+        else if (id == QStringLiteral("motion")) {
+            motionWidget->refreshStats();
+            stack->setCurrentIndex(2);
+        } else if (id == QStringLiteral("updates")) stack->setCurrentIndex(3);
+        else stack->setCurrentIndex(0);
+    };
+    QString targetTab = QStringLiteral("general");
+    if (initialTab == QStringLiteral("updates") || initialTab == QStringLiteral("typography") || initialTab == QStringLiteral("motion"))
+        targetTab = initialTab;
+    appTabs->setCurrentId(targetTab, true);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
-    buttons->setContentsMargins(16, 0, 16, 0);
+    buttons->setContentsMargins(0, 0, 0, 0);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::close);
     outer->addWidget(buttons);
 
     theme_.apply(dialog);
+    appTabs->setAppearance(theme_);
+    updatesWidget->setAppearance(theme_, animationsEnabled());
     dialog->show();
+}
+
+void MainWindow::runStartupUpdateFlow()
+{
+    if (Diagnostics::safeMode() || qEnvironmentVariableIsSet("ENDSTONE_SKIP_STARTUP_UPDATES"))
+        return;
+
+    // 1. Report any self-update completed by EndstoneManagerUpdater on previous exit + show What's New once.
+    const auto prevResult = updates::consumeLastSelfUpdateResult();
+    if (prevResult.present) {
+        if (prevResult.succeeded)
+            showToast(tr("Endstone Manager updated cleanly to %1.").arg(prevResult.newVersion));
+        else if (prevResult.rolledBack)
+            showDiagnosticToast(tr("Manager update failed and rolled back safely to %1.").arg(prevResult.previousVersion), theme_.warning);
+    }
+
+    const QString installed = QCoreApplication::applicationVersion().isEmpty()
+        ? QStringLiteral(ENDSTONE_VERSION) : QCoreApplication::applicationVersion();
+    const auto prefs = updates::UpdatePreferences::load();
+
+    if (!startupUpdates_)
+        startupUpdates_ = new updates::UpdateEngine(QString{}, this);
+    startupUpdates_->loadCache();
+
+    if (prevResult.present && prevResult.succeeded && WhatsNewDialog::shouldShowOnStartup(installed)) {
+        updates::ManagerReleaseInfo rel;
+        for (const auto &r : startupUpdates_->snapshot().managerReleases) {
+            if (r.version == installed) { rel = r; break; }
+        }
+        if (rel.version.isEmpty()) {
+            rel.version = installed;
+            rel.tagName = QStringLiteral("v") + installed;
+            rel.title = tr("Endstone Manager %1").arg(rel.tagName);
+            rel.rawNotes = tr("Endstone Manager has been updated cleanly to %1.").arg(installed);
+        }
+        auto *dlg = new WhatsNewDialog(rel, theme_, this);
+        dlg->onViewFullChangelog = [this] { openApplicationSettings(QStringLiteral("updates")); };
+        theme_.apply(dlg);
+        dlg->open();
+    }
+
+    if (!prefs.autoCheck)
+        return;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (prefs.lastCheckUtc.isValid() && prefs.lastCheckUtc.secsTo(now) < prefs.intervalHours * 3600LL)
+        return;
+
+    connect(startupUpdates_, &updates::UpdateEngine::checkFinished, this, [this, installed](bool ok) {
+        if (!ok || !startupUpdates_)
+            return;
+        const auto curPrefs = updates::UpdatePreferences::load();
+        const auto *target = updates::selectTargetManagerRelease(
+            startupUpdates_->snapshot().managerReleases, installed, curPrefs.channel);
+        if (!target || target->version == curPrefs.dismissedVersion || !curPrefs.notifications)
+            return;
+        startupCheckBannerVersion_ = target->version;
+        showToast(tr("Update available: Endstone Manager %1 — open Settings → Updates to review.")
+            .arg(target->tagName));
+    }, Qt::SingleShotConnection);
+    startupUpdates_->checkAll(true, prefs.channel);
 }
 
 void MainWindow::openFilesDialog()
@@ -687,31 +862,42 @@ void MainWindow::applyAppearance()
         && !lowResource_ && !Diagnostics::safeMode();
     const bool useArtwork = settings_.value("appearance/artwork", true).toBool()
         && !lowResource_ && !Diagnostics::safeMode();
-    const auto accent = settings_.value("appearance/accent").toString();
-    const bool anim = animationsEnabled();
-    const QString appearanceKey = QStringLiteral("%1|%2|%3|%4|%5")
+    const QString accentPreset = Theme::savedAccentPreset();
+    const QColor customAccent = Theme::savedCustomAccent();
+    const QString typoSig = TypographyManager::instance().styleTokenSignature();
+    const auto &motionPrefs = MotionController::instance().preferences();
+    const bool anim = animationsEnabled() && MotionController::instance().isMotionEnabled(MotionController::Scope::MicroInteraction);
+    const QString appearanceKey = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
         .arg(light_ ? '1' : '0')
         .arg(useGradients ? '1' : '0')
         .arg(useArtwork ? '1' : '0')
-        .arg(accent)
-        .arg(anim ? '1' : '0');
+        .arg(accentPreset, customAccent.name())
+        .arg(anim ? '1' : '0')
+        .arg(static_cast<int>(motionPrefs.quality))
+        .arg(typoSig);
     if (lastAppearanceKey_ == appearanceKey) {
         if (settingsDialog_) theme_.apply(settingsDialog_);
+        if (typographyPage_) typographyPage_->setAppearance(theme_);
+        if (motionPage_) motionPage_->setAppearance(theme_);
+        if (updatesPage_) updatesPage_->setAppearance(theme_, anim);
         if (filesDialog_) theme_.apply(filesDialog_);
         updateStatus();
         return;
     }
     lastAppearanceKey_ = appearanceKey;
 
-    theme_ = Theme::make(light_);
+    theme_ = Theme::make(light_, accentPreset, customAccent);
     theme_.gradients = useGradients;
     theme_.artwork = useArtwork;
-    if (accent == "blue" || accent == "purple") {
-        theme_.accent = accent == "blue" ? theme_.info : QColor(light_ ? "#6940A0" : "#A994F5");
-        theme_.hoverAccent = theme_.accent.lighter(112);
-    }
     theme_.apply(this);
-    if (settingsDialog_) theme_.apply(settingsDialog_);
+    if (settingsDialog_) {
+        theme_.apply(settingsDialog_);
+        if (settingsTabs_)
+            settingsTabs_->setAppearance(theme_);
+    }
+    if (typographyPage_) typographyPage_->setAppearance(theme_);
+    if (motionPage_) motionPage_->setAppearance(theme_);
+    if (updatesPage_) updatesPage_->setAppearance(theme_, anim);
     if (filesDialog_) theme_.apply(filesDialog_);
     logo_->setPixmap(QIcon(":/branding/logo.svg").pixmap(QSize(24, 24), devicePixelRatioF()));
     minimize_->setIcon(interfaceIcon("minimize", theme_.muted));
@@ -965,25 +1151,8 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
     dialog->open();
     cancel->setFocus();
     cancel->setDefault(true);
-    if (animationsEnabled()) {
-        const QPoint center = dialog->pos();
-        auto *opacity = new QGraphicsOpacityEffect(content);
-        content->setGraphicsEffect(opacity);
-        auto *group = new QParallelAnimationGroup(dialog);
-        auto *slide = new QPropertyAnimation(dialog, "pos", group);
-        slide->setStartValue(center + QPoint(0, 10));
-        slide->setEndValue(center);
-        slide->setEasingCurve(QEasingCurve::OutCubic);
-        slide->setDuration(165);
-        auto *fade = new QPropertyAnimation(opacity, "opacity", group);
-        fade->setStartValue(0.4);
-        fade->setEndValue(1.0);
-        fade->setDuration(165);
-        connect(group, &QParallelAnimationGroup::finished, content, [content] {
-            content->setGraphicsEffect(nullptr);
-        });
-        group->start(QAbstractAnimation::DeleteWhenStopped);
-    }
+    if (animationsEnabled())
+        MotionController::instance().animateDialogOpen(dialog);
 }
 
 QPoint MainWindow::toastPosition() const
@@ -1000,12 +1169,18 @@ void MainWindow::showToast(const QString &text)
     toast_->adjustSize();
     const QPoint target = toastPosition();
     toastAnimation_.stop();
-    toast_->move(target + QPoint(0, animationsEnabled() ? 16 : 0));
+    auto &motion = MotionController::instance();
+    const int toastDur = motion.effectiveDuration(design::motion::toastMs, MotionController::Scope::Toast);
+    const bool animToast = animationsEnabled() && toastDur > 0 && motion.isMotionEnabled(MotionController::Scope::Toast);
+    toast_->move(target + QPoint(0, animToast ? 16 : 0));
     toast_->raise();
     toast_->show();
-    if (animationsEnabled()) {
+    if (animToast) {
+        toastAnimation_.setDuration(toastDur);
+        toastAnimation_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::Toast));
         toastAnimation_.setStartValue(toast_->pos());
         toastAnimation_.setEndValue(target);
+        motion.trackAnimation(&toastAnimation_);
         toastAnimation_.start();
     }
     toastTimer_.start(2400);

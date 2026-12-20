@@ -1,4 +1,6 @@
 #include "ui/pages/Dashboard.hpp"
+#include "ui/animations/MotionController.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "console/LogExport.hpp"
 #include "content/ContentTransaction.hpp"
 #include "ui/components/Artwork.hpp"
@@ -62,15 +64,94 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     hero_ = new ArtworkBackdrop(":/artwork/dashboard_landscape.jpg", false);
     hero_->setObjectName("dashboardHero");
     hero_->setFixedHeight(86);
-    auto *heading = new QVBoxLayout(hero_);
-    heading->setContentsMargins(24, 10, 15, 10);
+    auto *heroRow = new QHBoxLayout(hero_);
+    heroRow->setContentsMargins(24, 10, 15, 10);
+    heroRow->setSpacing(12);
+    auto *heading = new QVBoxLayout;
     heading->setSpacing(1);
     heading->addStretch();
     heading->addWidget(label(tr("Dashboard"), "heading"));
     heading->addWidget(label(tr("Minecraft Bedrock + Endstone Server Management"), "heroSubtitle"));
     heading->addStretch();
+    heroRow->addLayout(heading, 1);
+    customizeBtn_ = new ActionButton(tr("Customize"), QStringLiteral("settings"));
+    customizeBtn_->setObjectName(QStringLiteral("dashboardCustomizeButton"));
+    auto *customMenu = new QMenu(customizeBtn_);
+    const auto addToggle = [&](const QString &title, const QString &key, bool def) {
+        auto *act = customMenu->addAction(title);
+        act->setCheckable(true);
+        act->setChecked(QSettings().value(QStringLiteral("dashboard/") + key, def).toBool());
+        connect(act, &QAction::toggled, this, [this, key](bool on) {
+            QSettings().setValue(QStringLiteral("dashboard/") + key, on);
+            applyLayoutPreferences();
+        });
+        return act;
+    };
+    auto *actMetrics = addToggle(tr("Show metric cards"), QStringLiteral("showMetrics"), true);
+    auto *actQuick = addToggle(tr("Show quick actions"), QStringLiteral("showQuickActions"), true);
+    auto *actGraph = addToggle(tr("Show performance graph"), QStringLiteral("showGraph"), true);
+    auto *actActivity = addToggle(tr("Show recent activity"), QStringLiteral("showActivity"), true);
+    auto *actConsole = addToggle(tr("Show live console preview"), QStringLiteral("showConsole"), true);
+    customMenu->addSeparator();
+    customMenu->addAction(tr("Restore default layout"), this, [this, actMetrics, actQuick, actGraph, actActivity, actConsole] {
+        resetLayoutPreferences();
+        actMetrics->setChecked(true);
+        actQuick->setChecked(true);
+        actGraph->setChecked(true);
+        actActivity->setChecked(true);
+        actConsole->setChecked(true);
+    });
+    customizeBtn_->setMenu(customMenu);
+    heroRow->addWidget(customizeBtn_, 0, Qt::AlignVCenter);
     layout->addWidget(hero_);
+
+    // First-time onboarding welcome card (shown when no server is selected/registered)
+    welcomeCard_ = panel("card", this);
+    welcomeCard_->setObjectName(QStringLiteral("dashboardWelcomeCard"));
+    auto *welcomeLay = new QVBoxLayout(welcomeCard_);
+    welcomeLay->setContentsMargins(28, 28, 28, 28);
+    welcomeLay->setSpacing(12);
+    auto *welcomeTitle = label(tr("Welcome to Endstone Manager"), "heading", welcomeCard_);
+    auto *welcomeSub = label(tr("Create your first Minecraft Bedrock server, import an existing installation, or pick a server to monitor live health, players, and performance."), "heroSubtitle", welcomeCard_);
+    welcomeSub->setWordWrap(true);
+    welcomeLay->addWidget(welcomeTitle);
+    welcomeLay->addWidget(welcomeSub);
+    auto *welcomeActions = new QHBoxLayout;
+    welcomeActions->setSpacing(10);
+    auto *wCreate = new ActionButton(tr("Create Server"), QStringLiteral("start"), true);
+    wCreate->setObjectName(QStringLiteral("welcomeCreateServerButton"));
+    auto *wImport = new ActionButton(tr("Import Existing Server"), QStringLiteral("files"));
+    wImport->setObjectName(QStringLiteral("welcomeImportServerButton"));
+    auto *wServers = new ActionButton(tr("Open Servers"), QStringLiteral("servers"));
+    wServers->setObjectName(QStringLiteral("welcomeOpenServersButton"));
+    auto *wGuide = new ActionButton(tr("Setup Guide"), QStringLiteral("search"));
+    wGuide->setObjectName(QStringLiteral("welcomeSetupGuideButton"));
+    connect(wCreate, &QPushButton::clicked, this, [this] {
+        if (createServerRequested) createServerRequested();
+        else if (serversRequested) serversRequested();
+    });
+    connect(wImport, &QPushButton::clicked, this, [this] {
+        if (importServerRequested) importServerRequested();
+        else if (serversRequested) serversRequested();
+    });
+    connect(wServers, &QPushButton::clicked, this, [this] { if (serversRequested) serversRequested(); });
+    connect(wGuide, &QPushButton::clicked, this, [this] {
+        QMessageBox::information(this, tr("Getting Started"),
+            tr("1. Click Create Server for guided Endstone or LeviLamina setup.\n"
+               "2. Optionally enable Manager Companion for live TPS, MSPT, and player tracking.\n"
+               "3. Configure UDP port rules in Network Doctor if friends will join over LAN or Internet.\n"
+               "4. Manage plugins, add-ons, and updates directly from Content and Settings → Updates."));
+    });
+    for (auto *wb : {wCreate, wImport, wServers, wGuide}) {
+        quickButtons_.push_back(wb);
+        welcomeActions->addWidget(wb);
+    }
+    welcomeActions->addStretch();
+    welcomeLay->addLayout(welcomeActions);
+    layout->addWidget(welcomeCard_);
+
     versions_ = label({}, "caption");
+    serverTypeLabel_ = label({}, "caption");
 
     serverCard_ = panel("serverCard");
     auto *serverLayout = new QGridLayout(serverCard_);
@@ -141,7 +222,9 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     telemetryNotice_->hide();
     layout->addWidget(telemetryNotice_);
 
-    metricGrid_ = new QGridLayout;
+    metricGridWrap_ = new QWidget(this);
+    metricGrid_ = new QGridLayout(metricGridWrap_);
+    metricGrid_->setContentsMargins(0, 0, 0, 0);
     metricGrid_->setSpacing(10);
     columns_ = 6;
     const QStringList names{tr("Online players"), tr("CPU usage"), tr("RAM usage"), tr("TPS"), tr("MSPT"), tr("Uptime")};
@@ -178,7 +261,30 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
         metricGrid_->addWidget(card, 0, i);
         metricGrid_->setColumnStretch(i, 1);
     }
-    layout->addLayout(metricGrid_);
+    layout->addWidget(metricGridWrap_);
+
+    // Quick Actions strip for beginners
+    quickActionsBar_ = panel("card", this);
+    quickActionsBar_->setObjectName(QStringLiteral("dashboardQuickActions"));
+    auto *qaLay = new QHBoxLayout(quickActionsBar_);
+    qaLay->setContentsMargins(12, 8, 12, 8);
+    qaLay->setSpacing(8);
+    qaLay->addWidget(label(tr("Quick Actions"), "smallStrong", quickActionsBar_));
+    auto addQuick = [&](const QString &text, const QString &icon, const char *objName, std::function<void()> cb) {
+        auto *btn = new ActionButton(text, icon);
+        btn->setObjectName(QString::fromLatin1(objName));
+        connect(btn, &QPushButton::clicked, this, [cb = std::move(cb)] { if (cb) cb(); });
+        quickButtons_.push_back(btn);
+        qaLay->addWidget(btn);
+    };
+    addQuick(tr("Players"), QStringLiteral("players"), "quickActionPlayers", [this] { if (playersRequested) playersRequested(); });
+    addQuick(tr("Console"), QStringLiteral("console"), "quickActionConsole", [this] { if (consoleRequested) consoleRequested(); });
+    addQuick(tr("Configuration"), QStringLiteral("configuration"), "quickActionConfig", [this] { if (configurationRequested) configurationRequested(); });
+    addQuick(tr("Add-ons"), QStringLiteral("addons"), "quickActionContent", [this] { if (contentRequested) contentRequested(); });
+    addQuick(tr("Worlds & Backups"), QStringLiteral("worlds"), "quickActionWorlds", [this] { if (worldsRequested) worldsRequested(); });
+    addQuick(tr("Performance"), QStringLiteral("performance"), "quickActionPerformance", [this] { if (performanceRequested) performanceRequested(); });
+    qaLay->addStretch();
+    layout->addWidget(quickActionsBar_);
 
     auto *performance = panel();
     performance_ = performance;
@@ -224,16 +330,24 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     performanceLayout->addWidget(gameplayValues_);
     graph_ = new PerformanceGraph;
     performanceLayout->addWidget(graph_, 1);
-    overviewGrid_ = new QGridLayout;
+    overviewGridWrap_ = new QWidget(this);
+    overviewGrid_ = new QGridLayout(overviewGridWrap_);
+    overviewGrid_->setContentsMargins(0, 0, 0, 0);
     overviewGrid_->setSpacing(11);
-    layout->addLayout(overviewGrid_, 1);
+    layout->addWidget(overviewGridWrap_, 1);
     sidePanels_ = new QWidget;
     auto *aside = new QVBoxLayout(sidePanels_);
     aside->setContentsMargins(0, 0, 0, 0);
     auto *health = panel();
     auto *healthLayout = new QVBoxLayout(health);
     healthLayout->setContentsMargins(13, 9, 13, 9);
-    healthLayout->addWidget(label(tr("Alerts & Health"), "section"));
+    auto *healthHeader = new QHBoxLayout;
+    healthHeader->addWidget(label(tr("Alerts & Health"), "section"));
+    healthHeader->addStretch();
+    healthBadge_ = new StatusBadge(tr("Unknown"), NoticeTone::Muted, health);
+    healthBadge_->setObjectName(QStringLiteral("dashboardHealthBadge"));
+    healthHeader->addWidget(healthBadge_);
+    healthLayout->addLayout(healthHeader);
     healthSummary_ = label({}, "caption");
     healthSummary_->setTextFormat(Qt::PlainText);
     healthSummary_->setWordWrap(true);
@@ -245,7 +359,7 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     maintenanceSummary_->hide();
     healthLayout->addWidget(maintenanceSummary_);
     aside->addWidget(health);
-    auto *activityPanel = panel();
+    auto *activityPanel = activityPanel_ = panel();
     auto *activityLayout = new QVBoxLayout(activityPanel);
     activityLayout->setContentsMargins(13, 9, 13, 9);
     activityLayout->addWidget(label(tr("Recent Activity"), "section"));
@@ -281,7 +395,11 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     }
     detailsLayout->addWidget(details_);
     details_->hide();
-    connect(more_, &QPushButton::clicked, this, [this] { details_->setVisible(details_->isHidden()); });
+    connect(more_, &QPushButton::clicked, this, [this] {
+        const bool show = details_->isHidden();
+        details_->setVisible(show);
+        if (show) updateResources(false);
+    });
     connect(refreshDisk_, &QPushButton::clicked, this, [this] {
         if (server_) monitor_.refreshDisk(server_->definition().id);
     });
@@ -294,12 +412,12 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     renderTimer_.setSingleShot(true);
     renderTimer_.setInterval(100);
     connect(&renderTimer_, &QTimer::timeout, this, [this] {
-        if (!isVisible()) return;
+        if (!isVisible() || (!server_ && noServerRendered_)) return;
         updateMetrics();
         updateResources();
     });
     const auto requestRender = [this] {
-        if (isVisible() && !renderTimer_.isActive()) renderTimer_.start();
+        if (isVisible() && (server_ || !noServerRendered_) && !renderTimer_.isActive()) renderTimer_.start();
     };
     connect(&monitor_, &MonitoringService::sampled, this, requestRender);
     connect(&monitor_, &MonitoringService::advisory, this, [this](const QString &message) {
@@ -326,11 +444,11 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
                        displayed_[2].value_or(0), displayed_[3].value_or(0));
     });
 
-    auto *terminal = panel();
-    auto *terminalLayout = new QVBoxLayout(terminal);
-    terminalLayout->setContentsMargins(10, 8, 10, 8);
+    consoleSection_ = new ExpandableSection(tr("Live Console Preview"), false, this);
+    consoleSection_->setObjectName(QStringLiteral("dashboardConsoleSection"));
+    auto *terminalLayout = consoleSection_->bodyLayout();
+    terminalLayout->setContentsMargins(4, 4, 4, 4);
     auto *consoleHeading = new QHBoxLayout;
-    consoleHeading->addWidget(label(tr("Live Console"), "section"));
     consoleHeading->addStretch();
     auto *clear = clearPreview_ = new ActionButton(tr("Clear"), "trash");
     auto *exportConsole = exportConsole_ = new ActionButton(tr("Export logs"), "send");
@@ -377,7 +495,7 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     terminalLayout->addLayout(consoleHeading);
     console_ = new ConsolePanel(true);
     terminalLayout->addWidget(console_);
-    layout->addWidget(terminal);
+    layout->addWidget(consoleSection_);
     connect(clear, &QPushButton::clicked, this, [this] { console_->clearPreview(); });
     connect(exportConsole, &QPushButton::clicked, this, [this] {
         if (!server_) return;
@@ -398,12 +516,55 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     overviewGrid_->setColumnStretch(0, 3);
     overviewGrid_->setColumnStretch(1, 1);
     updateStatus();
+    applyLayoutPreferences();
+}
+
+void Dashboard::applyLayoutPreferences()
+{
+    const bool hasServer = server_ != nullptr;
+    if (welcomeCard_) welcomeCard_->setVisible(!hasServer);
+    if (serverCard_) serverCard_->setVisible(hasServer);
+    if (!hasServer) {
+        if (telemetryNotice_) telemetryNotice_->hide();
+        if (metricGridWrap_) metricGridWrap_->hide();
+        if (quickActionsBar_) quickActionsBar_->hide();
+        if (overviewGridWrap_) overviewGridWrap_->hide();
+        if (consoleSection_) consoleSection_->hide();
+        return;
+    }
+    const QSettings s;
+    const bool showMetrics = s.value(QStringLiteral("dashboard/showMetrics"), true).toBool();
+    const bool showQuick = s.value(QStringLiteral("dashboard/showQuickActions"), true).toBool();
+    const bool showGraph = s.value(QStringLiteral("dashboard/showGraph"), true).toBool();
+    const bool showActivity = s.value(QStringLiteral("dashboard/showActivity"), true).toBool();
+    const bool showConsole = s.value(QStringLiteral("dashboard/showConsole"), true).toBool();
+    if (metricGridWrap_) metricGridWrap_->setVisible(showMetrics);
+    if (quickActionsBar_) quickActionsBar_->setVisible(showQuick);
+    if (performance_) performance_->setVisible(showGraph);
+    if (activityPanel_) activityPanel_->setVisible(showActivity);
+    if (overviewGridWrap_) overviewGridWrap_->setVisible(true);
+    if (consoleSection_) consoleSection_->setVisible(showConsole);
+}
+
+void Dashboard::resetLayoutPreferences()
+{
+    QSettings s;
+    s.beginGroup(QStringLiteral("dashboard"));
+    s.remove(QStringLiteral("showMetrics"));
+    s.remove(QStringLiteral("showQuickActions"));
+    s.remove(QStringLiteral("showGraph"));
+    s.remove(QStringLiteral("showActivity"));
+    s.remove(QStringLiteral("showConsole"));
+    s.endGroup();
+    applyLayoutPreferences();
 }
 
 void Dashboard::setServer(ServerProcess *server)
 {
     if (server_ != server) {
         switched_ = true;
+        noServerRendered_ = false;
+        lastEmptyGraphKey_.clear();
         if (server_) {
             disconnect(server_, nullptr, this, nullptr);
             disconnect(&server_->companion(), nullptr, this, nullptr);
@@ -460,8 +621,12 @@ void Dashboard::setAppearance(const Theme &theme, bool animated)
     danger.border = theme.error;
     actions_[3]->setAppearance(danger, animated);
     for (auto *button : {more_, refreshDisk_, alerts_, export_, performancePage_, clearPreview_, exportConsole_,
-                         openConfig_, openContent_, moreMenuButton_})
+                         openConfig_, openContent_, moreMenuButton_, customizeBtn_})
         if (button) button->setAppearance(theme, animated);
+    for (auto *qb : quickButtons_)
+        if (qb) qb->setAppearance(theme, animated);
+    if (consoleSection_) consoleSection_->setAppearance(theme);
+    if (healthBadge_) healthBadge_->setAppearance(theme);
     if (telemetryNotice_) telemetryNotice_->setAppearance(theme, animated);
     graph_->setAppearance(theme, animated);
     console_->setAppearance(theme);
@@ -511,6 +676,7 @@ void Dashboard::updateStatus()
         targets_ = {};
         renderCounters(0, 0, 0, 0);
     }
+    applyLayoutPreferences();
 }
 
 void Dashboard::updateMetrics()
@@ -535,6 +701,22 @@ void Dashboard::updateMetrics()
         : !server_ ? tr("No server selected")
         : data && data->pressure() ? tr("Resource threshold exceeded")
         : fresh ? tr("%1 · No active monitoring alerts").arg(server_->status()) : tr("%1 · Awaiting gameplay measurements").arg(server_->status()));
+    if (healthBadge_) {
+        if (!server_) {
+            healthBadge_->setBadge(tr("Unknown"), NoticeTone::Muted);
+        } else if (server_->state() == ServerProcess::State::Crashed || server_->state() == ServerProcess::State::Error) {
+            healthBadge_->setBadge(tr("Critical"), NoticeTone::Error);
+        } else if ((data && (!data->recentAlerts.isEmpty() || data->pressure()))
+                   || (fresh && gameplay && ((gameplay->tps && *gameplay->tps < 18.0) || (gameplay->mspt && *gameplay->mspt > 45.0)))) {
+            healthBadge_->setBadge(tr("Warning"), NoticeTone::Warning);
+        } else if (server_->state() == ServerProcess::State::Online && fresh) {
+            healthBadge_->setBadge(tr("Healthy"), NoticeTone::Accent);
+        } else if (server_->state() == ServerProcess::State::Online) {
+            healthBadge_->setBadge(tr("Unknown"), NoticeTone::Info);
+        } else {
+            healthBadge_->setBadge(tr("Offline"), NoticeTone::Muted);
+        }
+    }
     const auto link = server_ ? server_->companion().status() : tr("Companion unavailable");
     gameplayStatus_->setText(!sample ? link : tr("%1 · %2 %3").arg(link,
         fresh ? tr("Last telemetry") : tr("Stale since"), sample->time.toLocalTime().toString("HH:mm:ss")));
@@ -544,17 +726,16 @@ void Dashboard::updateMetrics()
              reading(gameplay->mspt), reading(gameplay->averageMspt), reading(data->peakMspt),
              formatPercent(gameplay->tickUsage), reading(gameplay->ping))
         : tr("TPS N/A · MSPT N/A · Tick usage N/A"));
-    gameplayValues_->setStyleSheet(fresh && data->lag.active
-        ? QStringLiteral("color:%1").arg(theme_.warning.name()) : QString{});
+    const bool lagWarn = fresh && data && data->lag.active;
+    if (lagWarn != lastLagWarning_) {
+        lastLagWarning_ = lagWarn;
+        gameplayValues_->setStyleSheet(lagWarn
+            ? QStringLiteral("color:%1").arg(theme_.warning.name()) : QString{});
+    }
 
     if (telemetryNotice_) {
         if (!server_) {
-            telemetryNotice_->setNotice(NoticeTone::Info, tr("No server selected"),
-                tr("Create a new server with Quick Setup or select an existing server to see live metrics and alerts."));
-            telemetryNotice_->setActions(tr("Open Servers"), [this] {
-                if (serversRequested) serversRequested();
-            });
-            telemetryNotice_->show();
+            telemetryNotice_->hide();
         } else if (server_->state() == ServerProcess::State::Online && !server_->definition().leviLamina.isEmpty()) {
             telemetryNotice_->setNotice(NoticeTone::Info, tr("Native LeviLamina telemetry note"),
                 tr("Process CPU, RAM and player query metrics are live. Full native LeviLamina TPS/MSPT companion hooks arrive in a future update."));
@@ -576,6 +757,8 @@ void Dashboard::updateMetrics()
             telemetryNotice_->hide();
         }
     }
+    if (!server_)
+        noServerRendered_ = true;
 }
 
 void Dashboard::updatePlayerCount()
@@ -627,8 +810,15 @@ void Dashboard::updateResources(bool transition)
     targets_ = {percent, memory, current ? current->cpu : std::nullopt,
         current && current->process.workingSet && host.physical.value_or(0) && !prefs.privateMemory
             ? std::optional(100.0 * *current->process.workingSet / *host.physical) : std::nullopt};
-    if (animated_ && isVisible() && current && !switched_ && from_ != targets_) counters_.start();
-    else {
+    auto &motion = MotionController::instance();
+    const int counterDur = motion.effectiveDuration(design::motion::counterMs, MotionController::Scope::ChartOrCounter);
+    if (animated_ && counterDur > 0 && motion.isMotionEnabled(MotionController::Scope::ChartOrCounter)
+        && isVisible() && current && !switched_ && from_ != targets_) {
+        counters_.setDuration(counterDur);
+        counters_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::ChartOrCounter));
+        motion.trackAnimation(&counters_);
+        counters_.start();
+    } else {
         displayed_ = targets_;
         renderCounters(displayed_[0].value_or(0), displayed_[1].value_or(0),
                        displayed_[2].value_or(0), displayed_[3].value_or(0));
@@ -638,9 +828,24 @@ void Dashboard::updateResources(bool transition)
     const auto graphMetric = static_cast<PerformanceGraph::Metric>(metric_->currentIndex());
     const bool gameplay = graphMetric >= PerformanceGraph::Metric::Tps;
     const auto &history = gameplay ? (data ? data->gameplayHistory : empty) : (data && prefs.enabled ? data->history : empty);
-    graph_->setSamples(history, monitor_.now(), range_->currentData().toInt(),
-                       gameplay ? 5000 : prefs.interval, graphMetric,
-                       prefs.coreCpu, prefs.privateMemory, transition);
+    const int rangeSec = range_->currentData().toInt();
+    if (!current && !transition && history.empty()) {
+        const QString key = QStringLiteral("%1|%2|%3").arg(
+            server_ ? server_->definition().id : QString{},
+            QString::number(metric_->currentIndex()),
+            QString::number(rangeSec));
+        if (key != lastEmptyGraphKey_) {
+            lastEmptyGraphKey_ = key;
+            graph_->setSamples(history, monitor_.now(), rangeSec,
+                               gameplay ? 5000 : prefs.interval, graphMetric,
+                               prefs.coreCpu, prefs.privateMemory, transition);
+        }
+    } else {
+        lastEmptyGraphKey_.clear();
+        graph_->setSamples(history, monitor_.now(), rangeSec,
+                           gameplay ? 5000 : prefs.interval, graphMetric,
+                           prefs.coreCpu, prefs.privateMemory, transition);
+    }
     const bool partial = current && current->process.partialMemory;
     sampleStatus_->setText(!prefs.enabled ? tr("Monitoring disabled") : current
         ? tr("%1 · Sampled %2").arg(partial ? tr("Partial measurement") : tr("Monitoring active"),
@@ -651,6 +856,8 @@ void Dashboard::updateResources(bool transition)
              prefs.coreCpu ? QString{} : tr(" Divided across host logical processors.")));
     metricValues_[2]->setToolTip(prefs.privateMemory ? tr("Private committed virtual memory")
         : tr("Sum of resident memory across managed processes. Shared pages may be counted more than once."));
+    if (!details_ || details_->isHidden())
+        return;
     const ProcessCounters values = current ? current->process : ProcessCounters{};
     const SessionStatistics stats = data && server_ && data->session == server_->session() ? data->stats : SessionStatistics{};
     const auto average = stats.cpuWeight ? std::optional(stats.cpuSum / stats.cpuWeight) : std::nullopt;

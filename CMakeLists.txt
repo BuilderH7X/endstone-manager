@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 1.2.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 1.3.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -60,10 +60,13 @@ qt_add_executable(EndstoneManager WIN32
     src/services/Gamerules.cpp
     src/services/CompanionInstaller.cpp
     src/services/Diagnostics.cpp
+    src/services/WindowWatchdog.cpp
     src/content/PackageArchive.cpp
     src/content/ContentTransaction.cpp
     src/content/BedrockPacks.cpp
     src/content/ContentProvenance.cpp
+    src/content/ContentInventory.hpp
+    src/content/ContentInventory.cpp
     src/content/DependencyGraph.cpp
     src/content/Plugins.cpp
     src/services/Downloads.cpp
@@ -71,6 +74,15 @@ qt_add_executable(EndstoneManager WIN32
     src/services/LoaderCapabilities.cpp
     src/services/CompatibilityBridge.cpp
     src/services/UpdateRegistry.cpp
+    src/services/ReleaseNotesSanitizer.cpp
+    src/services/ReleaseNotesSanitizer.hpp
+    src/services/UpdateEngine.cpp
+    src/services/UpdateEngine.hpp
+    src/services/SelfUpdater.cpp
+    src/services/SelfUpdater.hpp
+    src/services/RuntimeUpdater.cpp
+    src/services/RuntimeUpdater.hpp
+    src/services/ExtensionRegistry.cpp
     src/services/CommandSchema.cpp
     src/services/HookDiagnostics.cpp
     src/services/BenchmarkCenter.cpp
@@ -89,6 +101,8 @@ qt_add_executable(EndstoneManager WIN32
     src/marketplace/MarketplaceSecurity.cpp
     src/marketplace/MarketplaceProviders.cpp
     src/ui/MainWindow.cpp
+    src/ui/animations/MotionController.cpp
+    src/ui/animations/MotionController.hpp
     src/ui/animations/PageTransition.cpp
     src/ui/components/Artwork.cpp
     src/ui/components/Controls.cpp
@@ -121,16 +135,27 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/WorldPreparation.cpp
     src/ui/pages/DownloadQueue.cpp
     src/ui/pages/UpdateCenter.cpp
+    src/ui/pages/UpdatesPage.cpp
+    src/ui/pages/UpdatesPage.hpp
+    src/ui/pages/WhatsNewDialog.cpp
+    src/ui/pages/WhatsNewDialog.hpp
     src/ui/pages/GamerulesPage.cpp
     src/ui/pages/MonitoringSettings.cpp
+    src/ui/pages/MotionSettingsPage.cpp
+    src/ui/pages/MotionSettingsPage.hpp
     src/ui/pages/Players.cpp
     src/ui/pages/Servers.cpp
     src/ui/pages/ServerWizard.cpp
     src/ui/pages/NetworkDoctorDialog.cpp
     src/ui/pages/Settings.cpp
+    src/ui/pages/TypographySettingsPage.cpp
+    src/ui/pages/TypographySettingsPage.hpp
     src/ui/pages/DiagnosticsCenter.cpp
     src/ui/pages/ReleaseInfo.cpp
+    src/ui/themes/DesignTokens.hpp
     src/ui/themes/Theme.cpp
+    src/ui/themes/TypographyManager.cpp
+    src/ui/themes/TypographyManager.hpp
 )
 target_include_directories(EndstoneManager PRIVATE src shared)
 target_compile_definitions(EndstoneManager PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
@@ -147,7 +172,7 @@ if(WIN32)
     target_include_directories(EndstoneManager PRIVATE resources/branding)
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/application.rc" PROPERTIES
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/branding/endstone_manager.ico")
-    target_link_libraries(EndstoneManager PRIVATE psapi bcrypt iphlpapi ws2_32 ole32 advapi32)
+    target_link_libraries(EndstoneManager PRIVATE psapi bcrypt iphlpapi ws2_32 ole32 advapi32 wintrust)
 endif()
 target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_VERSION="${PROJECT_VERSION}")
 if(MSVC)
@@ -156,6 +181,21 @@ if(MSVC)
 else()
     target_compile_options(EndstoneManager PRIVATE -Wall -Wextra -Wpedantic $<$<CONFIG:Release>:-ffunction-sections;-fdata-sections>)
     target_link_options(EndstoneManager PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections>)
+endif()
+
+add_executable(EndstoneManagerUpdater src/updater/PortableUpdaterMain.cpp)
+set_target_properties(EndstoneManagerUpdater PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF)
+if(WIN32)
+    target_compile_definitions(EndstoneManagerUpdater PRIVATE UNICODE _UNICODE)
+endif()
+if(MSVC)
+    target_compile_options(EndstoneManagerUpdater PRIVATE /W4 /utf-8 /Oi /Gy)
+    target_link_options(EndstoneManagerUpdater PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup $<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>)
+else()
+    target_compile_options(EndstoneManagerUpdater PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 qt_add_resources(EndstoneManager "interface"
@@ -177,6 +217,15 @@ qt_add_resources(EndstoneManager "translations" PREFIX "/translations" FILES res
 file(GLOB_RECURSE endstone_sound_files CONFIGURE_DEPENDS "resources/audio/*.wav")
 qt_add_resources(EndstoneManager "sound_effects" PREFIX "/" BASE resources
     FILES ${endstone_sound_files} resources/audio/manifest.json)
+qt_add_resources(EndstoneManager "fonts" PREFIX "/" BASE resources
+    FILES
+        resources/fonts/Inter-Variable.ttf
+        resources/fonts/Manrope-Variable.ttf
+        resources/fonts/Outfit-Variable.ttf
+        resources/fonts/NotoSans-Variable.ttf
+        resources/fonts/NotoSansArabic-Variable.ttf
+        resources/fonts/JetBrainsMono-Variable.ttf
+)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -186,7 +235,9 @@ if(BUILD_TESTING)
         tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp tests/Phase10Marketplace.cpp
         tests/Phase11ContentManagement.cpp tests/Phase12Configuration.cpp tests/Phase13SetupNetwork.cpp
         tests/Phase14Performance.cpp tests/Phase15CompanionLip.cpp tests/Phase16CompatibilityBridge.cpp
-        tests/Phase17AdvancedManagement.cpp)
+        tests/Phase17AdvancedManagement.cpp tests/Phase18Stage1Fixes.cpp tests/Phase19Stage2ContentRepair.cpp
+        tests/Phase20Stage3Updates.cpp tests/Phase21Stage4DesignMotion.cpp
+        tests/Phase22Stage5Redesign.cpp tests/Phase23Stage6ReleaseCandidate.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -216,7 +267,13 @@ if(BUILD_TESTING)
     add_test(NAME phase15-companion-lip COMMAND EndstoneManager --companion-lip-test)
     add_test(NAME phase16-compatibility-bridge COMMAND EndstoneManager --compatibility-bridge-test)
     add_test(NAME phase17-advanced-management COMMAND EndstoneManager --advanced-management-test)
-    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase18-stage1-fixes COMMAND EndstoneManager --stage1-test)
+    add_test(NAME phase19-stage2-content-repair COMMAND EndstoneManager --stage2-test)
+    add_test(NAME phase20-stage3-updates COMMAND EndstoneManager --stage3-test $<TARGET_FILE:EndstoneServerFixture> $<TARGET_FILE:EndstoneManagerUpdater>)
+    add_test(NAME phase21-stage4-design-motion COMMAND EndstoneManager --stage4-test)
+    add_test(NAME phase22-stage5-redesign COMMAND EndstoneManager --stage5-test)
+    add_test(NAME phase23-stage6-rc COMMAND EndstoneManager --stage6-test)
+    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

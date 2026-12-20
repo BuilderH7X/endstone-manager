@@ -19,8 +19,10 @@ struct ServerDefinition;
 namespace marketplace {
 
 struct HttpRequest {
+    QByteArray method = QByteArrayLiteral("GET");
     QUrl url;
     QList<QPair<QByteArray, QByteArray>> headers;
+    QByteArray body;
     int timeoutMs = 20000;
 };
 
@@ -44,6 +46,8 @@ struct ProviderConfig {
     bool offlineMode = false;
     QString curseForgeApiKey;
     QString githubToken;
+    QString playFabEndpoint;
+    QString playFabEntityToken;
     QStringList githubRepositories;
 };
 
@@ -81,6 +85,9 @@ QList<MarketplaceListing> parseGitHubReleasesJson(
     QString &error);
 
 QList<MarketplaceListing> parseCurseForgeSearchJson(const QByteArray &json, QString &error);
+QList<MarketplaceRelease> parseCurseForgeFilesJson(const QByteArray &json, const QUrl &projectUrl, QString &error);
+QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QString &error);
+QList<MarketplaceListing> parsePlayFabCatalogJson(const QByteArray &json, QString &error);
 QList<MarketplaceListing> parseBedrinthRegistryJson(const QByteArray &json, QString &error);
 QList<MarketplaceRelease> parseLeviModReleasesJson(const QString &modId, const QByteArray &json, QString &error);
 
@@ -108,6 +115,10 @@ public:
                 const QStringList &installedPackages, const QHash<QString, QString> &pluginVersions,
                 const QHash<QString, QString> &packVersions, const QHash<QString, QString> &lipVersions);
     void loadDetails(const MarketplaceListing &listing);
+    void testCurseForgeKey(const QString &apiKey, QObject *owner,
+                           std::function<void(bool ok, const QString &message)> done);
+    void testPlayFabToken(const QString &endpoint, const QString &entityToken, QObject *owner,
+                          std::function<void(bool ok, const QString &message)> done);
 
     QList<MarketplaceListing> filterAndSort(
         const MarketplaceQuery &query,

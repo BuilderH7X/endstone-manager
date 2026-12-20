@@ -1,4 +1,5 @@
 #include "marketplace/MarketplaceProviders.hpp"
+#include "content/BedrockPacks.hpp"
 #include "services/Diagnostics.hpp"
 #include "services/LeviCatalogue.hpp"
 
@@ -350,11 +351,13 @@ QList<MarketplaceListing> parseCurseForgeSearchJson(const QByteArray &json, QStr
             if (isSafeProviderUrl(su)) l.screenshotUrls.append(su);
         }
 
-        // Class IDs on CurseForge Bedrock (addons/worlds/texture packs/behavior packs)
+        // Class IDs on CurseForge Bedrock (gameId=78022: 4984=Addons, 6913=Maps, 6929=Textures, 6940=Scripts, 6925=Skins + legacy ids)
         const int classId = obj.value("classId").toInt();
-        if (classId == 4559 || classId == 6945) l.kind = ContentKind::Addon;
-        else if (classId == 4557 || classId == 6942) l.kind = ContentKind::ResourcePack;
-        else if (classId == 4558 || classId == 6944) l.kind = ContentKind::World;
+        if (classId == 6925) continue; // Skins are out of server scope
+        if (classId == 4984 || classId == 4559 || classId == 6945) l.kind = ContentKind::Addon;
+        else if (classId == 6929 || classId == 4557 || classId == 6942) l.kind = ContentKind::ResourcePack;
+        else if (classId == 6913 || classId == 4558 || classId == 6944) l.kind = ContentKind::World;
+        else if (classId == 6940) l.kind = ContentKind::Addon;
         else l.kind = ContentKind::Addon;
         l.loaderRequirement = QStringLiteral("bedrock");
         l.platforms = {QStringLiteral("any")};
@@ -407,6 +410,309 @@ QList<MarketplaceListing> parseCurseForgeSearchJson(const QByteArray &json, QStr
         });
         if (!l.releases.isEmpty())
             l.supportedBedrockVersions = l.releases.first().bedrockVersions;
+        results.append(l);
+    }
+    return results;
+}
+
+QList<MarketplaceRelease> parseCurseForgeFilesJson(const QByteArray &json, const QUrl &projectUrl, QString &error)
+{
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(json, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject() || !doc.object().value("data").isArray()) {
+        error = trP("CurseForge returned an unexpected files payload.");
+        return {};
+    }
+    QList<MarketplaceRelease> releases;
+    for (const auto &f : doc.object().value("data").toArray()) {
+        if (!f.isObject() || releases.size() >= 32) continue;
+        const auto fObj = f.toObject();
+        MarketplaceRelease mr;
+        mr.id = QString::number(fObj.value("id").toInteger());
+        mr.fileName = fObj.value("fileName").toString().left(160);
+        mr.version = mr.fileName.isEmpty() ? mr.id : mr.fileName;
+        mr.title = fObj.value("displayName").toString().left(120);
+        mr.fileSizeBytes = static_cast<qint64>(fObj.value("fileLength").toDouble(-1));
+        mr.publishedAt = QDateTime::fromString(fObj.value("fileDate").toString(), Qt::ISODate);
+        for (const auto &gv : fObj.value("gameVersions").toArray()) {
+            const QString g = gv.toString().trimmed();
+            if (!g.isEmpty() && !g.contains("Client", Qt::CaseInsensitive) && !g.contains("Server", Qt::CaseInsensitive))
+                mr.bedrockVersions.append(g);
+        }
+        for (const auto &dep : fObj.value("dependencies").toArray()) {
+            const auto dObj = dep.toObject();
+            const int relType = dObj.value("relationType").toInt();
+            if (relType == 2 || relType == 3) {
+                MarketplaceDependency md;
+                md.id = QString::number(dObj.value("modId").toInteger());
+                md.name = QStringLiteral("CurseForge #") + md.id;
+                md.optional = (relType == 2);
+                mr.dependencies.append(md);
+            }
+        }
+        const QUrl dlUrl(fObj.value("downloadUrl").toString());
+        if (isSafeProviderUrl(dlUrl)) {
+            mr.downloadUrl = dlUrl;
+            mr.downloadMode = DownloadMode::DirectDownload;
+        } else {
+            mr.externalPageUrl = projectUrl;
+            mr.downloadMode = DownloadMode::ExternalBrowserOnly;
+        }
+        releases.append(mr);
+    }
+    return releases;
+}
+
+QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QString &error)
+{
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(json, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject() || !doc.object().value("data").isArray()) {
+        error = trP("MCPEDL submissions API returned an unexpected payload.");
+        return {};
+    }
+
+    QList<MarketplaceListing> results;
+    for (const auto &entry : doc.object().value("data").toArray()) {
+        if (!entry.isObject() || results.size() >= 100) continue;
+        const auto obj = entry.toObject();
+        if (obj.value("type_id").toInt() == 5) continue; // Skip pure skin packs
+
+        const QString slug = obj.value("slug").toString().trimmed();
+        const QString rawId = obj.value("id").isString()
+            ? obj.value("id").toString()
+            : QString::number(obj.value("id").toInteger(obj.value("submission_id").toInteger()));
+        if (slug.isEmpty() && (rawId.isEmpty() || rawId == QStringLiteral("0")))
+            continue;
+
+        MarketplaceListing l;
+        l.provider = ProviderId::Mcpedl;
+        l.id = !slug.isEmpty() ? slug : rawId;
+        l.canonicalSlug = slug;
+        l.title = obj.value("title").toString().left(140).trimmed();
+        if (l.title.isEmpty()) continue;
+
+        l.summary = obj.value("short_description").toString().trimmed();
+        if (l.summary.isEmpty())
+            l.summary = obj.value("summary").toString().trimmed();
+        l.summary = l.summary.left(800);
+        l.fullDescription = obj.value("summary").toString().trimmed();
+        if (l.fullDescription.isEmpty())
+            l.fullDescription = l.summary;
+
+        QString author = obj.value("display_name").toString().trimmed();
+        if (author.isEmpty()) author = obj.value("username").toString().trimmed();
+        if (author.isEmpty()) author = QStringLiteral("MCPEDL Creator");
+        l.author = author;
+
+        l.downloadCount = static_cast<qint64>(obj.value("downloadCount").toDouble(-1));
+        if (l.downloadCount < 0)
+            l.downloadCount = static_cast<qint64>(obj.value("downloads28d").toDouble(-1));
+        if (l.downloadCount < 0) {
+            const qint64 popAll = obj.value("popular").toObject().value("popular_all").toString().toLongLong();
+            if (popAll > 0) l.downloadCount = popAll;
+        }
+
+        const QString dateStr = !obj.value("update_date").toString().isEmpty()
+            ? obj.value("update_date").toString()
+            : obj.value("imported_at").toString();
+        l.updatedAt = QDateTime::fromString(dateStr, Qt::ISODate);
+        if (!l.updatedAt.isValid())
+            l.updatedAt = QDateTime::fromString(dateStr, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+
+        const QUrl projectUrl(!obj.value("url").toString().isEmpty()
+            ? obj.value("url").toString()
+            : QStringLiteral("https://mcpedl.com/%1/").arg(slug.isEmpty() ? l.id : slug));
+        if (isSafeProviderUrl(projectUrl))
+            l.projectUrl = projectUrl;
+
+        const auto thumbs = obj.value("thumbnails").toObject();
+        for (const QString &cand : {thumbs.value("medium").toString(), thumbs.value("large").toString(),
+                                    thumbs.value("small").toString(), obj.value("image").toString()}) {
+            const QUrl u(cand);
+            if (isSafeProviderUrl(u)) {
+                l.thumbnailUrl = u;
+                break;
+            }
+        }
+        for (const auto &img : obj.value("submission_images").toArray()) {
+            if (l.screenshotUrls.size() >= 6) break;
+            const QUrl su(img.toString());
+            if (isSafeProviderUrl(su))
+                l.screenshotUrls.append(su);
+        }
+
+        QStringList tagNames;
+        QStringList catNames;
+        for (const auto &c : obj.value("categories").toArray()) {
+            const QString cn = c.toObject().value("name").toString().replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+            if (!cn.isEmpty()) catNames.append(cn);
+        }
+        for (const auto &t : obj.value("cf_tags").toArray()) {
+            const QString tn = t.toObject().value("name").toString();
+            if (!tn.isEmpty()) tagNames.append(tn);
+        }
+        for (const auto &t : obj.value("tags").toArray()) {
+            const QString tn = t.toObject().value("name").toString().trimmed();
+            if (tn.isEmpty()) continue;
+            tagNames.append(tn);
+            if (!content::engineVersion(tn).isNull())
+                l.supportedBedrockVersions.append(tn);
+        }
+        l.tags = tagNames;
+
+        const QString hay = (catNames.join(' ') + ' ' + tagNames.join(' ') + ' ' + l.title).toLower();
+        if (hay.contains("world") || hay.contains("map")) l.kind = ContentKind::World;
+        else if (hay.contains("texture") || hay.contains("resource") || hay.contains("shader")) l.kind = ContentKind::ResourcePack;
+        else l.kind = ContentKind::Addon;
+
+        l.categories.append(inferCategory(catNames + tagNames, l.kind, l.summary));
+        l.loaderRequirement = QStringLiteral("bedrock");
+        l.platforms = {QStringLiteral("any")};
+
+        for (const auto &d : obj.value("downloads").toArray()) {
+            if (!d.isObject()) continue;
+            const auto dObj = d.toObject();
+            MarketplaceRelease rel;
+            const QString rawFn = dObj.value("filename").toString().trimmed();
+            const QString rawName = dObj.value("name").toString().trimmed();
+            rel.fileName = (!rawFn.isEmpty() ? rawFn : rawName).left(160);
+            rel.title = !rawName.isEmpty() ? rawName.left(120) : rel.fileName;
+            rel.version = !rel.fileName.isEmpty() ? rel.fileName : QStringLiteral("latest");
+            rel.id = l.id + '@' + QString::number(l.releases.size() + 1);
+            rel.fileSizeBytes = static_cast<qint64>(dObj.value("fileLength").toDouble(-1));
+            rel.publishedAt = QDateTime::fromString(dObj.value("fileDate").toString(), Qt::ISODate);
+            rel.bedrockVersions = l.supportedBedrockVersions;
+
+            const QUrl dlUrl(dObj.value("downloadUrl").toString().trimmed());
+            const QString lowerFn = rel.fileName.toLower();
+            const bool supportedArchive = lowerFn.endsWith(".mcaddon") || lowerFn.endsWith(".mcpack")
+                || lowerFn.endsWith(".mcworld") || lowerFn.endsWith(".mctemplate") || lowerFn.endsWith(".zip");
+            if (isSafeProviderUrl(dlUrl) && supportedArchive) {
+                rel.downloadUrl = dlUrl;
+                rel.downloadMode = DownloadMode::DirectDownload;
+            } else {
+                rel.externalPageUrl = l.projectUrl.isValid() ? l.projectUrl : dlUrl;
+                rel.downloadMode = DownloadMode::ExternalBrowserOnly;
+            }
+            l.releases.append(rel);
+        }
+
+        if (l.releases.isEmpty() && l.projectUrl.isValid()) {
+            MarketplaceRelease ext;
+            ext.id = l.id + QStringLiteral("@portal");
+            ext.title = trP("Open on MCPEDL");
+            ext.version = trP("External page");
+            ext.externalPageUrl = l.projectUrl;
+            ext.downloadMode = DownloadMode::ExternalBrowserOnly;
+            l.releases.append(ext);
+        }
+        l.requiresManualVisit = std::none_of(l.releases.cbegin(), l.releases.cend(), [](const MarketplaceRelease &r) {
+            return r.downloadMode == DownloadMode::DirectDownload;
+        });
+        results.append(l);
+    }
+    return results;
+}
+
+QList<MarketplaceListing> parsePlayFabCatalogJson(const QByteArray &json, QString &error)
+{
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(json, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject() || !doc.object().value("data").isObject()) {
+        error = trP("PlayFab Marketplace catalog returned an unexpected payload.");
+        return {};
+    }
+    const auto items = doc.object().value("data").toObject().value("Items").toArray();
+    const auto pickLocalized = [](const QJsonObject &map) -> QString {
+        for (const char *key : {"NEUTRAL", "en-US", "en-GB"}) {
+            const QString val = map.value(QLatin1String(key)).toString().trimmed();
+            if (!val.isEmpty()) return val;
+        }
+        for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+            const QString val = it.value().toString().trimmed();
+            if (!val.isEmpty()) return val;
+        }
+        return {};
+    };
+
+    QList<MarketplaceListing> results;
+    for (const auto &entry : items) {
+        if (!entry.isObject() || results.size() >= 100) continue;
+        const auto obj = entry.toObject();
+        const QString id = obj.value("Id").toString().trimmed();
+        const QString title = pickLocalized(obj.value("Title").toObject()).left(140);
+        if (id.isEmpty() || title.isEmpty()) continue;
+
+        const auto disp = obj.value("DisplayProperties").toObject();
+        ContentKind kind = ContentKind::Addon;
+        QString manifestUuid;
+        bool skinOnly = false;
+        for (const auto &pi : disp.value("packIdentity").toArray()) {
+            const auto piObj = pi.toObject();
+            if (manifestUuid.isEmpty())
+                manifestUuid = piObj.value("uuid").toString().trimmed();
+            const QString pt = piObj.value("type").toString().toLower();
+            if (pt.contains("skin") || pt.contains("persona")) {
+                skinOnly = true;
+            } else if (pt.contains("world") || pt.contains("template")) {
+                kind = ContentKind::WorldTemplate;
+                skinOnly = false;
+                break;
+            } else if (pt.contains("resource") || pt.contains("texture")) {
+                kind = ContentKind::ResourcePack;
+                skinOnly = false;
+                break;
+            } else if (pt.contains("addon") || pt.contains("behavior") || pt.contains("data")) {
+                kind = ContentKind::Addon;
+                skinOnly = false;
+                break;
+            }
+        }
+        if (skinOnly) continue;
+
+        MarketplaceListing l;
+        l.provider = ProviderId::OfficialMarketplace;
+        l.id = id;
+        l.canonicalSlug = id;
+        l.manifestUuid = manifestUuid;
+        l.title = title;
+        l.summary = pickLocalized(obj.value("Description").toObject()).left(800);
+        l.fullDescription = l.summary;
+        l.author = disp.value("creatorName").toString().trimmed();
+        if (l.author.isEmpty()) l.author = QStringLiteral("Minecraft Marketplace Partner");
+        l.kind = kind;
+        l.loaderRequirement = QStringLiteral("bedrock");
+        l.platforms = {QStringLiteral("any")};
+        l.requiresManualVisit = true;
+        l.updatedAt = QDateTime::fromString(obj.value("LastModifiedDate").toString(), Qt::ISODate);
+        l.projectUrl = QUrl(QStringLiteral("https://www.minecraft.net/en-us/marketplace/pdp?id=%1").arg(id));
+
+        for (const auto &t : obj.value("Tags").toArray())
+            l.tags.append(t.toString());
+        l.categories.append(inferCategory(l.tags, l.kind, l.summary));
+
+        for (const auto &img : obj.value("Images").toArray()) {
+            const auto iObj = img.toObject();
+            const QString tag = iObj.value("Tag").toString().toLower();
+            const QUrl u(iObj.value("Url").toString());
+            if (!isSafeProviderUrl(u)) continue;
+            if ((tag == QStringLiteral("thumbnail") || tag == QStringLiteral("packicon")) && l.thumbnailUrl.isEmpty())
+                l.thumbnailUrl = u;
+            else if (l.screenshotUrls.size() < 6)
+                l.screenshotUrls.append(u);
+        }
+        if (l.thumbnailUrl.isEmpty() && !l.screenshotUrls.isEmpty())
+            l.thumbnailUrl = l.screenshotUrls.takeFirst();
+
+        MarketplaceRelease rel;
+        rel.id = id + QStringLiteral("@marketplace");
+        rel.version = QStringLiteral("Marketplace Catalog");
+        rel.title = trP("View on Official Minecraft Marketplace (import plain exported packs via Add-on Manager)");
+        rel.externalPageUrl = l.projectUrl;
+        rel.downloadMode = DownloadMode::ExternalBrowserOnly;
+        l.releases.append(rel);
+
         results.append(l);
     }
     return results;
@@ -781,7 +1087,11 @@ public:
             return;
         }
 
-        if (config.curseForgeApiKey.trimmed().isEmpty()) {
+        QString apiKey = config.curseForgeApiKey.trimmed();
+        if (apiKey.isEmpty())
+            apiKey = qEnvironmentVariable("ENDSTONE_CURSEFORGE_API_KEY").trimmed();
+
+        if (apiKey.isEmpty()) {
             ProviderFetchOutcome outcome;
             outcome.state.id = id();
             outcome.state.key = providerKey(id());
@@ -800,6 +1110,14 @@ public:
         QUrl url(QStringLiteral("https://api.curseforge.com/v1/mods/search"));
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("gameId"), QStringLiteral("78022")); // Minecraft Bedrock
+        if (query.kindFilter == ContentKind::Addon || query.kindFilter == ContentKind::BehaviorPack)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("4984")); // Verified live Bedrock Addons classId
+        else if (query.kindFilter == ContentKind::ResourcePack)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("6929")); // Verified live Texture Packs classId
+        else if (query.kindFilter == ContentKind::World || query.kindFilter == ContentKind::WorldTemplate)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("6913")); // Verified live Maps/Worlds classId
+        else if (query.kindFilter == ContentKind::UtilityTool)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("6940")); // Verified live Scripts classId
         q.addQueryItem(QStringLiteral("pageSize"), QString::number(qBound(10, query.pageSize, 50)));
         q.addQueryItem(QStringLiteral("index"), QString::number(qMax(0, query.page * query.pageSize)));
         if (!query.searchText.trimmed().isEmpty())
@@ -816,7 +1134,7 @@ public:
         HttpRequest req;
         req.url = url;
         req.headers.append({QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json")});
-        req.headers.append({QByteArrayLiteral("x-api-key"), config.curseForgeApiKey.trimmed().toUtf8()});
+        req.headers.append({QByteArrayLiteral("x-api-key"), apiKey.toUtf8()});
 
         transport(req, owner, [this, &cache, cached, done = std::move(done)](const HttpResponse &resp) mutable {
             ProviderFetchOutcome outcome;
@@ -855,80 +1173,330 @@ public:
             done(std::move(outcome));
         });
     }
+
+    void fetchListingDetails(
+        const MarketplaceListing &listing,
+        const ProviderConfig &config,
+        const AsyncHttpTransport &transport,
+        QObject *owner,
+        std::function<void(MarketplaceListing, QString error)> done) override
+    {
+        QString apiKey = config.curseForgeApiKey.trimmed();
+        if (apiKey.isEmpty())
+            apiKey = qEnvironmentVariable("ENDSTONE_CURSEFORGE_API_KEY").trimmed();
+        if (apiKey.isEmpty()) {
+            done(listing, {});
+            return;
+        }
+        HttpRequest req;
+        req.url = QUrl(QStringLiteral("https://api.curseforge.com/v1/mods/%1/files?pageSize=20").arg(listing.id));
+        req.headers = {
+            {QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json")},
+            {QByteArrayLiteral("x-api-key"), apiKey.toUtf8()}
+        };
+        transport(req, owner, [listing, done = std::move(done)](const HttpResponse &resp) mutable {
+            if (resp.statusCode < 200 || resp.statusCode >= 300 || resp.body.isEmpty()) {
+                done(listing, resp.error.isEmpty() ? trP("Could not fetch CurseForge files.") : redactCredentials(resp.error));
+                return;
+            }
+            QString parseErr;
+            auto files = parseCurseForgeFilesJson(resp.body, listing.projectUrl, parseErr);
+            if (!parseErr.isEmpty()) {
+                done(listing, parseErr);
+                return;
+            }
+            MarketplaceListing updated = listing;
+            if (!files.isEmpty()) {
+                updated.releases = std::move(files);
+                updated.requiresManualVisit = std::none_of(updated.releases.cbegin(), updated.releases.cend(),
+                    [](const MarketplaceRelease &r) { return r.downloadMode == DownloadMode::DirectDownload; });
+            }
+            done(updated, {});
+        });
+    }
 };
 
-class ExternalCatalogProviderImpl final : public MarketplaceProvider {
+class McpedlProviderImpl final : public MarketplaceProvider {
 public:
-    explicit ExternalCatalogProviderImpl(bool officialMarketplace)
-        : official_(officialMarketplace) {}
-
-    ProviderId id() const override
-    {
-        return official_ ? ProviderId::OfficialMarketplace : ProviderId::Mcpedl;
-    }
+    ProviderId id() const override { return ProviderId::Mcpedl; }
 
     ProviderCapabilities capabilities() const override
     {
         return {
-            id(),
-            providerKey(id()),
-            providerDisplayName(id()),
-            false, false, false, false,
+            ProviderId::Mcpedl,
+            providerKey(ProviderId::Mcpedl),
+            providerDisplayName(ProviderId::Mcpedl),
+            true, true, true, true,
+            true, // Direct CDN downloads when exposed by submissions API
             false,
             false,
-            false,
-            true // external browser + manual authorized import only
+            false
         };
     }
 
     void fetchListings(
-        const MarketplaceQuery &,
-        const ProviderConfig &,
-        MetadataCache &,
-        const AsyncHttpTransport &,
-        QObject *,
+        const MarketplaceQuery &query,
+        const ProviderConfig &config,
+        MetadataCache &cache,
+        const AsyncHttpTransport &transport,
+        QObject *owner,
         std::function<void(ProviderFetchOutcome)> done) override
     {
-        ProviderFetchOutcome outcome;
-        outcome.state.id = id();
-        outcome.state.key = providerKey(id());
-        outcome.state.displayName = providerDisplayName(id());
-        outcome.state.status = ProviderStatus::UnsupportedApi;
-        outcome.state.message = official_
-            ? trP("Official Minecraft Marketplace does not expose open server packages; import only authorized plain world/template exports.")
-            : trP("MCPEDL has no official public API and Terms prohibit scraping; browse on mcpedl.com and import downloaded packs cleanly via Import Content.");
+        const auto cached = cache.load(id());
+        if (config.offlineMode) {
+            ProviderFetchOutcome outcome;
+            outcome.state.id = id();
+            outcome.state.key = providerKey(id());
+            outcome.state.displayName = providerDisplayName(id());
+            outcome.state.status = cached.hit ? ProviderStatus::Offline : ProviderStatus::NetworkUnavailable;
+            outcome.state.fromCache = cached.hit;
+            outcome.state.staleCache = cached.expired;
+            outcome.state.lastRefresh = cached.fetchedAt;
+            outcome.listings = cached.listings;
+            outcome.state.totalCount = outcome.listings.size();
+            done(std::move(outcome));
+            return;
+        }
 
-        MarketplaceListing portal;
-        portal.provider = id();
-        portal.id = official_ ? QStringLiteral("portal-official-marketplace") : QStringLiteral("portal-mcpedl");
-        portal.title = official_ ? trP("Minecraft Marketplace (Official Portal)")
-                                 : trP("MCPEDL Bedrock Community Directory");
-        portal.author = official_ ? QStringLiteral("Minecraft / Mojang") : QStringLiteral("MCPEDL Creators");
-        portal.summary = outcome.state.message;
-        portal.fullDescription = portal.summary;
-        portal.kind = official_ ? ContentKind::WorldTemplate : ContentKind::Addon;
-        portal.categories = {official_ ? ContentCategory::WorldTemplates : ContentCategory::Addons};
-        portal.loaderRequirement = QStringLiteral("bedrock");
-        portal.platforms = {QStringLiteral("any")};
-        portal.requiresManualVisit = true;
-        portal.isEditorial = true;
-        portal.projectUrl = QUrl(official_ ? QStringLiteral("https://www.minecraft.net/en-us/marketplace")
-                                          : QStringLiteral("https://mcpedl.com/"));
-        MarketplaceRelease rel;
-        rel.id = portal.id + QStringLiteral("@portal");
-        rel.version = trP("External portal");
-        rel.title = trP("Open official website and import downloaded .mcpack / .mcaddon / .mcworld");
-        rel.externalPageUrl = portal.projectUrl;
-        rel.downloadMode = DownloadMode::ExternalBrowserOnly;
-        portal.releases.append(rel);
+        QUrl url(QStringLiteral("https://api.mcpedl.com/api/submissions"));
+        QUrlQuery q;
+        q.addQueryItem(QStringLiteral("page"), QString::number(qMax(1, query.page + 1)));
+        q.addQueryItem(QStringLiteral("per_page"), QString::number(qBound(12, query.pageSize, 48)));
+        if (!query.searchText.trimmed().isEmpty())
+            q.addQueryItem(QStringLiteral("s"), query.searchText.trimmed());
+        if (query.sort != SortOrder::Updated)
+            q.addQueryItem(QStringLiteral("sort"), QStringLiteral("popular"));
+        url.setQuery(q);
 
-        outcome.listings.append(portal);
-        outcome.state.totalCount = 1;
-        done(std::move(outcome));
+        HttpRequest req;
+        req.url = url;
+        req.timeoutMs = 15000;
+        req.headers = {
+            {QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json, text/plain, */*")},
+            {QByteArrayLiteral("Origin"), QByteArrayLiteral("https://mcpedl.com")},
+            {QByteArrayLiteral("Referer"), QByteArrayLiteral("https://mcpedl.com/")}
+        };
+
+        auto finishMcpedl = [this, &cache, cached, query, done](const HttpResponse &resp) mutable {
+            ProviderFetchOutcome outcome;
+            outcome.state.id = id();
+            outcome.state.key = providerKey(id());
+            outcome.state.displayName = providerDisplayName(id());
+
+            if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty()) {
+                QString parseErr;
+                auto parsed = parseMcpedlSubmissionsJson(resp.body, parseErr);
+                if (parseErr.isEmpty()) {
+                    if (query.searchText.trimmed().isEmpty() && query.page == 0)
+                        cache.save(id(), parsed, resp.etag, resp.lastModified);
+                    outcome.listings = std::move(parsed);
+                    outcome.state.status = ProviderStatus::Ready;
+                    outcome.state.lastRefresh = QDateTime::currentDateTimeUtc();
+                    outcome.state.totalCount = outcome.listings.size();
+                    done(std::move(outcome));
+                    return;
+                }
+                outcome.state.status = ProviderStatus::InvalidResponse;
+                outcome.state.message = parseErr;
+            } else {
+                outcome.state.status = classifyHttpError(resp);
+                outcome.state.message = resp.error.isEmpty() ? providerStatusLabel(outcome.state.status) : redactCredentials(resp.error);
+            }
+
+            if (cached.hit) {
+                outcome.listings = cached.listings;
+                outcome.state.fromCache = true;
+                outcome.state.staleCache = cached.expired;
+                outcome.state.lastRefresh = cached.fetchedAt;
+                outcome.state.totalCount = outcome.listings.size();
+            }
+            done(std::move(outcome));
+        };
+
+        const QPointer<QObject> guard(owner);
+        transport(req, owner, [req, transport, guard, owner, finishMcpedl = std::move(finishMcpedl)](const HttpResponse &resp) mutable {
+            if (resp.statusCode == 0 && guard) {
+                transport(req, owner, [finishMcpedl = std::move(finishMcpedl)](const HttpResponse &retryResp) mutable {
+                    finishMcpedl(retryResp);
+                });
+                return;
+            }
+            finishMcpedl(resp);
+        });
+    }
+};
+
+class PlayFabMarketplaceProviderImpl final : public MarketplaceProvider {
+public:
+    ProviderId id() const override { return ProviderId::OfficialMarketplace; }
+
+    ProviderCapabilities capabilities() const override
+    {
+        return {
+            ProviderId::OfficialMarketplace,
+            providerKey(ProviderId::OfficialMarketplace),
+            providerDisplayName(ProviderId::OfficialMarketplace),
+            true, true, true, true,
+            false, // Official Marketplace paid/DRM bundles require official client export
+            true,  // Authorized PlayFab EntityToken required on 20ca2.playfabapi.com
+            false,
+            true
+        };
     }
 
-private:
-    bool official_;
+    static QString resolvedEndpoint(const ProviderConfig &config)
+    {
+        const QString ep = config.playFabEndpoint.trimmed();
+        return ep.isEmpty() ? QStringLiteral("https://20ca2.playfabapi.com")
+                            : ep.endsWith('/') ? ep.chopped(1) : ep;
+    }
+
+    static QString resolvedToken(const ProviderConfig &config)
+    {
+        QString tok = config.playFabEntityToken.trimmed();
+        if (tok.isEmpty())
+            tok = qEnvironmentVariable("ENDSTONE_PLAYFAB_TOKEN").trimmed();
+        return tok;
+    }
+
+    void fetchListings(
+        const MarketplaceQuery &query,
+        const ProviderConfig &config,
+        MetadataCache &cache,
+        const AsyncHttpTransport &transport,
+        QObject *owner,
+        std::function<void(ProviderFetchOutcome)> done) override
+    {
+        const auto cached = cache.load(id());
+        if (config.offlineMode) {
+            ProviderFetchOutcome outcome;
+            outcome.state.id = id();
+            outcome.state.key = providerKey(id());
+            outcome.state.displayName = providerDisplayName(id());
+            outcome.state.status = cached.hit ? ProviderStatus::Offline : ProviderStatus::NetworkUnavailable;
+            outcome.state.fromCache = cached.hit;
+            outcome.state.staleCache = cached.expired;
+            outcome.state.lastRefresh = cached.fetchedAt;
+            outcome.listings = cached.listings;
+            outcome.state.totalCount = outcome.listings.size();
+            done(std::move(outcome));
+            return;
+        }
+
+        const QString endpoint = resolvedEndpoint(config);
+        const QString token = resolvedToken(config);
+        const bool isDefaultPlayFab = endpoint.contains(QStringLiteral("playfabapi.com"), Qt::CaseInsensitive);
+        if (token.isEmpty() && isDefaultPlayFab) {
+            ProviderFetchOutcome outcome;
+            outcome.state.id = id();
+            outcome.state.key = providerKey(id());
+            outcome.state.displayName = providerDisplayName(id());
+            outcome.state.status = ProviderStatus::AuthRequired;
+            outcome.state.message = trP("Minecraft PlayFab Catalog V2 requires an authorized X-EntityToken (or custom catalog relay endpoint); showing cached catalog entries when available.");
+            if (cached.hit) {
+                outcome.listings = cached.listings;
+                outcome.state.fromCache = true;
+                outcome.state.staleCache = cached.expired;
+                outcome.state.lastRefresh = cached.fetchedAt;
+                outcome.state.totalCount = outcome.listings.size();
+            }
+            done(std::move(outcome));
+            return;
+        }
+
+        QJsonObject payload{
+            {"Count", qBound(10, query.pageSize, 50)},
+            {"Filter", QStringLiteral("contentType eq 'MarketplaceDurableCatalog_V1.2'")},
+            {"OrderBy", query.sort == SortOrder::Updated ? QStringLiteral("lastModifiedDate desc") : QStringLiteral("rating/totalcount desc")},
+            {"Language", QStringLiteral("en-US")}
+        };
+        if (!query.searchText.trimmed().isEmpty())
+            payload.insert(QStringLiteral("Search"), query.searchText.trimmed());
+
+        HttpRequest req;
+        req.method = QByteArrayLiteral("POST");
+        req.url = QUrl(endpoint + QStringLiteral("/Catalog/SearchItems"));
+        req.headers = {{QByteArrayLiteral("Content-Type"), QByteArrayLiteral("application/json")},
+                       {QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json")}};
+        if (!token.isEmpty())
+            req.headers.append({QByteArrayLiteral("X-EntityToken"), token.toUtf8()});
+        req.body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+
+        transport(req, owner, [this, &cache, cached, query, done = std::move(done)](const HttpResponse &resp) mutable {
+            ProviderFetchOutcome outcome;
+            outcome.state.id = id();
+            outcome.state.key = providerKey(id());
+            outcome.state.displayName = providerDisplayName(id());
+
+            if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty()) {
+                QString parseErr;
+                auto parsed = parsePlayFabCatalogJson(resp.body, parseErr);
+                if (parseErr.isEmpty()) {
+                    if (query.searchText.trimmed().isEmpty() && query.page == 0)
+                        cache.save(id(), parsed, resp.etag, resp.lastModified);
+                    outcome.listings = std::move(parsed);
+                    outcome.state.status = ProviderStatus::Ready;
+                    outcome.state.lastRefresh = QDateTime::currentDateTimeUtc();
+                    outcome.state.totalCount = outcome.listings.size();
+                    done(std::move(outcome));
+                    return;
+                }
+                outcome.state.status = ProviderStatus::InvalidResponse;
+                outcome.state.message = parseErr;
+            } else {
+                outcome.state.status = classifyHttpError(resp);
+                outcome.state.message = (outcome.state.status == ProviderStatus::AuthRequired || outcome.state.status == ProviderStatus::InvalidAuth)
+                    ? trP("PlayFab rejected or expired X-EntityToken.")
+                    : redactCredentials(resp.error);
+            }
+
+            if (cached.hit) {
+                outcome.listings = cached.listings;
+                outcome.state.fromCache = true;
+                outcome.state.staleCache = cached.expired;
+                outcome.state.lastRefresh = cached.fetchedAt;
+                outcome.state.totalCount = outcome.listings.size();
+            }
+            done(std::move(outcome));
+        });
+    }
+
+    void fetchListingDetails(
+        const MarketplaceListing &listing,
+        const ProviderConfig &config,
+        const AsyncHttpTransport &transport,
+        QObject *owner,
+        std::function<void(MarketplaceListing, QString error)> done) override
+    {
+        const QString endpoint = resolvedEndpoint(config);
+        const QString token = resolvedToken(config);
+        if (token.isEmpty() && endpoint.contains(QStringLiteral("playfabapi.com"), Qt::CaseInsensitive)) {
+            done(listing, {});
+            return;
+        }
+        HttpRequest req;
+        req.method = QByteArrayLiteral("POST");
+        req.url = QUrl(endpoint + QStringLiteral("/Catalog/GetItems"));
+        req.headers = {{QByteArrayLiteral("Content-Type"), QByteArrayLiteral("application/json")},
+                       {QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json")}};
+        if (!token.isEmpty())
+            req.headers.append({QByteArrayLiteral("X-EntityToken"), token.toUtf8()});
+        req.body = QJsonDocument(QJsonObject{{"Ids", QJsonArray{listing.id}}}).toJson(QJsonDocument::Compact);
+
+        transport(req, owner, [listing, done = std::move(done)](const HttpResponse &resp) mutable {
+            if (resp.statusCode < 200 || resp.statusCode >= 300 || resp.body.isEmpty()) {
+                done(listing, resp.error.isEmpty() ? trP("Could not fetch PlayFab item details.") : redactCredentials(resp.error));
+                return;
+            }
+            QString err;
+            const auto items = parsePlayFabCatalogJson(resp.body, err);
+            if (!err.isEmpty() || items.isEmpty()) {
+                done(listing, err);
+                return;
+            }
+            done(items.first(), {});
+        });
+    }
 };
 } // namespace
 
@@ -943,8 +1511,8 @@ MarketplaceService::MarketplaceService(const QString &cacheDirectory, QObject *p
         std::make_shared<GitHubReleasesProviderImpl>(),
         std::make_shared<CurseForgeProviderImpl>(),
         std::make_shared<LeviMcProviderImpl>(true),
-        std::make_shared<ExternalCatalogProviderImpl>(false),
-        std::make_shared<ExternalCatalogProviderImpl>(true)
+        std::make_shared<McpedlProviderImpl>(),
+        std::make_shared<PlayFabMarketplaceProviderImpl>()
     };
     const auto cfg = loadConfig();
     for (const auto &p : providers_) {
@@ -998,6 +1566,8 @@ ProviderConfig MarketplaceService::loadConfig() const
     cfg.offlineMode = s.value("marketplace/offlineMode", false).toBool();
     cfg.curseForgeApiKey = s.value("marketplace/auth/curseforgeKey").toString();
     cfg.githubToken = s.value("marketplace/auth/githubToken").toString();
+    cfg.playFabEndpoint = s.value("marketplace/auth/playfabEndpoint", QStringLiteral("https://20ca2.playfabapi.com")).toString();
+    cfg.playFabEntityToken = s.value("marketplace/auth/playfabEntityToken").toString();
     cfg.githubRepositories = s.value("marketplace/githubRepos").toStringList();
     if (cfg.githubRepositories.isEmpty())
         cfg.githubRepositories = defaultGitHubRepositories();
@@ -1010,13 +1580,15 @@ void MarketplaceService::saveConfig(const ProviderConfig &config)
     s.setValue("marketplace/offlineMode", config.offlineMode);
     s.setValue("marketplace/auth/curseforgeKey", config.curseForgeApiKey.trimmed());
     s.setValue("marketplace/auth/githubToken", config.githubToken.trimmed());
+    s.setValue("marketplace/auth/playfabEndpoint", config.playFabEndpoint.trimmed());
+    s.setValue("marketplace/auth/playfabEntityToken", config.playFabEntityToken.trimmed());
     s.setValue("marketplace/githubRepos", config.githubRepositories);
 }
 
 bool MarketplaceService::isProviderEnabled(ProviderId id) const
 {
-    // CurseForge (API key) and Bedrinth (mirrors LeviMC index) are opt-in in Settings to avoid duplicate cards by default.
-    const bool defEnabled = (id != ProviderId::CurseForge && id != ProviderId::Bedrinth);
+    // Bedrinth duplicates LeviMC by default and remains opt-in; CurseForge & MCPEDL/Marketplace show guided setup/portals cleanly.
+    const bool defEnabled = (id != ProviderId::Bedrinth);
     return QSettings().value(QStringLiteral("marketplace/providers/%1/enabled").arg(providerKey(id)), defEnabled).toBool();
 }
 
@@ -1071,13 +1643,15 @@ void MarketplaceService::defaultHttpGet(const HttpRequest &req, QObject *owner, 
     }
 
     QNetworkRequest netReq(req.url);
-    netReq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("EndstoneManager/1.2"));
+    netReq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("EndstoneManager/1.3"));
     netReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     netReq.setTransferTimeout(req.timeoutMs);
     for (const auto &hdr : req.headers)
         netReq.setRawHeader(hdr.first, hdr.second);
 
-    auto *reply = network_->get(netReq);
+    auto *reply = req.method == QByteArrayLiteral("POST")
+        ? network_->post(netReq, req.body)
+        : network_->get(netReq);
     const QPointer<QObject> guard(owner);
     connect(reply, &QNetworkReply::finished, this, [reply, guard, done = std::move(done)]() mutable {
         HttpResponse resp;
@@ -1237,8 +1811,9 @@ QList<MarketplaceListing> MarketplaceService::filterAndSort(
                 continue;
 
             if (query.compatibleOnly) {
-                const MarketplaceRelease *firstRel = item.releases.isEmpty() ? nullptr : &item.releases.first();
-                const auto compat = evaluateCompatibility(item, firstRel, server, installedPackages);
+                const int bestIdx = selectBestCompatibleRelease(item, server, installedPackages);
+                const MarketplaceRelease *bestRel = bestIdx >= 0 ? &item.releases.at(bestIdx) : nullptr;
+                const auto compat = evaluateCompatibility(item, bestRel, server, installedPackages);
                 if (compat.status == CompatibilityStatus::Incompatible)
                     continue;
             }
@@ -1299,6 +1874,87 @@ void MarketplaceService::clearAllCaches()
 {
     metadataCache_.clearAll();
     thumbnailCache_.clearAll();
+}
+
+void MarketplaceService::testCurseForgeKey(
+    const QString &apiKey, QObject *owner, std::function<void(bool ok, const QString &message)> done)
+{
+    const QString trimmed = apiKey.trimmed();
+    if (trimmed.isEmpty()) {
+        if (done) done(false, trP("Enter your personal CurseForge x-api-key first."));
+        return;
+    }
+    AsyncHttpTransport transport = customTransport_
+        ? customTransport_
+        : [this](const HttpRequest &req, QObject *o, HttpCallback cb) { defaultHttpGet(req, o, std::move(cb)); };
+
+    HttpRequest req;
+    req.url = QUrl(QStringLiteral("https://api.curseforge.com/v1/categories?gameId=78022"));
+    req.headers = {
+        {QByteArrayLiteral("x-api-key"), trimmed.toUtf8()},
+        {QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json")}
+    };
+    req.timeoutMs = 10000;
+
+    transport(req, owner ? owner : this, [done = std::move(done)](const HttpResponse &resp) mutable {
+        if (!done) return;
+        if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty()) {
+            done(true, trP("Connected to CurseForge v1 Bedrock API."));
+        } else if (resp.statusCode == 401 || resp.statusCode == 403) {
+            done(false, trP("Authentication rejected (HTTP %1). Verify your CurseForge x-api-key.").arg(resp.statusCode));
+        } else if (resp.statusCode == 429) {
+            done(false, trP("Rate-limited by CurseForge API (HTTP 429). Retry shortly."));
+        } else {
+            const QString err = resp.error.isEmpty()
+                ? trP("HTTP %1").arg(resp.statusCode)
+                : redactCredentials(resp.error);
+            done(false, trP("CurseForge connection failed: %1").arg(err));
+        }
+    });
+}
+
+void MarketplaceService::testPlayFabToken(
+    const QString &endpoint, const QString &entityToken, QObject *owner,
+    std::function<void(bool ok, const QString &message)> done)
+{
+    const QString cleanEp = endpoint.trimmed().isEmpty()
+        ? QStringLiteral("https://20ca2.playfabapi.com")
+        : endpoint.trimmed().endsWith('/') ? endpoint.trimmed().chopped(1) : endpoint.trimmed();
+    const QString trimmed = entityToken.trimmed();
+    if (trimmed.isEmpty() && cleanEp.contains(QStringLiteral("playfabapi.com"), Qt::CaseInsensitive)) {
+        if (done) done(false, trP("Enter an authorized PlayFab X-EntityToken or configure a public catalog relay URL."));
+        return;
+    }
+
+    AsyncHttpTransport transport = customTransport_
+        ? customTransport_
+        : [this](const HttpRequest &req, QObject *o, HttpCallback cb) { defaultHttpGet(req, o, std::move(cb)); };
+
+    HttpRequest req;
+    req.method = QByteArrayLiteral("POST");
+    req.url = QUrl(cleanEp + QStringLiteral("/Catalog/SearchItems"));
+    req.headers = {
+        {QByteArrayLiteral("Content-Type"), QByteArrayLiteral("application/json")},
+        {QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json")}
+    };
+    if (!trimmed.isEmpty())
+        req.headers.append({QByteArrayLiteral("X-EntityToken"), trimmed.toUtf8()});
+    req.body = QByteArrayLiteral(R"({"Count":1,"Filter":"contentType eq 'MarketplaceDurableCatalog_V1.2'"})");
+    req.timeoutMs = 10000;
+
+    transport(req, owner ? owner : this, [done = std::move(done)](const HttpResponse &resp) mutable {
+        if (!done) return;
+        if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty()) {
+            done(true, trP("Connected to PlayFab Catalog V2."));
+        } else if (resp.statusCode == 401 || resp.statusCode == 403) {
+            done(false, trP("PlayFab rejected authorization (HTTP %1). Verify X-EntityToken.").arg(resp.statusCode));
+        } else {
+            const QString err = resp.error.isEmpty()
+                ? trP("HTTP %1").arg(resp.statusCode)
+                : redactCredentials(resp.error);
+            done(false, trP("PlayFab catalog test failed: %1").arg(err));
+        }
+    });
 }
 
 void MarketplaceService::cancelAll()

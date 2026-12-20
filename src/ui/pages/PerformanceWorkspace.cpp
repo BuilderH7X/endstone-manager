@@ -5,6 +5,7 @@
 #include "server/ServerManager.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/PerformanceGraph.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/OptimizationPage.hpp"
 #include "ui/pages/ServerPerformance.hpp"
@@ -213,25 +214,66 @@ QWidget *PerformanceWorkspace::buildOverview()
     telemetryNotice_->hide();
     layout->addWidget(telemetryNotice_);
 
-    // Compact Metric Cards Grid
+    // Compact 6-card KPI Strip prioritized for instant readability
     auto *tilesGrid = new QGridLayout;
     tilesGrid->setHorizontalSpacing(8);
     tilesGrid->setVerticalSpacing(8);
     tileTps_ = new CompactMetricTile(tr("Server TPS"), QStringLiteral("—"), tr("Target 20.00 TPS"));
     tileMspt_ = new CompactMetricTile(tr("MSPT & Tick Budget"), QStringLiteral("—"), tr("50.0 ms tick budget"));
+    tileCpu_ = new CompactMetricTile(tr("Server CPU (vs. Manager)"), QStringLiteral("—"), tr("Process tree vs. Manager GUI"));
+    tileRam_ = new CompactMetricTile(tr("Server RAM (Working Set)"), QStringLiteral("—"), tr("Working set vs. Manager RAM"));
     tilePlayers_ = new CompactMetricTile(tr("Online Players"), QStringLiteral("—"), tr("Event-driven count"));
-    tileCpu_ = new CompactMetricTile(tr("Server CPU vs. Manager"), QStringLiteral("—"), tr("Process tree vs. Manager GUI"));
-    tileRam_ = new CompactMetricTile(tr("Server RAM vs. Manager"), QStringLiteral("—"), tr("Working set footprint"));
     tileUptimePing_ = new CompactMetricTile(tr("Uptime & Ping"), QStringLiteral("—"), tr("Session uptime / player ping"));
     tileStorage_ = new CompactMetricTile(tr("World & Server Storage"), QStringLiteral("—"), tr("Scanned directory footprint"));
     tilesGrid->addWidget(tileTps_, 0, 0);
     tilesGrid->addWidget(tileMspt_, 0, 1);
-    tilesGrid->addWidget(tilePlayers_, 0, 2);
-    tilesGrid->addWidget(tileCpu_, 0, 3);
-    tilesGrid->addWidget(tileRam_, 1, 0);
-    tilesGrid->addWidget(tileUptimePing_, 1, 1);
-    tilesGrid->addWidget(tileStorage_, 1, 2, 1, 2);
+    tilesGrid->addWidget(tileCpu_, 0, 2);
+    tilesGrid->addWidget(tileRam_, 0, 3);
+    tilesGrid->addWidget(tilePlayers_, 0, 4);
+    tilesGrid->addWidget(tileUptimePing_, 0, 5);
     layout->addLayout(tilesGrid);
+
+    // Primary Historical Graph inside Overview (no lag spike smoothing)
+    auto *graphCard = new ContentCard(tr("Live & Historical Graph"),
+        tr("Plots genuine telemetry samples without hiding lag spikes."));
+    graphCard->setObjectName(QStringLiteral("performanceOverviewGraphCard"));
+    auto *graphControls = new QHBoxLayout;
+    graphControls->setSpacing(8);
+    overviewMetric_ = new QComboBox;
+    overviewMetric_->setObjectName(QStringLiteral("perfOverviewMetricCombo"));
+    overviewMetric_->addItem(tr("TPS"), int(PerformanceGraph::Metric::Tps));
+    overviewMetric_->addItem(tr("MSPT"), int(PerformanceGraph::Metric::Mspt));
+    overviewMetric_->addItem(tr("CPU + RAM"), int(PerformanceGraph::Metric::Combined));
+    overviewMetric_->addItem(tr("Online players"), int(PerformanceGraph::Metric::Players));
+    overviewRange_ = new QComboBox;
+    overviewRange_->setObjectName(QStringLiteral("perfOverviewRangeCombo"));
+    overviewRange_->addItem(tr("Live (60s)"), 60);
+    overviewRange_->addItem(tr("5 min"), 300);
+    overviewRange_->addItem(tr("15 min"), 900);
+    overviewRange_->addItem(tr("1 hour"), 3600);
+    overviewRange_->addItem(tr("6 hours"), 21600);
+    overviewRange_->addItem(tr("24 hours"), 86400);
+    graphControls->addWidget(overviewMetric_);
+    graphControls->addWidget(overviewRange_);
+    overviewGraphHint_ = label(tr("Hover graph for exact timestamps & peaks."), "caption");
+    graphControls->addWidget(overviewGraphHint_, 1);
+    auto *openLiveTop = new ActionButton(tr("Full Live Metrics"), "performance", true);
+    connect(openLiveTop, &QPushButton::clicked, this, [this] { openSection("metrics"); });
+    graphControls->addWidget(openLiveTop);
+    static_cast<QVBoxLayout *>(graphCard->layout())->insertLayout(2, graphControls);
+    overviewGraph_ = new PerformanceGraph;
+    overviewGraph_->setObjectName(QStringLiteral("perfOverviewGraph"));
+    overviewGraph_->setMinimumHeight(210);
+    static_cast<QVBoxLayout *>(graphCard->layout())->insertWidget(3, overviewGraph_);
+    connect(overviewMetric_, &QComboBox::currentIndexChanged, this, [this] { refreshOverview(); });
+    connect(overviewRange_, &QComboBox::currentIndexChanged, this, [this] { refreshOverview(); });
+    layout->addWidget(graphCard);
+
+    // Collapsible Advanced Diagnostics (keeps primary view uncluttered)
+    advancedDiagnostics_ = new ExpandableSection(tr("Advanced Diagnostics (process details, peaks, stages & lag incidents)"), false, page);
+    advancedDiagnostics_->setObjectName(QStringLiteral("performanceAdvancedDiagnostics"));
+    auto *advLayout = advancedDiagnostics_->bodyLayout();
+    advLayout->addWidget(tileStorage_);
 
     auto *cardsRow = new QHBoxLayout;
     cardsRow->setSpacing(10);
@@ -252,7 +294,7 @@ QWidget *PerformanceWorkspace::buildOverview()
     connect(openOpt, &QPushButton::clicked, this, [this] { openSection("optimization"); });
     optimizerCard_->addAction(openOpt);
     cardsRow->addWidget(optimizerCard_, 1);
-    layout->addLayout(cardsRow);
+    advLayout->addLayout(cardsRow);
 
     // Engine Stage Instrumentation Table
     stagesCard_ = new ContentCard(tr("Engine stage instrumentation & telemetry boundaries"),
@@ -269,7 +311,7 @@ QWidget *PerformanceWorkspace::buildOverview()
     stagesTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     stagesTable_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
     static_cast<QVBoxLayout *>(stagesCard_->layout())->insertWidget(2, stagesTable_);
-    layout->addWidget(stagesCard_);
+    advLayout->addWidget(stagesCard_);
 
     // Recent Lag Incidents Table
     incidentsCard_ = new ContentCard(tr("Recent lag & pressure incidents (bounded 200 per server)"),
@@ -287,8 +329,9 @@ QWidget *PerformanceWorkspace::buildOverview()
     incidentsTable_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     incidentsTable_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
     static_cast<QVBoxLayout *>(incidentsCard_->layout())->insertWidget(2, incidentsTable_);
-    layout->addWidget(incidentsCard_);
+    advLayout->addWidget(incidentsCard_);
 
+    layout->addWidget(advancedDiagnostics_);
     layout->addStretch();
     return scroll;
 }
@@ -499,6 +542,8 @@ void PerformanceWorkspace::recordMaintenance(const QString &id, const QString &t
 
 void PerformanceWorkspace::refreshOverview()
 {
+    if (stack_ && stack_->currentWidget() != overview_)
+        return;
     auto *server = manager_.active();
     const auto diag = monitor_.diagnostics();
     const QString mgrCpuStr = diag.cpu ? QString::number(*diag.cpu, 'f', 1) + "%" : tr("—");
@@ -517,6 +562,11 @@ void PerformanceWorkspace::refreshOverview()
         tileStorage_->setValue(QStringLiteral("—"));
         overviewMetrics_->setText(tr("Select a server to view CPU, RAM, TPS and MSPT measurements."));
         overviewOptimizer_->setText(tr("Optimizer status is shown once a server is selected."));
+        if (overviewGraph_) {
+            static const std::deque<ResourceSample> empty;
+            overviewGraph_->setSamples(empty, monitor_.now(), 60, monitor_.preferences().interval,
+                PerformanceGraph::Metric::Tps, false, false, true);
+        }
         telemetryNotice_->hide();
         stagesTable_->setRowCount(0);
         incidentsTable_->setRowCount(0);
@@ -550,9 +600,24 @@ void PerformanceWorkspace::refreshOverview()
     tilePlayers_->setValue(players ? QString::number(*players, 'f', 0) : (eventOnline ? QString::number(*eventOnline) : QStringLiteral("0")),
         gameplay && gameplay->capacity ? tr("Capacity %1").arg(*gameplay->capacity, 0, 'f', 0) : tr("Event-driven live player list"));
     tileCpu_->setValue(latest && latest->cpu ? QString::number(*latest->cpu, 'f', 1) + "%" : QStringLiteral("—"),
-        tr("Manager GUI: %1").arg(mgrCpuStr));
+        tr("%1 logical cores · Manager GUI: %2").arg(topology_.logicalProcessors).arg(mgrCpuStr));
     tileRam_->setValue(latest && latest->process.workingSet ? formatBytes(latest->process.workingSet) : QStringLiteral("—"),
-        tr("Manager GUI: %1").arg(mgrRamStr));
+        tr("Manager RAM: %1 · Host avail: %2")
+            .arg(mgrRamStr, monitor_.host().available ? formatBytes(monitor_.host().available) : tr("N/A")));
+    if (overviewGraph_ && overviewMetric_ && overviewRange_) {
+        const auto m = static_cast<PerformanceGraph::Metric>(overviewMetric_->currentData().toInt());
+        const int secs = overviewRange_->currentData().toInt();
+        const bool isGameplay = m >= PerformanceGraph::Metric::Tps;
+        static const std::deque<ResourceSample> empty;
+        const auto &hist = samples ? (isGameplay ? samples->gameplayHistory : samples->history) : empty;
+        overviewGraph_->setSamples(hist, monitor_.now(), secs, isGameplay ? 5000 : monitor_.preferences().interval,
+            m, monitor_.preferences().coreCpu, monitor_.preferences().privateMemory, false);
+        if (overviewGraphHint_) {
+            overviewGraphHint_->setText(secs > 3600
+                ? tr("Showing retained samples (active retention window capped to protect memory).")
+                : tr("Hover graph for exact timestamps & peaks · Sampling %1 ms.").arg(monitor_.preferences().interval));
+        }
+    }
     const qint64 upSec = server->uptime();
     tileUptimePing_->setValue(online ? QStringLiteral("%1m %2s").arg(upSec / 60).arg(upSec % 60) : tr("Offline"),
         ping ? tr("Avg ping %1 ms").arg(*ping, 0, 'f', 0) : tr("Ping N/A"));
@@ -829,6 +894,8 @@ void PerformanceWorkspace::setAppearance(const Theme &theme, bool animated)
     if (optimizerCard_) optimizerCard_->setAppearance(theme);
     if (stagesCard_) stagesCard_->setAppearance(theme);
     if (incidentsCard_) incidentsCard_->setAppearance(theme);
+    if (overviewGraph_) overviewGraph_->setAppearance(theme, animated);
+    if (advancedDiagnostics_) advancedDiagnostics_->setAppearance(theme);
     for (auto *tile : {tileTps_, tileMspt_, tilePlayers_, tileCpu_, tileRam_, tileUptimePing_, tileStorage_}) {
         if (tile) tile->setAppearance(theme);
     }

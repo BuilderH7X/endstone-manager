@@ -1,6 +1,8 @@
 #include "ui/components/Sidebar.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/Artwork.hpp"
+#include "ui/themes/DesignTokens.hpp"
 
 #include <QCoreApplication>
 #include <QFrame>
@@ -11,6 +13,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QToolButton>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 
 namespace {
@@ -42,7 +45,15 @@ static_assert(std::size(icons) == std::size(titles));
 
 class NavigationButton final : public QToolButton {
 public:
-    using QToolButton::QToolButton;
+    explicit NavigationButton(QWidget *parent = nullptr) : QToolButton(parent)
+    {
+        hoverAnim_.setDuration(design::motion::hoverMs);
+        hoverAnim_.setEasingCurve(design::motion::standardEase);
+        connect(&hoverAnim_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+            hoverAmount_ = v.toDouble();
+            update();
+        });
+    }
 
     void setCompact(bool compact)
     {
@@ -60,21 +71,41 @@ public:
             return;
         textColor_ = nextText;
         iconColor_ = nextIcon;
-        setIcon(interfaceIcon(iconName, nextIcon));
+        setIcon(interfaceIcon(iconName, nextIcon, 20));
         update();
     }
 
 protected:
+    void enterEvent(QEnterEvent *event) override
+    {
+        QToolButton::enterEvent(event);
+        animateHover(1.0);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        QToolButton::leaveEvent(event);
+        animateHover(0.0);
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        hoverAnim_.stop();
+        hoverAmount_ = 0.0;
+        QToolButton::hideEvent(event);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        if (underMouse() || hasFocus()) {
+        const double highlight = hasFocus() ? 1.0 : hoverAmount_;
+        if (highlight > 0.01) {
             QColor tint = palette().color(QPalette::WindowText);
-            tint.setAlpha(hasFocus() ? 23 : 12);
+            tint.setAlpha(static_cast<int>((hasFocus() ? 24 : 15) * highlight));
             painter.setPen(Qt::NoPen);
             painter.setBrush(tint);
-            painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 7, 7);
+            painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
         }
         const bool rtl = layoutDirection() == Qt::RightToLeft;
         if (compact_ || width() < 96) {
@@ -84,13 +115,34 @@ protected:
         const int iconX = rtl ? width() - 30 : 10;
         icon().paint(&painter, iconX, (height() - 20) / 2, 20, 20);
         painter.setPen(textColor_);
+        painter.setFont(font());
         const QRect textRect = rtl ? rect().adjusted(8, 0, -41, 0) : rect().adjusted(41, 0, -6, 0);
         painter.drawText(textRect, Qt::AlignVCenter | (rtl ? Qt::AlignRight : Qt::AlignLeft), text());
     }
 
 private:
+    void animateHover(double target)
+    {
+        hoverAnim_.stop();
+        auto &motion = MotionController::instance();
+        const int dur = motion.effectiveDuration(design::motion::hoverMs, MotionController::Scope::MicroInteraction);
+        if (dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
+            hoverAnim_.setDuration(dur);
+            hoverAnim_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::MicroInteraction));
+            hoverAnim_.setStartValue(hoverAmount_);
+            hoverAnim_.setEndValue(target);
+            motion.trackAnimation(&hoverAnim_);
+            hoverAnim_.start();
+        } else {
+            hoverAmount_ = target;
+            update();
+        }
+    }
+
     QColor textColor_;
     QColor iconColor_;
+    QVariantAnimation hoverAnim_;
+    double hoverAmount_ = 0.0;
     bool compact_ = false;
 };
 }
@@ -238,11 +290,16 @@ void Sidebar::select(Page page)
     }
     const QRect target = button->geometry();
     indicatorAnimation_.stop();
-    if (!animated_ || !indicatorPlaced_) {
+    auto &motion = MotionController::instance();
+    const int indDur = motion.effectiveDuration(design::motion::sidebarIndicatorMs, MotionController::Scope::TabIndicator);
+    if (!animated_ || !indicatorPlaced_ || indDur <= 0 || !motion.isMotionEnabled(MotionController::Scope::TabIndicator)) {
         indicator_->setGeometry(target);
     } else if (indicator_->geometry() != target) {
+        indicatorAnimation_.setDuration(indDur);
+        indicatorAnimation_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::TabIndicator));
         indicatorAnimation_.setStartValue(indicator_->geometry());
         indicatorAnimation_.setEndValue(target);
+        motion.trackAnimation(&indicatorAnimation_);
         indicatorAnimation_.start();
     }
     indicatorPlaced_ = true;
@@ -266,9 +323,13 @@ void Sidebar::setExpanded(bool expanded, bool persist)
         QSettings().setValue("sidebar/compact", !expanded);
     widthAnimation_.stop();
     const int target = expanded ? expandedWidth : collapsedWidth;
-    if (animated_ && width() != target) {
+    auto &motion = MotionController::instance();
+    const int widthDur = motion.effectiveDuration(design::motion::sidebarWidthMs, MotionController::Scope::Sidebar);
+    if (animated_ && widthDur > 0 && motion.isMotionEnabled(MotionController::Scope::Sidebar) && width() != target) {
+        widthAnimation_.setDuration(widthDur);
         widthAnimation_.setStartValue(width());
         widthAnimation_.setEndValue(target);
+        motion.trackAnimation(&widthAnimation_);
         widthAnimation_.start();
     } else {
         setFixedWidth(target);
@@ -317,6 +378,10 @@ void Sidebar::setAppearance(const Theme &theme, bool animated)
     switcher_->setIcon(interfaceIcon("chevron", theme.muted));
     if (settingsButton_)
         settingsButton_->setIcon(interfaceIcon("settings", theme.accent));
+    if (quickSwitchLabel_) {
+        const QColor capColor = theme.light ? theme.text : theme.muted;
+        quickSwitchLabel_->setStyleSheet(QStringLiteral("color: %1; font-weight: 700; padding-top: 2px;").arg(capColor.name()));
+    }
     setExpanded(expanded_, false);
     select(selected_);
 }
