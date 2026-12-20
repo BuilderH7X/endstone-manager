@@ -673,16 +673,27 @@ int runPhase20Stage3Updates(const QStringList &arguments)
         rtMgr.store(sdef);
         proc = rtMgr.find(sid);
 
-        // Runtime update (0.11.15 / 1.26.50 -> 0.11.17 / 1.26.70) with verified backup + genuine live startup detection
+        // Stage a distinct launcher whose version is reported by the fixture process at startup.
         const QString bRoot = temp.filePath("rt-backups");
+        updates::RuntimeUpdateOptions runtimeOptions;
+        runtimeOptions.customTargetLoader = "0.11.16";
+        runtimeOptions.customTargetBedrock = "1.26.60";
+        runtimeOptions.includeCompanion = false;
         const auto rtPlan = updates::buildRuntimeUpdatePlan(
-            proc->definition(), engine.snapshot(), updates::UpdateChannel::Stable, {}, bRoot);
+            proc->definition(), engine.snapshot(), updates::UpdateChannel::Stable, runtimeOptions, bRoot);
 
         // Must refuse without user approval
         updates::RuntimeUpdateArtifacts rtArts;
         if (updates::applyRuntimeUpdatePlan(rtMgr, sid, rtPlan, rtArts, false, false, bRoot).ok)
             return failS3("Runtime update must require explicit user approval");
 
+        if (updates::applyRuntimeUpdatePlan(rtMgr, sid, rtPlan, rtArts, true, false, bRoot).ok
+            || proc->definition().executable != fixturePath)
+            return failS3("Runtime update must refuse changing versions without a staged launcher");
+        rtArts.replacementExecutable = temp.filePath("staged-" + QFileInfo(fixturePath).fileName());
+        if (!QFile::copy(fixturePath, rtArts.replacementExecutable)
+            || !QFile::setPermissions(rtArts.replacementExecutable, QFile::permissions(fixturePath)))
+            return failS3("Could not stage a distinct disposable runtime launcher");
         const auto rtRes = updates::applyRuntimeUpdatePlan(rtMgr, sid, rtPlan, rtArts, true, true, bRoot);
         if (!rtRes.ok || !rtRes.backupVerified || !rtRes.startupVerified)
             return failS3("Runtime update + post-start verification failed: " + rtRes.error);
@@ -912,6 +923,39 @@ int runPhase20Stage3Updates(const QStringList &arguments)
                 .arg(snap.leviLaminaState.ok).arg(snap.leviLaminaState.error)
                 .arg(snap.optimizerState.ok).arg(snap.optimizerState.error));
         }
+        const auto published = std::ranges::find(snap.managerReleases, QStringLiteral("1.3.0"), &updates::ManagerReleaseInfo::version);
+#ifdef Q_OS_WIN
+        const auto mode = updates::InstallMode::WindowsPortable;
+#else
+        const auto mode = updates::InstallMode::LinuxPortable;
+#endif
+        if (published == snap.managerReleases.end())
+            return failS3("The published v1.3.0 transfer fixture is missing.");
+        const auto *publicAsset = updates::managerUpdateAsset(*published, mode);
+        if (!publicAsset)
+            return failS3("The published transfer fixture has no platform package.");
+        updates::SelfUpdateController publicTransfer;
+        qint64 transferred = 0;
+        bool transferFinished = false, integrityVerified = false;
+        QString transferMessage;
+        QObject::connect(&publicTransfer, &updates::SelfUpdateController::downloadProgress, &publicTransfer,
+            [&](qint64 received, qint64) { transferred = received; });
+        QObject::connect(&publicTransfer, &updates::SelfUpdateController::stageCompleted, &publicTransfer,
+            [&](bool ok, const QString &, const QString &message) {
+                integrityVerified = ok;
+                transferMessage = message;
+                transferFinished = true;
+            });
+        const QString actualVersion = QCoreApplication::applicationVersion();
+        QCoreApplication::setApplicationVersion("1.2.0");
+        publicTransfer.downloadAndStage(*published, *publicAsset, mode);
+        QCoreApplication::setApplicationVersion(actualVersion);
+        if (!waitForS3([&] { return transferFinished; }, 180000) || !integrityVerified || transferred != publicAsset->sizeBytes)
+            return failS3("Live public update transfer failed: " + transferMessage);
+        std::fprintf(stderr, "Live public update package: %lld bytes, checksummed and staged.\n",
+            static_cast<long long>(transferred));
+        publicTransfer.clearStagedPackage();
+
         liveSummary = QStringLiteral("Mgr=%1,Endstone=%2,BDS=%3(pre=%4),LeviLamina=%5,Optimizer=%6")
             .arg(snap.managerReleases.first().version,
                  snap.endstoneReleases.first().version,

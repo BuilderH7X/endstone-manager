@@ -699,16 +699,14 @@ RuntimeCompatibilityReport resolveRuntimeCompatibility(
     const auto *latestEs = pickLatest(snapshot.endstoneReleases);
     rep.latestUpstreamLoader = latestEs ? latestEs->version : QString{};
 
-    // Find newest Endstone build supporting current or target BDS cleanly
-    QString esTargetBds = (latestEs && !latestEs->supportedBedrockVersion.isEmpty())
-        ? latestEs->supportedBedrockVersion
-        : rep.latestVerifiedBedrock;
-    if (latestEs) {
-        rep.latestCompatibleLoader = latestEs->version;
-        rep.latestCompatibleBedrock = esTargetBds;
-    } else {
-        rep.latestCompatibleLoader = rep.latestVerifiedLoader;
-        rep.latestCompatibleBedrock = rep.latestVerifiedBedrock;
+    rep.latestCompatibleLoader = rep.latestVerifiedLoader;
+    rep.latestCompatibleBedrock = rep.latestVerifiedBedrock;
+    for (const auto &release : snapshot.endstoneReleases) {
+        if ((!allowPre && release.prerelease) || release.supportedBedrockVersion.isEmpty())
+            continue;
+        rep.latestCompatibleLoader = release.version;
+        rep.latestCompatibleBedrock = release.supportedBedrockVersion;
+        break;
     }
 
     if (!snapshot.endstoneState.checked) {

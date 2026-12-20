@@ -499,7 +499,7 @@ QStringList activeServerNames(const ServerManager &manager)
     for (ServerProcess *srv : manager.servers()) {
         if (!srv)
             continue;
-        if (srv->running() || srv->state() == ServerProcess::State::Starting
+        if (srv->running() || srv->retryPending() || srv->state() == ServerProcess::State::Starting
             || srv->state() == ServerProcess::State::Online
             || srv->state() == ServerProcess::State::Stopping
             || srv->state() == ServerProcess::State::Restarting) {
@@ -513,9 +513,7 @@ bool stopAllServersGracefully(ServerManager &manager, int timeoutMs)
 {
     const auto servers = manager.servers();
     for (ServerProcess *srv : servers) {
-        if (srv && srv->canStop())
-            srv->stop();
-        else if (srv && srv->running())
+        if (srv && (srv->canStop() || srv->running() || srv->retryPending()))
             srv->stop();
     }
     QElapsedTimer timer;

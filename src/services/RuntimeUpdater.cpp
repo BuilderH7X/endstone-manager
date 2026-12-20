@@ -113,8 +113,9 @@ RuntimeUpdatePlan buildRuntimeUpdatePlan(
     plan.proposedBedrockVersion = options.updateBedrock && !targetBedrock.isEmpty() ? targetBedrock : plan.currentBedrockVersion;
 
     if (options.updateBedrock && !plan.currentBedrockVersion.isEmpty()
-        && !bedrockVersionsMatch(plan.currentBedrockVersion, plan.proposedBedrockVersion)
-        && compareVersions(plan.proposedBedrockVersion, plan.currentBedrockVersion) < 0) {
+        && compareVersions(plan.proposedBedrockVersion, plan.currentBedrockVersion) < 0
+        && (plan.proposedBedrockVersion.count('.') >= 3
+            || !bedrockVersionsMatch(plan.currentBedrockVersion, plan.proposedBedrockVersion))) {
         plan.blocked = true;
         plan.blockReason = trR("An update cannot downgrade a world to an older Bedrock release.");
         return plan;
@@ -250,6 +251,10 @@ RuntimeUpdateOutcome applyRuntimeUpdatePlan(
     }
     const auto &current = proc->definition();
     const auto currentLoader = plan.isLeviLamina ? current.leviLamina : current.endstone;
+    if (currentLoader != plan.currentLoaderVersion || current.minecraft != plan.currentBedrockVersion) {
+        outcome.error = trR("The registered runtime changed after review. Review a new plan before applying it.");
+        return outcome;
+    }
     const bool runtimeChanges = plan.proposedLoaderVersion != currentLoader
         || plan.proposedBedrockVersion != current.minecraft;
     if (runtimeChanges && (artifacts.replacementExecutable.isEmpty()
@@ -391,8 +396,14 @@ RuntimeUpdateOutcome applyRuntimeUpdatePlan(
 
     // 4. Optional post-update live verification
     if (startAndVerifyAfterUpdate) {
-        if (!waitServerOnline(*proc, 20000)) {
-            outcome.error = trR("Server failed to reach Online readiness after runtime update (backup %1 preserved for rollback).").arg(bres.id);
+        const bool online = waitServerOnline(*proc, 20000);
+        const ServerDefinition liveDef = proc->definition();
+        outcome.detectedLoaderVersion = plan.isLeviLamina ? liveDef.leviLamina : liveDef.endstone;
+        outcome.detectedBedrockVersion = liveDef.minecraft;
+        if (!online || outcome.detectedLoaderVersion != plan.proposedLoaderVersion
+            || !bedrockVersionsMatch(outcome.detectedBedrockVersion, plan.proposedBedrockVersion)) {
+            waitServerOffline(*proc, 10000);
+            outcome.error = trR("The server did not confirm the reviewed runtime after startup. Backup %1 is preserved for rollback.").arg(bres.id);
             UpdateHistoryEntry he;
             he.component = trR("Server Runtime");
             he.serverId = oldDef.id;
@@ -407,9 +418,6 @@ RuntimeUpdateOutcome applyRuntimeUpdatePlan(
             return outcome;
         }
         outcome.startupVerified = true;
-        const ServerDefinition liveDef = proc->definition();
-        outcome.detectedLoaderVersion = plan.isLeviLamina ? liveDef.leviLamina : liveDef.endstone;
-        outcome.detectedBedrockVersion = liveDef.minecraft;
         if (inspectCompanion(liveDef) == CompanionInstallation::Verified)
             outcome.companionVerified = true;
         if (optimizerBinaryPresent(liveDef))
