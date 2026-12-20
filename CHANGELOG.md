@@ -2,11 +2,11 @@
 
 ## 1.3.1 — Quality of Life Update
 
-- Preserve distinct focus, hover and selection visuals. Reject invalid workspace subsection routes before switching content.
-- Route application update actions to Settings → Updates. Download and verify the matching package before requesting installation and restart.
-- Add a companion for the Endstone 0.11.18 / Bedrock 26.71 ABI alongside the 0.11.17 / 26.70 package. Endstone Optimizer keeps its existing supported runtime.
+- Keep the sidebar highlight aligned with the selected destination on startup and after layout changes. Preserve distinct focus and hover visuals, and reject invalid subsection routes before switching content.
+- Route application update actions to Settings → Updates. Show animated progress, support cancellation and retry, and verify the matching package before requesting installation and restart.
+- Add a Companion for Endstone 0.11.18 / BDS 1.26.71.1 alongside the Endstone 0.11.17 / BDS 1.26.70.3 package. Endstone Optimizer keeps its existing supported pairing.
 
-[Patch release notes](docs/v1.3.1-release-notes.md)
+[Patch release notes](docs/v1.3.1-release-notes.md) · [Updater verification](docs/v1.3.1-updater-verification.md) · [Runtime compatibility](docs/v1.3.1-runtime-compatibility.md)
 
 ## 1.3.0 — The Experience Update
 

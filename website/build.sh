@@ -22,3 +22,4 @@ cp docs/images/v1.3.0-stage5/02-dashboard-active-dark.png build/site/assets/expe
 cp docs/images/v1.3.0-stage5/04-performance-overview-dark.png build/site/assets/experience-performance.png
 cp docs/images/v1.3.0-stage4/04-settings-typography-dark.png build/site/assets/experience-typography.png
 cp docs/images/v1.3.0-stage4/06-settings-motion-dark.png build/site/assets/experience-motion.png
+cp docs/images/v1.3.1/updater-downloading.png build/site/assets/quality-of-life-updater.png

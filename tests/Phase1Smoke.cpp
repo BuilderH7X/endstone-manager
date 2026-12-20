@@ -12,6 +12,7 @@
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListView>
 #include <QMenu>
@@ -69,10 +70,26 @@ int runPhase1SmokeTest(const QString &fixture)
         window.show();
         auto *stack = window.findChild<QStackedWidget *>("pageStack");
         auto *sidebar = window.findChild<QWidget *>("sidebar");
+        auto *indicator = window.findChild<QWidget *>("sidebarSelectionIndicator");
+        auto *dashboard = window.findChild<QToolButton *>("dashboardNav");
         auto *toggle = window.findChild<QToolButton *>("sidebarToggle");
         auto *status = window.findChild<QLabel *>("dashboardStatus");
         if (!stack || !sidebar || !toggle || !status || status->text() != "Offline")
             return fail("initial dashboard is missing");
+        const auto highlightsDashboard = [=] {
+            return indicator && dashboard && indicator->isVisible()
+                && indicator->geometry() == dashboard->geometry();
+        };
+        if (!waitFor(highlightsDashboard))
+            return fail("the initial sidebar highlight must be on Dashboard");
+        auto *navigationLayout = dashboard->parentWidget()->layout();
+        const auto margins = navigationLayout->contentsMargins();
+        navigationLayout->setContentsMargins(margins.left(), margins.top() + 10, margins.right(), margins.bottom());
+        navigationLayout->activate();
+        if (!waitFor(highlightsDashboard))
+            return fail("the sidebar highlight did not follow Dashboard after the layout moved");
+        navigationLayout->setContentsMargins(margins);
+        navigationLayout->activate();
         if (capture && !window.grab().save(screenshots.filePath("dashboard-dark.png")))
             return fail("dark screenshot failed");
 
@@ -80,6 +97,8 @@ int runPhase1SmokeTest(const QString &fixture)
         toggle->click();
         if (!waitFor([=] { return sidebar->width() == 62; }))
             return fail("animated collapse did not finish");
+        if (!waitFor(highlightsDashboard))
+            return fail("the sidebar highlight did not follow Dashboard after collapse");
         if (window.findChild<QToolButton *>("serversNav")->toolTip().isEmpty())
             return fail("compact sidebar buttons are missing tooltips");
         if (!QSettings().value("sidebar/compact", false).toBool())
@@ -89,6 +108,8 @@ int runPhase1SmokeTest(const QString &fixture)
         toggle->click();
         if (!waitFor([=] { return sidebar->width() == expanded; }))
             return fail("animated expansion did not finish");
+        if (!waitFor(highlightsDashboard))
+            return fail("the sidebar highlight did not follow Dashboard after expansion");
 
         // Verify responsive collapse on narrow resize without clobbering persisted preference
         window.resize(980, 720);
