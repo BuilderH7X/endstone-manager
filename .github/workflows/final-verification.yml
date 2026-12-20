@@ -1,5 +1,8 @@
 name: Final verification
 on:
+  push:
+    branches: [codex/v1.3.1-quality-of-life]
+    paths: ['.github/workflows/final-verification.yml', 'scripts/verification/**']
   workflow_dispatch:
     inputs:
       test:
@@ -11,7 +14,7 @@ permissions:
   actions: read
 jobs:
   idle:
-    if: inputs.test == 'idle'
+    if: github.event_name == 'push' || inputs.test == 'idle'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:

@@ -1,5 +1,6 @@
 #include <QtCore/QEvent>
 #include <QtCore/QTimer>
+#include <QtGui/QAction>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QPushButton>
 #include <dlfcn.h>
