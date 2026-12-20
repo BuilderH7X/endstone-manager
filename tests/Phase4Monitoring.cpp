@@ -204,7 +204,7 @@ int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
             qPrintable(formatPercent(data()->latest()->cpu)));
     }
     if (!data() || !data()->latest() || data()->latest()->process.processCount.value_or(0) < 1
-        || !data()->latest()->process.workingSet || !data()->latest()->process.privateCommit || !monitor.host().available)
+        || !data()->latest()->process.workingSet || !monitor.host().available)
         return fail("launcher, memory, or host resources were unavailable");
     {
         ServerPerformance performance(manager, monitor);
@@ -236,13 +236,23 @@ int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
     const auto launcherMemory = *data()->latest()->process.workingSet;
     const auto launcherCount = *data()->latest()->process.processCount;
     auto originalJob = first->resourceQuery();
-    const auto launcherCommit = *data()->latest()->process.privateCommit;
+    const auto launcherCommit = data()->latest()->process.privateCommit;
+#ifdef Q_OS_WIN
+    if (!launcherCommit) return fail("launcher private commit was unavailable");
+#else
+    if (launcherCommit) return fail("unsupported launcher private commit was reported");
+#endif
     int warnings = 0;
     QObject::connect(&monitor, &MonitoringService::advisory, &monitor, [&](const QString &) { ++warnings; });
     if (!first->submitCommand("spawn-child") || !until([&] {
         const auto &p = data()->latest()->process;
         return p.processCount >= launcherCount + 1 && p.workingSet > launcherMemory + 16 * 1024 * 1024
-            && p.privateCommit > launcherCommit + 16 * 1024 * 1024 && data()->latest()->cpu > 0.0 && warnings > 0;
+#ifdef Q_OS_WIN
+            && p.privateCommit > *launcherCommit + 16 * 1024 * 1024
+#else
+            && !p.privateCommit
+#endif
+            && data()->latest()->cpu > 0.0 && warnings > 0;
     }, 10000))
         return fail("child CPU, memory, or sustained alert");
     if (!first->submitCommand("kill-child") || !until([&] {
