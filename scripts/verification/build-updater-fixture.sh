@@ -6,7 +6,7 @@ sudo apt-get install -y xvfb xauth imagemagick fonts-dejavu-core libegl1 libgl1 
 mkdir -p "$root/current" "$root/evidence" "$root/src"
 echo "87529f3edadeddf5cd0da5f28b6f78b5849efd6077425f9b341b9ed7873bae1c  $root/candidate/EndstoneManager-1.3.1-Linux-x86_64.tar.gz" | sha256sum -c
 tar xzf "$root/candidate/EndstoneManager-1.3.1-Linux-x86_64.tar.gz" -C "$root/current"
-git archive 9f7ef82e8649e23bfc601b1f05f9d61bac5aaed8 | tar xf - -C "$root/src"
+git archive b999032d9a95a204a154f411b231a1ff1ac109c0 | tar xf - -C "$root/src"
 python3 scripts/verification/overlay.py "$root/src"
 cmake -S "$root/src" -B "$root/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DENDSTONE_RELEASE_BUILD=ON
 cmake --build "$root/build" --parallel 3 --target EndstoneManager

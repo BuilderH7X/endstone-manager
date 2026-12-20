@@ -8,7 +8,7 @@ $evidence = Join-Path $env:RUNNER_TEMP 'updater-evidence'
 New-Item -ItemType Directory -Path $source, $metadata, $evidence | Out-Null
 
 $archive = Join-Path $root 'source.zip'
-git archive --format=zip -o $archive 9f7ef82e8649e23bfc601b1f05f9d61bac5aaed8
+git archive --format=zip -o $archive b999032d9a95a204a154f411b231a1ff1ac109c0
 Expand-Archive -LiteralPath $archive -DestinationPath $source
 python "$PSScriptRoot/overlay.py" $source
 $release = gh api repos/BuilderH7X/endstone-manager/releases/tags/v1.3.0
