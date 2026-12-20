@@ -8,7 +8,7 @@ on:
       test:
         type: choice
         required: true
-        options: [idle, updater]
+        options: [idle, updater, windows-updater]
 permissions:
   contents: read
   actions: read
@@ -56,6 +56,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
         with:
           version: '6.12.1'
@@ -77,4 +79,27 @@ jobs:
         with:
           name: linux-live-updater
           path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+
+  windows-updater:
+    if: contains(github.event.head_commit.message, '[verify windows-updater]') || inputs.test == 'windows-updater'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+      - name: Install the Qt MSVC kit
+        shell: pwsh
+        run: ./installer/prepare-windows-qt.ps1 -Destination "$env:RUNNER_TEMP/endstone-qt"
+      - name: Download verified installer and portable packages through the native dialog
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/verification/windows-updater.ps1
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: windows-live-updater
+          path: ${{ runner.temp }}/updater-evidence/
           if-no-files-found: error

@@ -3,6 +3,7 @@
         const QDir evidence(arguments.value(4));
         const QUrl transport(arguments.value(5));
         const auto selectedMode = updates::detectInstallMode();
+        std::fprintf(stderr, "Installation mode: %s\n", qPrintable(updates::installModeLabel(selectedMode)));
 
         QFile metadata(files.filePath("release.json"));
         if (!metadata.open(QIODevice::ReadOnly)) return failS3("Verification release metadata is missing.");
@@ -46,8 +47,12 @@
         auto *cancel = review->findChild<QPushButton *>("cancelManagerDownload");
         auto *install = review->findChild<QPushButton *>("installManagerUpdate");
         auto *bar = review->findChild<QProgressBar *>("managerUpdateProgress");
+        bool manualAvailable = false;
+        for (const auto *button : review->findChildren<QPushButton *>())
+            if (button->text() == QStringLiteral("Manual Download") && button->isVisible()) manualAvailable = true;
         if (!download || !cancel || !install || !bar || !download->isEnabled())
             return failS3("Native package actions did not resolve.");
+        if (!manualAvailable) return failS3("The review did not expose a secondary manual download.");
         review->grab().save(evidence.filePath("review.png"));
 
         qint64 received = 0, total = 0;
