@@ -235,6 +235,9 @@ int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
     monitor.setWindowMinimized(false);
     const auto launcherMemory = *data()->latest()->process.workingSet;
     const auto launcherCount = *data()->latest()->process.processCount;
+    override.memoryMiB = int(launcherMemory / (1024 * 1024)) + 16;
+    MonitoringPreferences::saveOverride(id, override);
+    monitor.reload();
     auto originalJob = first->resourceQuery();
     const auto launcherCommit = data()->latest()->process.privateCommit;
 #ifdef Q_OS_WIN

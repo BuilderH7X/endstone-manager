@@ -5,16 +5,25 @@
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__linux__)
+#include <cerrno>
+#include <csignal>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 int main(int argc, char **argv)
 {
     const std::string mode = argc > 1 ? argv[1] : "";
-#ifdef _WIN32
     if (mode == "resource-child") {
         constexpr size_t size = 48 * 1024 * 1024;
+#ifdef _WIN32
         auto *memory = static_cast<volatile unsigned char *>(
             VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+#else
+        auto *memory = static_cast<volatile unsigned char *>(std::malloc(size));
+#endif
         if (!memory)
             return 2;
         for (size_t page = 0; page < size; page += 4096)
@@ -27,7 +36,10 @@ int main(int argc, char **argv)
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
         }
     }
+#ifdef _WIN32
     HANDLE child = nullptr;
+#elif defined(__linux__)
+    pid_t child = 0;
 #endif
     if (mode == "prompt") {
         std::cout << "Would you like to down" << std::flush;
@@ -95,6 +107,24 @@ int main(int argc, char **argv)
             TerminateProcess(child, 0);
             CloseHandle(child);
             child = nullptr;
+            continue;
+        }
+#elif defined(__linux__)
+        if (command == "spawn-child" && !child) {
+            const auto parent = getpid();
+            const auto pid = fork();
+            if (pid == 0) {
+                if (prctl(PR_SET_PDEATHSIG, SIGTERM) == 0 && getppid() == parent)
+                    execlp(argv[0], argv[0], "resource-child", static_cast<char *>(nullptr));
+                _exit(2);
+            }
+            if (pid > 0) child = pid;
+            continue;
+        }
+        if (command == "kill-child" && child) {
+            kill(child, SIGTERM);
+            while (waitpid(child, nullptr, 0) < 0 && errno == EINTR) {}
+            child = 0;
             continue;
         }
 #endif
