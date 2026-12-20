@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 #include <cstdint>
 #include <cstdlib>
@@ -16,7 +17,7 @@
 
 namespace {
 struct Counters {
-    std::uint64_t timer, paint, updateRequest, updateTimer, updatePaint, started, updatesVisible;
+    std::uint64_t timer, paint, updateRequest, updateTimer, updatePaint, started, updatesVisible, updaterCpuNs;
 };
 
 Counters *openCounters()
@@ -35,7 +36,14 @@ Counters *openCounters()
     return mapping == MAP_FAILED ? nullptr : static_cast<Counters *>(mapping);
 }
 
-void add(std::uint64_t &value) { __atomic_fetch_add(&value, 1, __ATOMIC_RELAXED); }
+void add(std::uint64_t &value, std::uint64_t amount = 1) { __atomic_fetch_add(&value, amount, __ATOMIC_RELAXED); }
+
+std::uint64_t threadCpuNs()
+{
+    timespec value{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value);
+    return value.tv_sec * 1000000000ULL + value.tv_nsec;
+}
 
 bool inUpdates(QObject *object)
 {
@@ -57,12 +65,13 @@ bool QApplication::notify(QObject *receiver, QEvent *event)
     if (!c) return original(this, receiver, event);
     static bool setup = false;
     const auto type = event->type();
+    const bool updater = (type == QEvent::Timer || type == QEvent::Paint) && inUpdates(receiver);
     if (type == QEvent::Timer) {
         add(c->timer);
-        if (inUpdates(receiver)) add(c->updateTimer);
+        if (updater) add(c->updateTimer);
     } else if (type == QEvent::Paint) {
         add(c->paint);
-        if (inUpdates(receiver)) add(c->updatePaint);
+        if (updater) add(c->updatePaint);
     } else if (type == QEvent::UpdateRequest) {
         add(c->updateRequest);
     } else if (type == QEvent::Show && !setup && qobject_cast<QMainWindow *>(receiver)) {
@@ -95,5 +104,12 @@ bool QApplication::notify(QObject *receiver, QEvent *event)
                 });
         }
     }
-    return original(this, receiver, event);
+    static thread_local bool measuring = false;
+    if (!updater || measuring) return original(this, receiver, event);
+    measuring = true;
+    const auto before = threadCpuNs();
+    const bool handled = original(this, receiver, event);
+    add(c->updaterCpuNs, threadCpuNs() - before);
+    measuring = false;
+    return handled;
 }

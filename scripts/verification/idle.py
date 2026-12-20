@@ -12,18 +12,27 @@ active = sys.argv[2] == "active-server"
 targets = []
 processes = []
 logs = []
-keys = ("timer", "paint", "update_request", "updater_timer", "updater_paint", "clicked_start", "updates_visible")
+keys = ("timer", "paint", "update_request", "updater_timer", "updater_paint", "clicked_start", "updates_visible", "updater_cpu_ns")
+counter_format = struct.Struct(f"={len(keys)}Q")
 clock_ticks = os.sysconf("SC_CLK_TCK")
 
 def snapshot(process, file):
-    stat = Path(f"/proc/{process.pid}/stat").read_text().rsplit(")", 1)[1].split()
-    smaps = dict(line.split(":", 1) for line in Path(f"/proc/{process.pid}/smaps_rollup").read_text().splitlines()[1:])
-    status = dict(line.split(":", 1) for line in Path(f"/proc/{process.pid}/status").read_text().splitlines())
-    kb = lambda row: int(row.split()[0])
-    data = dict(zip(keys, struct.unpack("=7Q", file.read_bytes())))
-    return (int(stat[11]) + int(stat[12])) / clock_ticks, kb(smaps["Rss"]), (
-        kb(smaps["Private_Clean"]) + kb(smaps["Private_Dirty"])
-    ), kb(status["VmData"]), data
+    proc = Path(f"/proc/{process.pid}")
+    stat = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    memory = dict.fromkeys(("Rss:", "Private_Clean:", "Private_Dirty:"), 0)
+    accounted = size = 0
+    for line in (proc / "smaps").read_text().splitlines():
+        key, *values = line.split()
+        if key in memory:
+            memory[key] += int(values[0])
+        elif key == "Size:":
+            size = int(values[0])
+        elif key == "VmFlags:" and "ac" in values and "sh" not in values:
+            accounted += size
+    data = dict(zip(keys, counter_format.unpack(file.read_bytes())))
+    return (int(stat[11]) + int(stat[12])) / clock_ticks, memory["Rss:"], (
+        memory["Private_Clean:"] + memory["Private_Dirty:"]
+    ), accounted, data
 
 def cleanup():
     for process in reversed(processes):
@@ -103,7 +112,7 @@ try:
         for name, process, counter, port in targets:
             if process.poll() is not None:
                 raise RuntimeError(f"{name} exited during setup")
-            if not counter.exists() or counter.stat().st_size != 56:
+            if not counter.exists() or counter.stat().st_size != counter_format.size:
                 all_ready = False
                 continue
             _, _, _, _, counts = snapshot(process, counter)
@@ -128,13 +137,13 @@ try:
     start = time.monotonic()
     with (root / "evidence" / "idle.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(("app", "elapsed_s", "cpu_seconds", "rss_kib", "private_resident_kib", "vm_data_kib", *keys))
+        writer.writerow(("app", "elapsed_s", "cpu_seconds", "rss_kib", "private_resident_kib", "accounted_private_kib", *keys))
         for sample in range(361):
             for name, process, counter, port in targets:
                 if port is not None and not port_open(port):
                     raise RuntimeError(f"{name} lost its disposable server")
-                cpu, rss, private, vm_data, counts = snapshot(process, counter)
-                writer.writerow((name, round(time.monotonic() - start, 3), cpu, rss, private, vm_data, *counts.values()))
+                cpu, rss, private, accounted, counts = snapshot(process, counter)
+                writer.writerow((name, round(time.monotonic() - start, 3), cpu, rss, private, accounted, *counts.values()))
             stream.flush()
             if sample % 60 == 0:
                 print(f"Idle sample {sample}/360")

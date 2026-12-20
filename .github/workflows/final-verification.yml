@@ -30,10 +30,10 @@ jobs:
           cache: true
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          name: EndstoneManager-release-candidate
+          name: EndstoneManager-Linux-x86_64
           path: ${{ runner.temp }}/candidate
           github-token: ${{ github.token }}
-          run-id: 50626232665
+          run-id: 50670889013
       - name: Prepare isolated packages and displays
         if: matrix.workload == 'active-server' || !contains(github.event.head_commit.message, '[verify active idle]')
         run: |
