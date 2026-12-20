@@ -1,6 +1,6 @@
 # Endstone Manager v1.3.1 — Quality of Life Update
 
-v1.3.1 makes workspace navigation clearer, brings application downloads into the native Updates dialog, and adds support for the latest reviewed Endstone and Bedrock pair. v1.3.0 is the public stable release while the candidate awaits approval.
+v1.3.1 makes workspace navigation clearer, brings application downloads into the native Updates dialog, and adds support for the latest reviewed Endstone and Bedrock pair. [Download v1.3.1](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.3.1)
 
 - **Clearer navigation.** The sidebar highlight follows the selected destination on startup and when the workspace layout changes. Selection, pointer hover and keyboard focus have distinct visual states. An invalid subsection link leaves the current workspace in place.
 - **Native updates.** Open **Settings → Updates** or choose **Check for Updates** in About. Manager selects the package for your installation, shows animated progress with received bytes, speed and estimated time, and verifies SHA-256 before enabling **Install & Restart**. You can cancel a download and start it again. **Manual Download** remains available.

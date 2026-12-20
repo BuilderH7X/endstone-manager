@@ -17,11 +17,11 @@
 
 ![Endstone Manager v1.2.0 simplified workspace](docs/showcase/screenshots/simplicity-dashboard.png)
 
-## 1.3.1 — Quality of Life Update preview
+## 1.3.1 — Quality of Life Update *(Current Public Stable)*
 
-The patch separates keyboard focus from workspace selection, shows animated download progress and verifies packages in Settings → Updates, and adds a separate Companion for Endstone 0.11.18 / Bedrock 1.26.71.1. Stable downloads point to v1.3.0 during candidate review. [Patch release notes](docs/v1.3.1-release-notes.md) · [Validation results](docs/v1.3.1-validation.md)
+The patch separates keyboard focus from workspace selection, shows animated download progress and verifies packages in Settings → Updates, and adds a separate Companion for Endstone 0.11.18 / Bedrock 1.26.71.1. [Download v1.3.1](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.3.1) · [Release notes](docs/v1.3.1-release-notes.md) · [Validation results](docs/v1.3.1-validation.md)
 
-## 1.3.0 — The Experience Update *(Current Public Stable)*
+## 1.3.0 — The Experience Update
 
 > See [v1.3.0 Release Notes](docs/v1.3.0-release-notes.md), [Benchmarks](docs/v1.3.0-benchmarks.md), [Security Audit](docs/v1.3.0-security-audit.md), and [Compatibility Verification](docs/v1.3.0-compatibility-verification.md).
 
