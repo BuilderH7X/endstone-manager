@@ -342,7 +342,7 @@ int runPhase4Monitoring(const QString &fixture, bool soak, bool cadenceOnly)
             return monitor.diagnostics().servers == count;
         }, 12000)) {
             std::fprintf(stderr, "Expected %d simultaneous fixtures, sampler observed %d\n",
-                         count, monitor.diagnostics().servers);
+                         count, int(monitor.diagnostics().servers));
             for (int i = 0; i < count; ++i) {
                 const auto *server = servers[i];
                 const auto *state = monitor.data(server->definition().id);
