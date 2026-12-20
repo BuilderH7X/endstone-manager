@@ -1,9 +1,11 @@
+import ctypes
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -60,6 +62,23 @@ class Handler(BaseHTTPRequestHandler):
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 transport = f"http://127.0.0.1:{server.server_port}"
+
+linux = ctypes.CDLL(None, use_errno=True)
+move_from, move_to, create = 0x40, 0x80, 0x100
+event_header = struct.Struct("iIII")
+
+def executable_changes(watch):
+    raw = os.read(watch, 65536)
+    events = []
+    cursor = 0
+    while cursor < len(raw):
+        _, mask, _, length = event_header.unpack_from(raw, cursor)
+        cursor += event_header.size
+        if raw[cursor:cursor + length].rstrip(b"\0") == b"EndstoneManager":
+            events.append(mask)
+        cursor += length
+    return events
+
 def case(rollback):
     name = "rollback" if rollback else "success"
     home = root / name
@@ -90,6 +109,12 @@ def case(rollback):
     env.pop("ENDSTONE_SKIP_STARTUP_UPDATES", None)
     env.pop("QT_PLUGIN_PATH", None)
     request_index = len(requests)
+    watch = linux.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    if watch < 0:
+        raise OSError(ctypes.get_errno(), "Unable to monitor portable replacement")
+    if linux.inotify_add_watch(watch, os.fsencode(target), move_from | move_to | create) < 0:
+        os.close(watch)
+        raise OSError(ctypes.get_errno(), "Unable to monitor the test installation")
     with (proof / "application.log").open("w") as log:
         parent = subprocess.Popen([str(target / "launch.sh"), "--stage3-test", "--portable-live-driver",
                                    str(fixture), str(proof), transport], env=env, stdout=log, stderr=log)
@@ -120,10 +145,16 @@ def case(rollback):
             assert "marker=preserve" in settings.read_text() and 'light=true' in settings.read_text()
             assert "Preserved Fixture" in registry.read_text()
             assert world_file.read_text() == "isolated server directory"
-            assert any(hashlib.sha256(p.read_bytes()).hexdigest() == hashlib.sha256((fixture / "Custom.ttf").read_bytes()).hexdigest()
-                       for p in (home / "data").rglob("*.ttf"))
+            font_hash = hashlib.sha256((fixture / "Custom.ttf").read_bytes()).hexdigest()
+            fonts_dir = data / "user-fonts"
+            matches = [entry for entry in json.loads((fonts_dir / "registry.json").read_text())
+                       if entry["sha256"] == font_hash]
+            assert len(matches) == 1 and hashlib.sha256((fonts_dir / matches[0]["fileName"]).read_bytes()).hexdigest() == font_hash
+            changes = executable_changes(watch)
+            assert changes[:2] == [move_from, create], f"{name}: no original executable replacement was recorded"
             if rollback:
                 assert (target / "last-file").is_symlink() and (home / "keep").read_text() == "do not overwrite"
+                assert changes[-1] == move_to, "Rollback did not move the original executable back into place"
             else:
                 assert (target / "last-file").read_text() == "new application file"
             transfers = [n for path, n in requests[request_index:] if path == "/" + package.name]
@@ -131,8 +162,9 @@ def case(rollback):
             subprocess.run(["import", "-window", "root", str(proof / "relaunched.png")], check=True)
             print(json.dumps(dict(case=name, original_pid=parent.pid, restarted_pid=replacement,
                                   installed_version="1.3.1" if rollback else "1.3.2",
-                                  wire_bytes=transfers, verified_sha256=digest)), flush=True)
+                                  wire_bytes=transfers, verified_sha256=digest, executable_events=changes)), flush=True)
         finally:
+            os.close(watch)
             if parent.poll() is None:
                 parent.terminate()
                 parent.wait(timeout=10)
