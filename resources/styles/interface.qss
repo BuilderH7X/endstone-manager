@@ -186,6 +186,7 @@ QPushButton#sectionTab[activeTab="true"] {
     color: @TEXT@;
     font-weight: @BTN_WEIGHT@;
 }
+QPushButton#sectionTab:pressed { background: @HOVER_ACCENT@; color: @ON_ACCENT@; }
 QFrame#emptyStateCard {
     background: @CARD@;
     border: 1px dashed @BORDER@;

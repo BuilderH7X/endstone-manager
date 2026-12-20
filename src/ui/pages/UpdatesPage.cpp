@@ -920,6 +920,12 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
     progress->setFixedHeight(9);
     progress->setRange(0, 1000);
     progress->hide();
+    const auto paintProgress = [this, progress](bool error) {
+        progress->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: 0; border-radius: 4px; } "
+            "QProgressBar::chunk { background: %2; border-radius: 4px; }")
+            .arg(theme_.inset.name(), (error ? theme_.error : theme_.accent).name()));
+    };
+    paintProgress(false);
     lay->addWidget(progress);
     auto *animation = new QPropertyAnimation(progress, "value", dlg);
     auto *status = label({}, "caption", dlg);
@@ -931,6 +937,7 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
     auto *download = new ActionButton(tr("Download Update"), QStringLiteral("downloads"), true);
     download->setObjectName(QStringLiteral("downloadManagerUpdate"));
     auto *cancel = new ActionButton(tr("Cancel Download"));
+    cancel->setObjectName(QStringLiteral("cancelManagerDownload"));
     auto *install = new ActionButton(tr("Install & Restart"), QStringLiteral("updates"), true);
     install->setObjectName(QStringLiteral("installManagerUpdate"));
     auto *manual = new ActionButton(tr("Manual Download"));
@@ -973,13 +980,16 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
         auto verifiedPath = std::make_shared<QString>();
         using Phase = updates::SelfUpdateController::DownloadPhase;
         connect(&selfUpdater_, &updates::SelfUpdateController::downloadPhaseChanged, dlg,
-            [status, cancel, clock, progress, animation](Phase phase) {
+            [this, status, cancel, clock, progress, animation, paintProgress](Phase phase) {
                 animation->stop();
+                paintProgress(false);
                 cancel->setEnabled(phase != Phase::Verifying);
+                const bool indeterminate = phase == Phase::Preparing && animated_
+                    && MotionController::instance().shouldAnimateWidget(progress, MotionController::Scope::MicroInteraction);
+                progress->setRange(0, indeterminate ? 0 : 1000);
+                progress->setValue(phase == Phase::Verifying ? 1000 : 0);
                 if (phase == Phase::Downloading)
                     clock->start();
-                else
-                    progress->setValue(phase == Phase::Preparing ? 0 : 1000);
                 status->setText(phase == Phase::Preparing ? tr("Preparing download and fetching SHA256SUMS…")
                     : phase == Phase::Verifying ? tr("Verifying package integrity and preparing installation…") : tr("Downloading update…"));
             });
@@ -1011,7 +1021,10 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
             [=, this](bool ok, const QString &path, const QString &message) {
                 animation->stop();
                 *verifiedPath = ok ? path : QString{};
-                progress->setVisible(ok);
+                const bool cancelled = !ok && selfUpdater_.wasCancelled();
+                progress->setRange(0, 1000);
+                progress->setVisible(!cancelled);
+                paintProgress(!ok);
                 if (ok)
                     progress->setValue(1000);
                 download->setText(tr("Retry Download"));
@@ -1081,8 +1094,6 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
         });
     }
     theme_.apply(dlg);
-    progress->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: 0; border-radius: 4px; } "
-        "QProgressBar::chunk { background: %2; border-radius: 4px; }").arg(theme_.inset.name(), theme_.accent.name()));
     dlg->open();
 }
 

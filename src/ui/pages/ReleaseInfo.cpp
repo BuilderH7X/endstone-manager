@@ -1,25 +1,13 @@
 #include "ui/pages/ReleaseInfo.hpp"
-#include "services/Diagnostics.hpp"
 #include "ui/components/Controls.hpp"
 
-#include <QCheckBox>
-#include <QComboBox>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDialog>
-#include <QDialogButtonBox>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLabel>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QSysInfo>
-#include <QTimer>
 #include <QVBoxLayout>
 #include <QVersionNumber>
 

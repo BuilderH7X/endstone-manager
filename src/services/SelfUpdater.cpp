@@ -583,6 +583,7 @@ void SelfUpdateController::downloadAndStage(
         return;
 
     clearStagedPackage();
+    cancelled_ = false;
     const auto fail = [this](const QString &error) {
         downloading_ = false;
         clearStagedPackage();
@@ -609,7 +610,6 @@ void SelfUpdateController::downloadAndStage(
     }
 
     downloading_ = true;
-    cancelled_ = false;
     emit downloadPhaseChanged(DownloadPhase::Preparing);
     auto *reply = requestOfficial(*network_, release.sha256SumsUrl);
     activeReply_ = reply;

@@ -112,6 +112,10 @@ public:
     void cancelDownload();
     void clearStagedPackage();
     bool busy() const { return downloading_; }
+    bool wasCancelled() const { return cancelled_; }
+#ifdef ENDSTONE_SMOKE_TEST
+    void useTestNetwork(QNetworkAccessManager &network) { network_ = &network; }
+#endif
 
     /// Applies an already downloaded & verified package (checks running servers first).
     bool applyVerifiedPackage(

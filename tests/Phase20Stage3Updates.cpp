@@ -37,7 +37,9 @@
 #include <random>
 #include <QMetaObject>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTimer>
@@ -257,7 +259,7 @@ int processRssMiB()
 
 int runPhase20Stage3Updates(const QStringList &arguments)
 {
-    // Isolate settings cleanly in QTemporaryDir so host user config is untouched.
+    QStandardPaths::setTestModeEnabled(true);
     QTemporaryDir temp;
     if (!temp.isValid())
         return failS3("Could not allocate temporary test directory");
@@ -731,6 +733,30 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     // -------------------------------------------------------------------------
     // 8. UI, TopLevelWindowGuard, Performance & Desktop Screenshots
     // -------------------------------------------------------------------------
+    UpdateFixtureNetwork uiNetwork;
+    const QDir updateFixture(temp.filePath("transfer-fixture"));
+#ifdef Q_OS_WIN
+    const QString uiAssetName = "EndstoneManager-1.3.2-Windows-x64-Portable.zip";
+#else
+    const QString uiAssetName = "EndstoneManager-1.3.2-Linux-x86_64.tar.gz";
+#endif
+    const auto uiArchive = updateFixture.filePath(uiAssetName);
+    const auto uiDigest = content::sha256File(uiArchive);
+    uiNetwork.package = content::boundedRead(uiArchive, 1024 * 1024);
+    uiNetwork.manifest = uiDigest + "  " + uiAssetName.toUtf8() + '\n';
+    const QString uiBase = "https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.2/";
+    const QJsonObject uiRelease{
+        {"tag_name", "v1.3.2"}, {"name", "Controlled update fixture"}, {"prerelease", false}, {"draft", false},
+        {"published_at", "2026-12-20T12:00:00Z"}, {"body", "## Updates\n- A controlled newer-version package."},
+        {"assets", QJsonArray{
+            QJsonObject{{"name", "SHA256SUMS"}, {"browser_download_url", uiBase + "SHA256SUMS"}},
+            QJsonObject{{"name", uiAssetName}, {"size", uiNetwork.package.size()},
+                {"browser_download_url", uiBase + uiAssetName}, {"digest", "sha256:" + QString::fromLatin1(uiDigest)}}
+        }}
+    };
+    auto uiReleases = QJsonDocument::fromJson(sampleManagerJson).array();
+    uiReleases.prepend(uiRelease);
+
     QElapsedTimer openTimer;
     TopLevelWindowGuard guard(qApp);
     MainWindow window(nullptr, temp.filePath("ui-data"));
@@ -750,6 +776,7 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     if (!settingsDlg || !updatesPage)
         return failS3("Application Settings -> Updates tab missing inside MainWindow");
     guard.allow(settingsDlg);
+    updatesPage->selfUpdater().useTestNetwork(uiNetwork);
 
     // Seed with mocked releases synchronously via transport
     updatesPage->engine().setHttpTransport([&](const marketplace::HttpRequest &req, QObject *o, marketplace::HttpCallback cb) {
@@ -757,7 +784,8 @@ int runPhase20Stage3Updates(const QStringList &arguments)
         r.statusCode = 200;
         r.finalUrl = req.url;
         const QString u = req.url.toString();
-        if (u.contains("BuilderH7X/endstone-manager")) r.body = sampleManagerJson;
+        if (u.endsWith("SHA256SUMS")) r.body = uiNetwork.manifest;
+        else if (u.contains("BuilderH7X/endstone-manager")) r.body = QJsonDocument(uiReleases).toJson();
         else if (u.contains("EndstoneMC/endstone")) r.body = sampleEndstoneJson;
         else if (u.contains("pypi.org")) r.body = samplePypi;
         else if (u.contains("minecraft-services.net")) r.body = sampleBdsJson;
@@ -805,15 +833,32 @@ int runPhase20Stage3Updates(const QStringList &arguments)
 
     updatesPage->openSection(QStringLiteral("overview"));
     QApplication::processEvents();
-    if (auto *mgrBtn = updatesPage->findChild<QPushButton *>(QStringLiteral("managerSelfUpdateButton"))) {
-        mgrBtn->click();
-        QApplication::processEvents();
-        if (auto *revDlg = updatesPage->findChild<QDialog *>(QStringLiteral("managerSelfUpdateDialog"))) {
-            guard.allow(revDlg);
-            captureWidget(revDlg, QStringLiteral("stage3-updates-review-dialog.png"));
-            revDlg->close();
-        }
-    }
+    auto *mgrBtn = updatesPage->findChild<QPushButton *>(QStringLiteral("managerSelfUpdateButton"));
+    if (!mgrBtn) return failS3("The Manager update card is missing.");
+    mgrBtn->click();
+    auto *review = updatesPage->findChild<QDialog *>(QStringLiteral("managerSelfUpdateDialog"));
+    if (!review) return failS3("The Manager update review did not open.");
+    guard.allow(review);
+    auto *download = review->findChild<QPushButton *>(QStringLiteral("downloadManagerUpdate"));
+    auto *cancel = review->findChild<QPushButton *>(QStringLiteral("cancelManagerDownload"));
+    auto *install = review->findChild<QPushButton *>(QStringLiteral("installManagerUpdate"));
+    auto *bar = review->findChild<QProgressBar *>(QStringLiteral("managerUpdateProgress"));
+    if (!download || !download->isEnabled() || !cancel || !install || !bar || !install->isHidden())
+        return failS3("The advertised update must allow Download and withhold Install before verification.");
+    captureWidget(review, QStringLiteral("stage3-updates-review-dialog.png"));
+    download->click();
+    if (!waitForS3([&] { return bar->value() > 0 && !cancel->isHidden(); }))
+        return failS3("The review did not display real progress.");
+    captureWidget(review, QStringLiteral("v1.3.1-updater-downloading.png"));
+    cancel->click();
+    if (!waitForS3([&] { return !updatesPage->selfUpdater().busy(); }) || download->isHidden() || !install->isHidden())
+        return failS3("Cancel incorrectly left the update ready to install.");
+    captureWidget(review, QStringLiteral("v1.3.1-updater-cancelled.png"));
+    download->click();
+    if (!waitForS3([&] { return !install->isHidden(); }))
+        return failS3("A verified retry did not expose Install & Restart.");
+    captureWidget(review, QStringLiteral("v1.3.1-updater-ready.png"));
+    review->close();
 
     // Light theme + Arabic RTL visual verification
     window.settings_.setValue("appearance/light", true);
