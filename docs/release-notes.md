@@ -1,64 +1,70 @@
 # Endstone Manager v1.3.0 — The Experience Update
 
-> **Release Candidate** — Ready for owner review before replacing `v1.2.0` as the public stable release.
-
-Endstone Manager **v1.3.0 — The Experience Update** delivers a smoother, faster, simpler, and much better-looking desktop experience for Minecraft Bedrock server owners on Windows and Linux.
-
----
-
 ## ✨ Major Highlights
 
-- **Instant, Glitch-Free Navigation**: Fixed the flashing secondary window bug when switching tabs and made opening Content dramatically faster with background inventory caching.
-- **Redesigned Dashboard & First-Time Setup**: A welcoming setup screen replaces empty cards for new users, while active servers feature a clean overview with status, 6 key metrics, one-click Quick Actions, an explicit Health badge, recent activity, a collapsible Live Console preview, and a `Customize` menu.
-- **Simplified Performance Overview**: Leads with 6 easy-to-read KPI cards clearly separating Server vs. Manager CPU and RAM, an embedded Live–24h historical graph preserving lag spikes, and a collapsible `Advanced Diagnostics` panel.
-- **Bold Typography & Custom Fonts**: Ships offline with bold **Inter** typography (plus Manrope, Outfit, Noto Sans, Noto Sans Arabic, and **JetBrains Mono** for the Console) and lets you import your own `.ttf`, `.otf`, `.ttc`, or `.otc` fonts with live previews — no restart required.
-- **Unified Native Animations**: Smooth, interruptible transitions across tabs, toggles, expandable sections, buttons, loading skeletons, and dialogs, with `Off`, `Reduced`, `Balanced`, and `Ultra` quality presets, speed scaling (`0.5×–2.0×`), and OS reduced-motion support.
-- **All-in-One Updates Hub**: Permanent **Settings → Updates** tab with live upstream version checks, safe self-updating with automatic rollback, paired server runtime upgrades with pre-update backups, Release History, and a What's New dialog.
-- **Working Native Marketplace & Accurate Add-on Compatibility**: Built-in MCPEDL browsing and direct downloads, improved CurseForge Bedrock filtering, PlayFab Catalog V2 integration, rebuilt Extensions cards, and separated Bedrock add-on vs. native plugin compatibility checks.
+Manage Minecraft Bedrock servers with a redesigned dashboard, clearer performance views, a native Updates hub, and a faster Content workspace.
 
-## 🎨 UI, Themes & Customization
+![Endstone Manager dashboard with a running server](https://builderh7x.github.io/endstone-manager/assets/experience-dashboard.png)
 
-- Refined obsidian-neutral **Dark** theme and intentional **Light** theme (including fixed Light-mode sidebar contrast over the artwork).
-- Default **Endstone Purple** accent with 7 built-in presets (Endstone Purple, Amethyst, Ocean Blue, Emerald, Crimson, Amber, Monochrome) plus a custom color picker with automatic contrast safeguards.
-- Favorite server pinning in the sidebar switcher with unsaved-configuration prompts when switching servers.
-- Verified crisp layout across **100%, 125%, 150%, 175%, and 200%** Windows display scaling and Arabic RTL.
+## 🎨 Redesigned Interface
 
-## ⚙️ Server Configuration & Creation
+The Dashboard includes a first-run welcome screen, quick actions, server health, and a collapsible live console. Pin favorite servers and customize the active dashboard. Dark and light themes include preset accents and a custom color picker. Windows desktop validation covered five scale factors from 100% to 200%, plus Arabic right-to-left layout.
 
-- Clearer **Save & Apply…**, **Save & Restart…**, and **Cancel / Discard** controls in Configuration while preserving unknown `server.properties` entries verbatim.
-- Explicit, confirmation-gated **Configure Windows Firewall…** helper in the Server Creation Wizard targeting only your server executable and inbound UDP port(s). It never disables Windows Firewall.
+## 🔤 Typography & Custom Fonts
 
-## ⚡ Performance Summary (Measured on Windows 11 x64)
+Choose from six bundled font families or import a local TTF, OTF, TTC, or OTC font. Preview app and console fonts in Settings. Bundled fonts load on demand.
 
-- **Faster Cold & Warm Launch**: `471 ms` cold / `388 ms` warm first window (vs. `1,872 ms` / `373 ms` in `v1.2.0` and `436 ms` / `390 ms` in `v1.1.0`).
-- **4× Lower Steady Idle CPU**: `0.39%` single-core (`0.03%` host) steady idle CPU (vs. `1.56%` / `0.13%` in `v1.2.0`).
-- **Lean Memory with On-Demand Fonts**: Only your active fonts and language fallback load at startup, keeping warm idle working set at **`83.5 MiB`** (`93.8 MiB` cold) — within `+7.7 MiB` of `v1.2.0` (`75.8 MiB`) while shipping 6 offline variable font families.
-- **Smooth 60 FPS Transitions**: `14.57 ms` median frame interval (`17.17 ms` P95, `19.12 ms` max).
-- **Zero-Drop Console Burst**: `79,268 rows/s` standalone (`71,116 rows/s` with simultaneous monitoring), `0` disk drops.
-- **Real Add-on Activation Verified**: Tested a 20-package Bedrock add-on corpus against a real Bedrock Dedicated Server (`1.26.70.3`) world — confirming Pack Stack loading, safe rejection of incompatible/malformed packages, clean shutdown, and full rollback.
+## 🎬 Animations & Visual Effects
 
-## 🔒 Security & Privacy
+Choose Off, Reduced, Balanced, or Ultra, adjust motion speed, and respect the system reduced-motion setting. Navigation, dialog, and control animations can respond to a new action while a transition is in progress.
 
-- HTTPS + `SHA256SUMS` verification for self-updates and runtime downloads, blocking path traversal and missing checksums.
-- Safe font importing (`≤ 25 MiB`, format header check, never executed, never deletes source files, preserved across updates).
-- Sanitized remote Markdown inside Updates and What's New viewers.
-- Redacted API keys and tokens in diagnostic reports and logs; zero embedded third-party credentials.
+## 📊 Dashboard & Performance
+
+Performance Overview separates Manager and server CPU and memory and keeps historical graphs and advanced diagnostics within reach. Active server telemetry retains its 250 ms cadence.
+
+![Endstone Manager Performance Overview](https://builderh7x.github.io/endstone-manager/assets/experience-performance.png)
+
+## 🛒 Marketplace & Extensions
+
+Browse MCPEDL from Manager, inspect CurseForge Bedrock releases, and use PlayFab Catalog V2 with authorized credentials. The rebuilt Extensions workspace exposes controls and diagnostic details for bundled extensions.
+
+## 📦 Add-on Management
+
+Review Bedrock add-on compatibility separately from native plugin compatibility. An isolated BDS 1.26.70.3 test processed 20 packages, recorded 12 successful package activations, and confirmed seven behavior packs in the runtime pack stack. The test verified clean shutdown and rollback.
+
+## 🔄 Complete Updates System
+
+Settings → Updates brings together version checks, update review, Release History, and What's New. Supported Manager packages use checksum-verified update downloads. Paired runtime updates include backup and rollback workflows.
+
+## 🖥️ Server Management
+
+Configuration makes Save & Apply, Save & Restart, and Discard explicit and preserves unknown properties. The Windows setup wizard can review and apply a firewall rule scoped to the selected server executable and UDP ports.
+
+## ⚡ Performance Improvements
+
+In the matched Windows 11 desktop tests, Manager's working set fell from 118.1 MiB in the Stage 6 candidate to 93.8 and 83.5 MiB in the two Stage 6.1 trials (20.6–29.3%). In the matched steady idle trial, Manager CPU fell from 1.56% of one logical core in v1.2.0 to 0.39% in v1.3.0. These figures measure Manager desktop resource usage. [Benchmark method and results](https://github.com/BuilderH7X/endstone-manager/blob/main/docs/v1.3.0-benchmarks.md)
+
+## 🐛 Bug Fixes
+
+Fixed transient windows during navigation, improved light-theme sidebar contrast, moved repeated Content inventory scans off the UI thread, and corrected false incompatibility badges for Bedrock packs.
+
+## 🔒 Security & Reliability
+
+Update packages are checked against SHA256SUMS. Package review guards against traversal, update notes are sanitized before display, and diagnostic exports redact provider credentials.
 
 ## ⚠️ Known Limitations
 
-- **Minecraft Marketplace (PlayFab Catalog V2)** and **CurseForge** require your own authorized credentials (no embedded keys or DRM decryption).
-- **Linux system-managed packages** (`/usr`) use your OS package manager instead of in-place self-replacement.
-- **Original LeviLamina DLL execution on Endstone** and **live in-process LeviLamina database save holds** remain intentionally disabled for stability.
-- **6-hour / 24-hour graph ranges** display samples within the active memory retention window.
+- Some Marketplace provider labels clip at 1280 × 820.
+- Script API execution remains unverified in the tested pack corpus. The test confirmed pack stack registration.
+- CurseForge and PlayFab require authorized credentials.
+- Original LeviLamina DLLs cannot run on Endstone. Live LeviLamina database save holds remain disabled.
+- The packaged Endstone companion requires Endstone 0.11.17 and Minecraft 26.70.
+- Use the system package manager for Linux system-managed installations.
 
-## 📦 Downloads & Upgrade Instructions
+## 📥 Downloads & Installation
 
-1. Download the package for your platform from [GitHub Releases](https://github.com/BuilderH7X/endstone-manager/releases) and verify it against `SHA256SUMS`:
-   - Windows x64 Installer (`EndstoneManager-1.3.0-Windows-x64-Setup.exe`)
-   - Windows x64 Portable (`EndstoneManager-1.3.0-Windows-x64-Portable.zip`)
-   - Linux x86-64 (`EndstoneManager-1.3.0-Linux-x86_64.tar.gz`)
-2. Stop any running servers before upgrading. Existing settings, registered servers, backups, and imported custom fonts are preserved automatically.
+Choose the Windows x64 installer, Windows x64 portable ZIP, or Linux x86-64 portable tarball from the release assets. Windows and Linux Endstone companions are separate downloads. Verify your download against `SHA256SUMS` and stop managed servers before an upgrade. [Installation guide](https://github.com/BuilderH7X/endstone-manager/blob/main/docs/installation.md)
 
-## 📜 Full Changelog
+## 🔗 Full Changelog
 
-See [`CHANGELOG.md`](../CHANGELOG.md) for the complete history of changes.
+[Read the full changelog](https://github.com/BuilderH7X/endstone-manager/blob/main/CHANGELOG.md) · [Stage 6.1 verification](https://github.com/BuilderH7X/endstone-manager/blob/main/docs/v1.3.0-stage6.1-final-polish.md)

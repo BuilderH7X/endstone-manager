@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 — The Experience Update *(Release Candidate)*
+## 1.3.0 — The Experience Update
 
 - **Navigation & Content Speed:** Fixed transient flashing windows during tab switching and moved Content scanning onto shared asynchronous background snapshots.
 - **Dashboard, Performance & UI Redesign:** Added a first-time Welcome view, Quick Actions strip, explicit Health badge, collapsible Live Console Preview, and persisted `Customize` menu; simplified Performance Overview with a 6-card KPI strip (explicit Server vs. Manager CPU/RAM), embedded Live–24h graph, and collapsible `Advanced Diagnostics`; fixed Light-mode sidebar `Active Server` contrast; added favorite server pinning with unsaved-edit switch guard; clarified Configuration save/discard actions; and added an explicit Windows Firewall UDP helper to the Server Creation Wizard.
@@ -8,7 +8,7 @@
 - **Updates Hub (`Settings → Updates`):** Added live upstream checks for Endstone Manager, Endstone (GitHub & PyPI), Microsoft Bedrock Dedicated Server, LeviLamina, Companion Bridge, and Endstone Optimizer, plus safe Manager self-updates (`EndstoneManagerUpdater`), paired server runtime upgrades with verified backups/rollback, Release History, and a sanitized What's New dialog.
 - **Native Marketplace & Compatibility Repair:** Added native MCPEDL catalog browsing and direct downloads, improved CurseForge Bedrock class filtering (`4984`/`6913`/`6929`/`6940`) and file selection, added PlayFab Catalog V2 support, rebuilt the 7-card Extensions hub with sanitized diagnostics, and fixed false incompatible badges on Bedrock add-ons.
 - **Memory & Idle CPU Optimization:** Switched bundled variable fonts to on-demand loading (reducing desktop RSS by `33.9–39.0 MiB`), capped hero/sidebar backdrop decode sizes, skipped hidden Dashboard detail formatting and duplicate QSS reparsing, and relaxed idle polling to `1000 ms` coarse timers only when no servers are running (keeping exact `250 ms` precision telemetry whenever a server runs) — achieving **`83.5 MiB` warm WS** and **`0.39%` single-core (`0.03%` host) steady idle CPU**.
-- **Release Candidate Verification:** Passed `34/34` CTest + `2/2` companion tests, physical Windows desktop multi-DPI sweep (`100%–200%`), **real Bedrock Dedicated Server `1.26.70.3` 20-package add-on activation & rollback**, live Endstone `0.11.16` companion version-guard boot, matched startup/idle benchmarks vs. `v1.2.0`/`v1.1.0`, and security/privacy audit.
+- **Release Verification:** Passed `34/34` CTest + `2/2` companion tests, physical Windows desktop multi-DPI sweep (`100%–200%`), **real Bedrock Dedicated Server `1.26.70.3` 20-package add-on activation & rollback**, live Endstone `0.11.16` companion version-guard boot, matched startup/idle benchmarks vs. `v1.2.0`/`v1.1.0`, and security/privacy audit.
 
 [v1.3.0 Release Notes](docs/v1.3.0-release-notes.md) · [Final Polish](docs/v1.3.0-stage6.1-final-polish.md) · [Benchmarks](docs/v1.3.0-benchmarks.md) · [Security Audit](docs/v1.3.0-security-audit.md) · [Compatibility Verification](docs/v1.3.0-compatibility-verification.md)
 

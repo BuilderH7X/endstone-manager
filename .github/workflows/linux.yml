@@ -74,7 +74,7 @@ jobs:
           cmake --build build/linux --parallel 3
       - name: Test
         run: |
-          ctest --test-dir build/linux -E '^phase4-(monitoring|cadence)$' --output-on-failure
+          ctest --test-dir build/linux -E '^phase4-cadence$' --output-on-failure
           ctest --test-dir build/linux -R '^phase4-cadence$' --verbose
       - name: Capture Manager showcase
         if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
