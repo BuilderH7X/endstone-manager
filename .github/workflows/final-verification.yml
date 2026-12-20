@@ -1,0 +1,107 @@
+name: Final verification
+on:
+  push:
+    branches: [codex/v1.3.1-quality-of-life]
+    paths: ['.github/workflows/final-verification.yml', 'scripts/verification/**']
+  workflow_dispatch:
+    inputs:
+      test:
+        type: choice
+        required: true
+        options: [idle, updater, windows-updater]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  idle:
+    if: contains(github.event.head_commit.message, '[verify idle]') || contains(github.event.head_commit.message, '[verify active idle]') || inputs.test == 'idle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [no-server, active-server]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+        with:
+          version: '6.12.1'
+          arch: linux_gcc_64
+          cache: true
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: EndstoneManager-Linux-x86_64
+          path: ${{ runner.temp }}/candidate
+          github-token: ${{ github.token }}
+          run-id: 50670889013
+      - name: Prepare isolated packages and displays
+        if: matrix.workload == 'active-server' || !contains(github.event.head_commit.message, '[verify active idle]')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool imagemagick libegl1 libgl1 libpulse0 libssl3t64 libva2 libva-drm2 libva-x11-2 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxkbcommon-x11-0 libc++1-18 libc++abi1-18
+          bash scripts/verification/prepare-linux.sh "$RUNNER_TEMP" "${{ matrix.workload }}"
+      - name: Measure matched 30-minute idle workloads
+        if: matrix.workload == 'active-server' || !contains(github.event.head_commit.message, '[verify active idle]')
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: python3 scripts/verification/idle.py "$RUNNER_TEMP" "${{ matrix.workload }}"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always() && (matrix.workload == 'active-server' || !contains(github.event.head_commit.message, '[verify active idle]'))
+        with:
+          name: idle-${{ matrix.workload }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+
+  linux-updater:
+    if: contains(github.event.head_commit.message, '[verify updater]') || inputs.test == 'updater'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+        with:
+          version: '6.12.1'
+          arch: linux_gcc_64
+          modules: qtmultimedia
+          cache: true
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: EndstoneManager-release-candidate
+          path: ${{ runner.temp }}/candidate
+          github-token: ${{ github.token }}
+          run-id: 50626232665
+      - name: Build isolated verification application and newer version
+        run: bash scripts/verification/build-updater-fixture.sh "$RUNNER_TEMP"
+      - name: Verify replacement and real rollback
+        run: xvfb-run -a -s '-screen 0 1280x820x24' python3 scripts/verification/linux-updater.py "$RUNNER_TEMP" | tee "$RUNNER_TEMP/evidence/updater.log"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: linux-live-updater
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+
+  windows-updater:
+    if: contains(github.event.head_commit.message, '[verify windows-updater]') || inputs.test == 'windows-updater'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+      - name: Install the Qt MSVC kit
+        shell: pwsh
+        run: ./installer/prepare-windows-qt.ps1 -Destination "$env:RUNNER_TEMP/endstone-qt"
+      - name: Download verified installer and portable packages through the native dialog
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/verification/windows-updater.ps1
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: windows-live-updater
+          path: ${{ runner.temp }}/updater-evidence/
+          if-no-files-found: error

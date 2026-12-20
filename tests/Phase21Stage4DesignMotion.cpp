@@ -22,6 +22,8 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QPushButton>
+#include <QToolButton>
+#include <QStackedWidget>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -378,6 +380,78 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
         Page::Dashboard, Page::Servers, Page::Console, Page::Players,
         Page::Performance, Page::Content, Page::Configuration, Page::Worlds
     };
+
+    auto primarySelectionMatches = [&] (Page expected) {
+        int count = 0;
+        for (Page page : allPages) {
+            auto *button = sidebar->findChild<QToolButton *>(pageIcon(page) + "Nav");
+            if (!button || button->isChecked() != (page == expected))
+                return false;
+            count += button->isChecked();
+        }
+        return count == 1;
+    };
+    for (int pass = 0; pass < 2; ++pass)
+        for (Page p : allPages) {
+            window.navigate(p);
+            if (!primarySelectionMatches(p))
+                return failStage4(QStringLiteral("Primary navigation selected the wrong page."));
+        }
+
+    for (const auto &[page, name] : {std::pair{Page::Content, "contentWorkspaceStack"},
+            std::pair{Page::Performance, "performanceWorkspaceStack"},
+            std::pair{Page::Configuration, "configurationWorkspaceStack"},
+            std::pair{Page::Worlds, "worldsWorkspaceStack"}}) {
+        window.navigate(page);
+        pumpMs(160);
+        const auto *workspace = window.findChild<QStackedWidget *>(QString::fromLatin1(name));
+        if (!workspace)
+            return failStage4(QStringLiteral("Workspace stack was missing."));
+        const auto buttons = window.findChildren<QPushButton *>(QStringLiteral("sectionTab"));
+        for (auto *tab : buttons) {
+            if (!tab->isVisible() || !tab->isEnabled()) continue;
+            tab->click();
+            const auto siblings = tab->parentWidget()->findChildren<QPushButton *>(QStringLiteral("sectionTab"), Qt::FindDirectChildrenOnly);
+            for (auto *sibling : siblings)
+                if (sibling->property("activeTab").toBool() != (sibling == tab))
+                    return failStage4(QStringLiteral("Workspace selection did not match the clicked tab."));
+            const auto *visibleSection = workspace->currentWidget();
+            window.navigate(page, QStringLiteral("missing-section"));
+            if (!tab->property("activeTab").toBool() || workspace->currentWidget() != visibleSection)
+                return failStage4(QStringLiteral("A missing section changed the current tab."));
+        }
+    }
+
+    // A focus ring must not share a persistent interior fill with hover.
+    for (bool light : {false, true}) {
+        QDialog focusHost;
+        guard.allow(&focusHost);
+        auto *column = new QVBoxLayout(&focusHost);
+        auto *first = new QPushButton(QStringLiteral("First action"), &focusHost);
+        auto *second = new QPushButton(QStringLiteral("Second action"), &focusHost);
+        column->addWidget(first);
+        column->addWidget(second);
+        Theme::make(light).apply(&focusHost);
+        focusHost.move(20, 30);
+        focusHost.show();
+        focusHost.activateWindow();
+        first->setFocus(Qt::TabFocusReason);
+        pumpMs(70);
+        if (!first->hasFocus())
+            return failStage4(QStringLiteral("The keyboard focus fixture did not activate."));
+        const auto focused = first->grab().toImage();
+        second->setFocus(Qt::TabFocusReason);
+        pumpMs(30);
+        const auto unfocused = first->grab().toImage();
+        const QPoint inside(10, focused.height() / 2);
+        if (focused == unfocused)
+            return failStage4(QStringLiteral("The focused action has no visible focus indicator."));
+        if (focused.pixelColor(inside) != unfocused.pixelColor(inside))
+            return failStage4(QStringLiteral("Ordinary keyboard focus changes the action button interior fill."));
+        focusHost.close();
+    }
+    window.activateWindow();
+    window.navigate(Page::Dashboard);
 
     // Screenshot 1: Dashboard Dark Purple
     if (!screenshotDir.isEmpty())

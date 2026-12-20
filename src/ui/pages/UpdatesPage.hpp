@@ -50,6 +50,7 @@ public:
     QString currentSectionId() const;
 
     std::function<void(const QString &message)> onStatusMessage;
+    std::function<bool()> onApproveApplicationExit;
     std::function<void()> onOpenDownloads;
     std::function<void()> onOpenServers;
     std::function<void()> onOpenContent;

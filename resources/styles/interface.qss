@@ -146,7 +146,8 @@ QPushButton {
     background: @INSET@;
     font-weight: @BTN_WEIGHT@;
 }
-QPushButton:hover, QPushButton:focus { border-color: @ACCENT@; background: @HOVER@; }
+QPushButton:hover { border-color: @ACCENT@; background: @HOVER@; }
+QPushButton:focus { border: 1px dashed @TEXT@; }
 QPushButton:pressed { background: @SELECTION@; }
 QPushButton:disabled { color: @MUTED@; }
 QPushButton[accentSwatch="true"] {
@@ -185,6 +186,7 @@ QPushButton#sectionTab[activeTab="true"] {
     color: @TEXT@;
     font-weight: @BTN_WEIGHT@;
 }
+QPushButton#sectionTab:pressed { background: @HOVER_ACCENT@; color: @ON_ACCENT@; }
 QFrame#emptyStateCard {
     background: @CARD@;
     border: 1px dashed @BORDER@;
@@ -216,10 +218,10 @@ QPushButton#sidebarSettingsButton {
     font-weight: @NAV_WEIGHT@;
     color: @TEXT@;
 }
-QPushButton#sidebarSettingsButton:hover, QPushButton#sidebarSettingsButton:focus {
-    background: @HOVER@;
-    border-color: @ACCENT@;
+QPushButton#sectionTab:focus, QPushButton#sidebarSettingsButton:focus {
+    border: 1px dashed @TEXT@;
 }
+QPushButton#sidebarSettingsButton:hover { background: @HOVER@; border-color: @ACCENT@; }
 QFrame#marketplaceCard {
     background: @CARD@;
     border: 1px solid @BORDER@;

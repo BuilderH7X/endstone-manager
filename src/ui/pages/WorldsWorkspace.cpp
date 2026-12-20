@@ -133,7 +133,8 @@ void WorldsWorkspace::switchTab(const QString &id)
 void WorldsWorkspace::openSection(const QString &section)
 {
     tabs_->setCurrentId(section, false);
-    switchTab(section);
+    if (tabs_->currentId() == section)
+        switchTab(section);
 }
 
 QString WorldsWorkspace::currentSection() const

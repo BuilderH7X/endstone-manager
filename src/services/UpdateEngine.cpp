@@ -293,11 +293,11 @@ QList<ManagerReleaseInfo> parseManagerReleasesJson(const QByteArray &json, QStri
             ReleaseAssetInfo asset{name, url, bytes, sha};
             if (name == QStringLiteral("SHA256SUMS"))
                 rel.sha256SumsUrl = url;
-            else if (name.endsWith(QStringLiteral("-Windows-x64-Setup.exe"), Qt::CaseInsensitive))
+            else if (name == QStringLiteral("EndstoneManager-%1-Windows-x64-Setup.exe").arg(rel.version))
                 rel.windowsSetup = asset;
-            else if (name.endsWith(QStringLiteral("-Windows-x64-Portable.zip"), Qt::CaseInsensitive))
+            else if (name == QStringLiteral("EndstoneManager-%1-Windows-x64-Portable.zip").arg(rel.version))
                 rel.windowsPortable = asset;
-            else if (name.endsWith(QStringLiteral("-Linux-x86_64.tar.gz"), Qt::CaseInsensitive))
+            else if (name == QStringLiteral("EndstoneManager-%1-Linux-x86_64.tar.gz").arg(rel.version))
                 rel.linuxTarball = asset;
             else if (name.contains(QStringLiteral("Bridge"), Qt::CaseInsensitive) && name.contains(QStringLiteral("Windows"), Qt::CaseInsensitive))
                 rel.windowsBridge = asset;
@@ -699,16 +699,14 @@ RuntimeCompatibilityReport resolveRuntimeCompatibility(
     const auto *latestEs = pickLatest(snapshot.endstoneReleases);
     rep.latestUpstreamLoader = latestEs ? latestEs->version : QString{};
 
-    // Find newest Endstone build supporting current or target BDS cleanly
-    QString esTargetBds = (latestEs && !latestEs->supportedBedrockVersion.isEmpty())
-        ? latestEs->supportedBedrockVersion
-        : rep.latestVerifiedBedrock;
-    if (latestEs) {
-        rep.latestCompatibleLoader = latestEs->version;
-        rep.latestCompatibleBedrock = esTargetBds;
-    } else {
-        rep.latestCompatibleLoader = rep.latestVerifiedLoader;
-        rep.latestCompatibleBedrock = rep.latestVerifiedBedrock;
+    rep.latestCompatibleLoader = rep.latestVerifiedLoader;
+    rep.latestCompatibleBedrock = rep.latestVerifiedBedrock;
+    for (const auto &release : snapshot.endstoneReleases) {
+        if ((!allowPre && release.prerelease) || release.supportedBedrockVersion.isEmpty())
+            continue;
+        rep.latestCompatibleLoader = release.version;
+        rep.latestCompatibleBedrock = release.supportedBedrockVersion;
+        break;
     }
 
     if (!snapshot.endstoneState.checked) {
@@ -1350,6 +1348,7 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
     transport(makeReq(QStringLiteral("https://api.github.com/repos/BuilderH7X/endstone-manager/releases?per_page=30")), this,
         [this, gen, channel, transport](const marketplace::HttpResponse &resp) {
             if (gen != generation_) return;
+            snapshot_.managerSha256Sums.clear();
             snapshot_.managerState.checked = true;
             snapshot_.managerState.checkedAt = QDateTime::currentDateTimeUtc();
             if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty()) {

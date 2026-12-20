@@ -908,7 +908,8 @@ void ConfigurationWorkspace::switchTab(const QString &id)
 void ConfigurationWorkspace::openSection(const QString &section)
 {
     tabs_->setCurrentId(section, false);
-    switchTab(section);
+    if (tabs_->currentId() == section)
+        switchTab(section);
 }
 
 void ConfigurationWorkspace::openPluginFile(const QString &relativePath)

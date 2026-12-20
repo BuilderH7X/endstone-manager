@@ -76,6 +76,8 @@ private:
     void lifecycleFeedback(ServerProcess::State state);
     void observeCompanion();
     void openDiagnostics();
+    void checkForManagerUpdates();
+    bool confirmApplicationExit();
     void openApplicationSettings(const QString &initialTab = {});
     void openFilesDialog();
     void openSettingsMenu(const QPoint &where);

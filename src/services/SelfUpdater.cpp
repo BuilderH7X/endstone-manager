@@ -12,6 +12,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -22,6 +23,8 @@
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QUuid>
+#include <QtConcurrentRun>
 
 #ifdef Q_OS_WIN
 #ifndef WIN32_LEAN_AND_MEAN
@@ -46,12 +49,44 @@ QString trS(const char *msg)
 
 bool isOfficialDownloadUrl(const QUrl &url)
 {
-    if (!url.isValid() || url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) != 0)
+    if (!url.isValid() || url.scheme() != QStringLiteral("https") || !url.userInfo().isEmpty()
+        || (url.port() != -1 && url.port() != 443))
         return false;
     const QString h = url.host().trimmed().toLower();
     return h == QStringLiteral("github.com")
         || h == QStringLiteral("objects.githubusercontent.com")
         || h == QStringLiteral("release-assets.githubusercontent.com");
+}
+
+bool officialAssetUrl(const ManagerReleaseInfo &release, const QString &name, const QUrl &url)
+{
+    return url == QUrl(QStringLiteral("https://github.com/BuilderH7X/endstone-manager/releases/download/%1/%2")
+        .arg(release.tagName, name));
+}
+
+QNetworkReply *requestOfficial(QNetworkAccessManager &network, const QUrl &url)
+{
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("EndstoneManager/") + QStringLiteral(ENDSTONE_VERSION));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+    req.setMaximumRedirectsAllowed(5);
+    req.setTransferTimeout(15000);
+    auto *reply = network.get(req);
+    reply->setReadBufferSize(256 * 1024);
+    QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &next) {
+        if (isOfficialDownloadUrl(next))
+            emit reply->redirectAllowed();
+        else
+            reply->abort();
+    });
+    QTimer::singleShot(180000, reply, [reply] { if (!reply->isFinished()) reply->abort(); });
+    return reply;
+}
+
+bool completeDownload(const QNetworkReply *reply)
+{
+    return reply->error() == QNetworkReply::NoError && isOfficialDownloadUrl(reply->url())
+        && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200;
 }
 
 QByteArray toLowerHexSha256(const QByteArray &in)
@@ -156,6 +191,42 @@ QString installModeLabel(InstallMode mode)
     case InstallMode::LinuxSystemManaged: return trS("Linux System-Managed Package");
     }
     return {};
+}
+
+const ReleaseAssetInfo *managerUpdateAsset(const ManagerReleaseInfo &release, InstallMode mode)
+{
+    if (release.version.isEmpty() || release.draft
+        || !officialAssetUrl(release, QStringLiteral("SHA256SUMS"), release.sha256SumsUrl))
+        return nullptr;
+
+    const ReleaseAssetInfo *asset = nullptr;
+    QString suffix;
+    switch (mode) {
+    case InstallMode::WindowsInstaller:
+        asset = &release.windowsSetup;
+        suffix = QStringLiteral("-Windows-x64-Setup.exe");
+        break;
+    case InstallMode::WindowsPortable:
+        asset = &release.windowsPortable;
+        suffix = QStringLiteral("-Windows-x64-Portable.zip");
+        break;
+    case InstallMode::LinuxPortable:
+        asset = &release.linuxTarball;
+        suffix = QStringLiteral("-Linux-x86_64.tar.gz");
+        break;
+    case InstallMode::LinuxSystemManaged:
+        return nullptr;
+    }
+    const auto expected = QStringLiteral("EndstoneManager-") + release.version + suffix;
+    return asset && asset->name == expected && asset->sizeBytes > 0
+        && asset->sizeBytes <= maxSelfUpdatePackageBytes && officialAssetUrl(release, expected, asset->downloadUrl)
+        ? asset : nullptr;
+}
+
+bool updateDiskSpaceAvailable(qint64 available, qint64 packageBytes)
+{
+    return packageBytes > 0 && packageBytes <= maxSelfUpdatePackageBytes
+        && available >= qMax<qint64>(256LL * 1024 * 1024, packageBytes * 3);
 }
 
 QString defaultSelfUpdateResultPath()
@@ -319,6 +390,10 @@ bool writePortableUpdaterManifest(const QString &manifestPath, const PortableMan
     lines << QStringLiteral("previousVersion=%1").arg(spec.previousVersion);
     lines << QStringLiteral("newVersion=%1").arg(spec.newVersion);
     lines << QStringLiteral("relaunch=%1").arg(spec.relaunch ? 1 : 0);
+    if (!spec.installerPath.isEmpty())
+        lines << QStringLiteral("installerPath=%1").arg(spec.installerPath);
+    if (!spec.workspaceDir.isEmpty())
+        lines << QStringLiteral("workspaceDir=%1").arg(spec.workspaceDir);
     if (!spec.simulateFailRelPath.isEmpty())
         lines << QStringLiteral("simulateFailRelPath=%1").arg(spec.simulateFailRelPath);
 
@@ -424,7 +499,7 @@ QStringList activeServerNames(const ServerManager &manager)
     for (ServerProcess *srv : manager.servers()) {
         if (!srv)
             continue;
-        if (srv->running() || srv->state() == ServerProcess::State::Starting
+        if (srv->running() || srv->retryPending() || srv->state() == ServerProcess::State::Starting
             || srv->state() == ServerProcess::State::Online
             || srv->state() == ServerProcess::State::Stopping
             || srv->state() == ServerProcess::State::Restarting) {
@@ -438,9 +513,7 @@ bool stopAllServersGracefully(ServerManager &manager, int timeoutMs)
 {
     const auto servers = manager.servers();
     for (ServerProcess *srv : servers) {
-        if (srv && srv->canStop())
-            srv->stop();
-        else if (srv && srv->running())
+        if (srv && (srv->canStop() || srv->running() || srv->retryPending()))
             srv->stop();
     }
     QElapsedTimer timer;
@@ -472,6 +545,10 @@ SelfUpdateResult consumeLastSelfUpdateResult(const QString &resultPath)
     res.previousVersion = obj.value(QStringLiteral("previousVersion")).toString();
     res.newVersion = obj.value(QStringLiteral("newVersion")).toString();
     res.error = obj.value(QStringLiteral("error")).toString();
+    if (resultPath.isEmpty() && res.succeeded && res.newVersion != QCoreApplication::applicationVersion()) {
+        res.succeeded = false;
+        res.error = trS("The restarted application's version did not match the update.");
+    }
 
     UpdateHistoryStore history;
     UpdateHistoryEntry h;
@@ -485,119 +562,162 @@ SelfUpdateResult consumeLastSelfUpdateResult(const QString &resultPath)
     return res;
 }
 
-SelfUpdateController::SelfUpdateController(QObject *parent)
-    : QObject(parent), network_(new QNetworkAccessManager(this))
+SelfUpdateController::SelfUpdateController(QObject *parent, QNetworkAccessManager *network)
+    : QObject(parent), network_(network ? network : new QNetworkAccessManager(this))
 {}
 
 void SelfUpdateController::cancelDownload()
 {
-    cancelled_ = true;
-    if (activeReply_)
+    if (activeReply_) {
+        cancelled_ = true;
         activeReply_->abort();
+    }
 }
 
 void SelfUpdateController::downloadAndStage(
-    const ManagerReleaseInfo &release,
-    const ReleaseAssetInfo &asset,
-    const QHash<QString, QByteArray> &sha256Sums,
-    InstallMode mode)
+    const ManagerReleaseInfo &release, const ReleaseAssetInfo &asset, InstallMode mode)
 {
-    if (downloading_) {
-        emit stageCompleted(false, {}, trS("Another Manager update download is already running."));
+    if (downloading_)
         return;
-    }
-    if (!isOfficialDownloadUrl(asset.downloadUrl)) {
-        emit stageCompleted(false, {}, trS("Download blocked: non-official release asset URL."));
+
+    clearStagedPackage();
+    cancelled_ = false;
+    const auto fail = [this](const QString &error) {
+        downloading_ = false;
+        clearStagedPackage();
+        emit stageCompleted(false, {}, error);
+    };
+    const auto *expected = managerUpdateAsset(release, mode);
+    if (!expected || asset.name != expected->name || asset.downloadUrl != expected->downloadUrl
+        || asset.sizeBytes != expected->sizeBytes || asset.sha256 != expected->sha256
+        || compareVersions(release.version, QCoreApplication::applicationVersion()) <= 0) {
+        fail(trS("No compatible official application update package is available."));
         return;
     }
 
     const QString cacheBase = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-        + QStringLiteral("/updates/packages");
-    QDir().mkpath(cacheBase);
-
-    const QStorageInfo storage(cacheBase);
-    const qint64 minFree = qMax<qint64>(256LL * 1024 * 1024, asset.sizeBytes * 3);
-    if (storage.isValid() && storage.bytesAvailable() > 0 && storage.bytesAvailable() < minFree) {
-        emit stageCompleted(false, {}, trS("Insufficient disk space to download and stage the update."));
+        + QStringLiteral("/updates");
+    if (!QDir().mkpath(cacheBase) || !updateDiskSpaceAvailable(QStorageInfo(cacheBase).bytesAvailable(), asset.sizeBytes)) {
+        fail(trS("Insufficient disk space to download and stage the update."));
         return;
     }
-
-    const QString destPath = QDir(cacheBase).filePath(QFileInfo(asset.name).fileName());
-    const QString partPath = destPath + QStringLiteral(".part");
-    QFile::remove(partPath);
-    auto *outFile = new QFile(partPath, this);
-    if (!outFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        outFile->deleteLater();
-        emit stageCompleted(false, {}, trS("Could not open staging file for writing."));
+    workspace_ = std::make_shared<QTemporaryDir>(QDir(cacheBase).filePath(QStringLiteral("package-XXXXXX")));
+    if (!workspace_->isValid()) {
+        fail(trS("Could not create a private update staging directory."));
         return;
     }
 
     downloading_ = true;
-    cancelled_ = false;
-    QNetworkRequest req(asset.downloadUrl);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("EndstoneManager/") + QStringLiteral(ENDSTONE_VERSION));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setTransferTimeout(60000);
-
-    activeReply_ = network_->get(req);
-    connect(activeReply_, &QNetworkReply::downloadProgress, this, &SelfUpdateController::downloadProgress);
-    connect(activeReply_, &QNetworkReply::readyRead, this, [this, outFile] {
-        if (!activeReply_)
-            return;
-        const QByteArray chunk = activeReply_->readAll();
-        if (outFile->size() + chunk.size() > maxSelfUpdatePackageBytes) {
-            cancelled_ = true;
-            activeReply_->abort();
+    emit downloadPhaseChanged(DownloadPhase::Preparing);
+    auto *reply = requestOfficial(*network_, release.sha256SumsUrl);
+    activeReply_ = reply;
+    auto bytes = std::make_shared<QByteArray>();
+    const auto readManifest = [reply, bytes] {
+        *bytes += reply->readAll();
+        if (bytes->size() > 65536)
+            reply->abort();
+    };
+    connect(reply, &QNetworkReply::readyRead, this, readManifest);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, bytes, readManifest, release, asset, mode, fail] {
+        activeReply_ = nullptr;
+        reply->deleteLater();
+        if (cancelled_) {
+            fail(trS("Update download cancelled."));
             return;
         }
-        outFile->write(chunk);
+        readManifest();
+        if (!completeDownload(reply) || bytes->size() > 65536) {
+            fail(trS("Could not download the official SHA256SUMS."));
+            return;
+        }
+        const auto sums = parseSha256Sums(*bytes);
+        const auto manifestHash = toLowerHexSha256(sums.value(asset.name));
+        if (manifestHash.isEmpty() || (!asset.sha256.isEmpty() && toLowerHexSha256(asset.sha256) != manifestHash)) {
+            fail(trS("The release manifest is missing the package checksum or disagrees with GitHub's asset digest."));
+            return;
+        }
+        const auto workspace = workspace_;
+        const auto package = workspace->filePath(asset.name);
+        auto *file = new QFile(package, this);
+        if (!file->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            file->deleteLater();
+            fail(trS("Could not open the update package for writing."));
+            return;
+        }
+        auto *payloadReply = requestOfficial(*network_, asset.downloadUrl);
+        activeReply_ = payloadReply;
+        emit downloadPhaseChanged(DownloadPhase::Downloading);
+        auto writeFailed = std::make_shared<bool>(false);
+        const auto writePayload = [this, payloadReply, file, asset, writeFailed] {
+            if (*writeFailed || cancelled_)
+                return;
+            const QByteArray chunk = payloadReply->readAll();
+            if (chunk.isEmpty())
+                return;
+            if (file->size() + chunk.size() > asset.sizeBytes || file->write(chunk) != chunk.size()) {
+                *writeFailed = true;
+                payloadReply->abort();
+                return;
+            }
+            emit downloadProgress(file->size(), asset.sizeBytes);
+        };
+        connect(payloadReply, &QNetworkReply::readyRead, this, writePayload);
+        connect(payloadReply, &QNetworkReply::finished, this,
+            [this, payloadReply, file, fail, asset, release, mode, workspace, package, sums, writePayload, writeFailed] {
+                activeReply_ = nullptr;
+                payloadReply->deleteLater();
+                writePayload();
+                const bool flushed = file->flush();
+                file->close();
+                file->deleteLater();
+                if (cancelled_) {
+                    fail(trS("Update download cancelled."));
+                    return;
+                }
+                if (*writeFailed || !flushed || !completeDownload(payloadReply)) {
+                    fail(trS("Update download failed: %1").arg(*writeFailed || !flushed
+                        ? trS("Package exceeds its declared size or could not be written.") : payloadReply->errorString()));
+                    return;
+                }
+
+                emit downloadPhaseChanged(DownloadPhase::Verifying);
+                auto *watcher = new QFutureWatcher<PreparedPackage>(this);
+                connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, fail] {
+                    const auto prepared = watcher->result();
+                    watcher->deleteLater();
+                    downloading_ = false;
+                    if (!prepared.error.isEmpty()) {
+                        fail(prepared.error);
+                        return;
+                    }
+                    prepared_ = prepared;
+                    emit stageCompleted(true, prepared.path, prepared.detail);
+                });
+                watcher->setFuture(QtConcurrent::run([workspace, package, release, asset, sums, mode] {
+                    PreparedPackage prepared;
+                    const auto check = verifyManagerPackage(release, asset, sums, package, mode);
+                    prepared.error = check.error;
+                    if (!check.ok)
+                        return prepared;
+                    prepared.path = package;
+                    prepared.version = release.version;
+                    prepared.mode = mode;
+                    prepared.detail = check.detail;
+                    if (mode != InstallMode::WindowsInstaller) {
+                        prepared.payload = stagePortableArchive(package, workspace->filePath(QStringLiteral("payload")), prepared.error);
+                    }
+                    return prepared;
+                }));
+            });
     });
-    connect(activeReply_, &QNetworkReply::finished, this,
-        [this, outFile, partPath, destPath, release, asset, sha256Sums, mode] {
-            QNetworkReply *reply = activeReply_;
-            activeReply_ = nullptr;
-            downloading_ = false;
+}
 
-            outFile->flush();
-            outFile->close();
-            outFile->deleteLater();
-
-            const auto cleanupPart = [&] { QFile::remove(partPath); };
-
-            if (cancelled_) {
-                cleanupPart();
-                reply->deleteLater();
-                emit stageCompleted(false, {}, trS("Update download cancelled."));
-                return;
-            }
-            const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const QUrl finalUrl = reply->url();
-            const bool netErr = (reply->error() != QNetworkReply::NoError);
-            const QString netErrMsg = reply->errorString();
-            reply->deleteLater();
-
-            if (netErr || (httpStatus != 0 && (httpStatus < 200 || httpStatus >= 300))
-                || (!finalUrl.isEmpty() && !isOfficialDownloadUrl(finalUrl))) {
-                cleanupPart();
-                emit stageCompleted(false, {}, trS("Update download failed: %1").arg(netErrMsg));
-                return;
-            }
-
-            QFile::remove(destPath);
-            if (!QFile::rename(partPath, destPath)) {
-                cleanupPart();
-                emit stageCompleted(false, {}, trS("Could not finalize downloaded update package."));
-                return;
-            }
-
-            const auto check = verifyManagerPackage(release, asset, sha256Sums, destPath, mode, false);
-            if (!check.ok) {
-                QFile::remove(destPath);
-                emit stageCompleted(false, {}, check.error);
-                return;
-            }
-            emit stageCompleted(true, destPath, check.detail);
-        });
+void SelfUpdateController::clearStagedPackage()
+{
+    if (!downloading_) {
+        prepared_ = {};
+        workspace_.reset();
+    }
 }
 
 bool SelfUpdateController::applyVerifiedPackage(
@@ -627,36 +747,17 @@ bool SelfUpdateController::applyVerifiedPackage(
         return false;
     }
 
-    UpdateHistoryStore history;
-    if (mode == InstallMode::WindowsInstaller) {
-#ifdef Q_OS_WIN
-        const QStringList args{QStringLiteral("/CLOSEAPPLICATIONS"), QStringLiteral("/RESTARTAPPLICATIONS")};
-        if (!QProcess::startDetached(packagePath, args, QFileInfo(packagePath).absolutePath())) {
-            if (error) *error = trS("Could not launch installer %1.").arg(asset.name);
-            return false;
-        }
-        UpdateHistoryEntry he;
-        he.component = QStringLiteral("Endstone Manager");
-        he.previousVersion = QCoreApplication::applicationVersion();
-        he.newVersion = release.version;
-        he.result = QStringLiteral("Staged");
-        he.detail = trS("Launched official Windows Setup.exe handoff.");
-        history.append(he);
-        if (quitAppOnHandoff)
-            QTimer::singleShot(150, qApp, &QCoreApplication::quit);
-        return true;
-#endif
-    }
-
-    // Windows Portable or Linux Portable via EndstoneManagerUpdater
-    const QString stageRoot = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-        + QStringLiteral("/updates/stage-%1").arg(release.version);
-    QString stageErr;
-    const QString payloadDir = stagePortableArchive(packagePath, stageRoot, stageErr);
-    if (payloadDir.isEmpty()) {
-        if (error) *error = stageErr;
+    if (packagePath != prepared_.path || prepared_.version != release.version || prepared_.mode != mode
+        || !workspace_ || !QFileInfo::exists(packagePath)) {
+        if (error) *error = trS("The verified package is unavailable. Download the update again.");
         return false;
     }
+
+    if (QFileInfo(packagePath).fileName() != asset.name) {
+        if (error) *error = trS("The verified package no longer matches the selected release.");
+        return false;
+    }
+    const QString payloadDir = prepared_.payload;
 
     const QString appDir = QCoreApplication::applicationDirPath();
 #ifdef Q_OS_WIN
@@ -664,18 +765,20 @@ bool SelfUpdateController::applyVerifiedPackage(
     const QString appExeName = QStringLiteral("EndstoneManager.exe");
 #else
     const QString helperName = QStringLiteral("EndstoneManagerUpdater");
-    const QString appExeName = QStringLiteral("EndstoneManager");
+    const QString appExeName = QStringLiteral("launch.sh");
 #endif
     QString helperPath = QDir(appDir).filePath(helperName);
-    if (!QFileInfo::exists(helperPath))
+    if (!QFileInfo::exists(helperPath) && !payloadDir.isEmpty())
         helperPath = QDir(payloadDir).filePath(helperName);
 
     PortableManifestSpec spec;
     spec.parentPid = QCoreApplication::applicationPid();
     spec.targetDir = appDir;
     spec.stageDir = payloadDir;
-    spec.rollbackDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        + QStringLiteral("/update-rollback/%1").arg(QCoreApplication::applicationVersion());
+    spec.rollbackDir = QDir(appDir).filePath(QStringLiteral(".manager-update-backup-") + QUuid::createUuid().toString(QUuid::Id128));
+    spec.workspaceDir = workspace_->path();
+    if (mode == InstallMode::WindowsInstaller)
+        spec.installerPath = packagePath;
     spec.resultPath = defaultSelfUpdateResultPath();
     spec.launchExe = appExeName;
     spec.previousVersion = QCoreApplication::applicationVersion();
@@ -688,16 +791,18 @@ bool SelfUpdateController::applyVerifiedPackage(
         return false;
     }
 
+    UpdateHistoryStore history;
     UpdateHistoryEntry he;
     he.component = QStringLiteral("Endstone Manager");
     he.previousVersion = spec.previousVersion;
     he.newVersion = release.version;
     he.result = QStringLiteral("Staged");
-    he.detail = trS("Portable update staged via EndstoneManagerUpdater.");
+    he.detail = trS("Verified update handed off to EndstoneManagerUpdater.");
     history.append(he);
 
+    workspace_->setAutoRemove(false);
     if (quitAppOnHandoff)
-        QTimer::singleShot(150, qApp, &QCoreApplication::quit);
+        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
     return true;
 }
 

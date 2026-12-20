@@ -61,8 +61,8 @@ public:
     void onEnable() override
     {
         const auto &server = getServer();
-        if (server.getVersion() != "0.11.17" || server.getMinecraftVersion() != "26.70") {
-            getLogger().warning("Companion requires Endstone 0.11.17 and Minecraft 26.70.");
+        if (server.getVersion() != ENDSTONE_MANAGER_SDK || server.getMinecraftVersion() != ENDSTONE_MANAGER_BEDROCK) {
+            getLogger().warning("Companion requires Endstone " ENDSTONE_MANAGER_SDK " and Minecraft " ENDSTONE_MANAGER_BEDROCK ".");
             return;
         }
         auto launch = bridge::Launch::load();
@@ -326,9 +326,9 @@ private:
 }
 
 #ifdef _WIN32
-extern "C" __declspec(dllexport) int endstone_manager_sdk_0_11_17() { return 1; }
+extern "C" __declspec(dllexport) int ENDSTONE_MANAGER_SDK_MARKER() { return 1; }
 #else
-extern "C" __attribute__((visibility("default"), used)) int endstone_manager_sdk_0_11_17() { return 1; }
+extern "C" __attribute__((visibility("default"), used)) int ENDSTONE_MANAGER_SDK_MARKER() { return 1; }
 #endif
 
 ENDSTONE_PLUGIN("manager_bridge", ENDSTONE_MANAGER_BRIDGE_VERSION, BridgePlugin)

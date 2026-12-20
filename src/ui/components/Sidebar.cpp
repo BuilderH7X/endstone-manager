@@ -99,13 +99,17 @@ protected:
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        const double highlight = hasFocus() ? 1.0 : hoverAmount_;
-        if (highlight > 0.01) {
+        if (hoverAmount_ > 0.01 || isDown()) {
             QColor tint = palette().color(QPalette::WindowText);
-            tint.setAlpha(static_cast<int>((hasFocus() ? 24 : 15) * highlight));
+            tint.setAlpha(isDown() ? 24 : static_cast<int>(15 * hoverAmount_));
             painter.setPen(Qt::NoPen);
             painter.setBrush(tint);
             painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
+        }
+        if (hasFocus()) {
+            painter.setPen(QPen(textColor_, 1, Qt::DashLine));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(rect().adjusted(2, 2, -2, -2), 7, 7);
         }
         const bool rtl = layoutDirection() == Qt::RightToLeft;
         if (compact_ || width() < 96) {
@@ -176,7 +180,9 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
     contents_->setFixedWidth(initialWidth - 1);
     artwork_ = new ArtworkBackdrop(":/artwork/sidebar_voxel_cave.jpg", true, contents_);
     artwork_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    indicator_->setObjectName("sidebarSelectionIndicator");
     indicator_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    indicator_->hide();
     indicator_->lower();
     artwork_->lower();
     indicatorAnimation_.setDuration(200);
@@ -221,6 +227,7 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent), contents_(new QWidget(this)
         button->setFocusPolicy(Qt::StrongFocus);
         button->setCheckable(true);
         button->setAutoExclusive(true);
+        button->installEventFilter(this);
         connect(button, &QToolButton::clicked, this, [this, page] {
             if (pageRequested)
                 pageRequested(page);
@@ -290,6 +297,11 @@ void Sidebar::select(Page page)
     }
     const QRect target = button->geometry();
     indicatorAnimation_.stop();
+    if (!button->isVisible()) {
+        indicator_->hide();
+        indicatorPlaced_ = false;
+        return;
+    }
     auto &motion = MotionController::instance();
     const int indDur = motion.effectiveDuration(design::motion::sidebarIndicatorMs, MotionController::Scope::TabIndicator);
     if (!animated_ || !indicatorPlaced_ || indDur <= 0 || !motion.isMotionEnabled(MotionController::Scope::TabIndicator)) {
@@ -303,6 +315,7 @@ void Sidebar::select(Page page)
         indicatorAnimation_.start();
     }
     indicatorPlaced_ = true;
+    indicator_->show();
 }
 
 void Sidebar::setPageAvailable(Page page, bool available)
@@ -398,6 +411,22 @@ void Sidebar::setServerStatus(const QString &name, const QString &status)
 
 bool Sidebar::eventFilter(QObject *watched, QEvent *event)
 {
+    auto *selectedButton = buttons_[static_cast<int>(selected_)];
+    if (watched == selectedButton) {
+        const auto type = event->type();
+        if (type == QEvent::Hide) {
+            indicatorAnimation_.stop();
+            indicator_->hide();
+            indicatorPlaced_ = false;
+        } else if (type == QEvent::Show || (selectedButton->isVisible()
+                   && (type == QEvent::Move || type == QEvent::Resize))) {
+            // A layout pass can move the selected row without changing the selected page.
+            indicatorAnimation_.stop();
+            indicator_->setGeometry(selectedButton->geometry());
+            indicator_->show();
+            indicatorPlaced_ = true;
+        }
+    }
     if (watched == serverCard_ && event->type() == QEvent::MouseButtonRelease) {
         const auto *mouse = static_cast<QMouseEvent *>(event);
         if (mouse->button() == Qt::LeftButton && serverRequested) {
