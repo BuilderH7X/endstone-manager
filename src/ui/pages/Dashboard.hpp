@@ -2,6 +2,7 @@
 
 #include "server/ServerProcess.hpp"
 #include "monitoring/MonitoringService.hpp"
+#include "ui/components/DashboardWidgets.hpp"
 #include "ui/themes/Theme.hpp"
 
 #include <QTimer>
@@ -19,8 +20,8 @@ class QFrame;
 class QGridLayout;
 class QLabel;
 class PerformanceGraph;
-class QProgressBar;
 class QComboBox;
+class QScrollArea;
 class QToolButton;
 class StatusBadge;
 class StatusDot;
@@ -30,7 +31,7 @@ public:
     explicit Dashboard(MonitoringService &monitor, QWidget *parent = nullptr);
     void setAppearance(const Theme &theme, bool animated);
     void setServer(ServerProcess *server);
-    void activity(const QString &text);
+    void activity(const QString &text, NoticeTone tone = NoticeTone::Info, const QString &category = {});
     void setMaintenanceSummary(const QString &text);
 
     std::function<void()> forceStopRequested;
@@ -56,66 +57,96 @@ protected:
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+
 private:
+    struct SessionEvent {
+        QString timestamp;
+        QString category;
+        NoticeTone tone = NoticeTone::Info;
+        QString text;
+    };
+
     void updateStatus();
     void updateMetrics();
     void updatePlayerCount();
+    void updatePlayerRoster();
     void updateResources(bool transition = false);
     void updateStorage();
+    void updateAlerts(const MonitoringService::ServerData *serverData, bool fresh, const QString &link);
+    void updateActivityFeed();
     void exportResources();
     void refreshActivity();
     void renderCounters(double cpu, double memory, double cpuFill, double memoryFill);
+    void relayoutResponsive(int viewportWidth);
+    void playInitialEntrance();
+
     MonitoringService &monitor_;
     ServerProcess *server_ = nullptr;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
-    QLabel *serverIcon_;
-    ArtworkBackdrop *hero_;
-    QFrame *serverCard_;
-    QLabel *name_, *address_, *versions_;
-    QToolButton *copyAddress_;
-    QLabel *status_;
-    StatusDot *dot_;
-    std::array<QLabel *, 6> metricIcons_{};
-    std::array<QLabel *, 6> metricValues_{}, metricDetails_{};
-    std::array<QFrame *, 6> metricCards_{};
-    QGridLayout *metricGrid_, *overviewGrid_;
-    QWidget *sidePanels_, *performance_;
-    int columns_ = 0;
-    std::array<QProgressBar *, 2> meters_{};
-    QComboBox *range_, *metric_;
-    QLabel *sampleStatus_, *gameplayStatus_, *gameplayValues_, *resourceDetails_, *hostDetails_, *storageDetails_, *healthDetails_;
-    QLabel *healthSummary_, *recentActivity_;
-    QLabel *maintenanceSummary_;
-    QHash<QString, QStringList> sessionEvents_;
-    QStringList contentEvents_;
+
+    QScrollArea *scrollArea_ = nullptr;
+    QWidget *scrollContent_ = nullptr;
+    ArtworkBackdrop *hero_ = nullptr;
+    StatusBadge *freshnessBadge_ = nullptr;
+    QLabel *serverIcon_ = nullptr;
+    QFrame *serverCard_ = nullptr;
+    QLabel *name_ = nullptr, *address_ = nullptr, *versions_ = nullptr;
+    QToolButton *copyAddress_ = nullptr;
+    QLabel *status_ = nullptr;
+    StatusDot *dot_ = nullptr;
+
+    std::array<DashboardKpiCard *, 6> kpiCards_{};
+    QGridLayout *metricGrid_ = nullptr, *overviewGrid_ = nullptr;
+    QGridLayout *serverLayout_ = nullptr, *perfHeadLayout_ = nullptr;
+    QGridLayout *quickGrid_ = nullptr, *consoleHeadGrid_ = nullptr;
+    QWidget *serverIdentityWrap_ = nullptr, *serverActionsWrap_ = nullptr;
+    QWidget *perfTitleWrap_ = nullptr, *perfControlsWrap_ = nullptr;
+    QWidget *leftColumn_ = nullptr, *sidePanels_ = nullptr, *performance_ = nullptr;
+    int kpiColumns_ = 0;
+    int overviewColumns_ = 0;
+    int compactTier_ = -1;
+    QList<ActionButton *> barQuickButtons_;
+    QList<ActionButton *> consoleBarButtons_;
+
+    QComboBox *range_ = nullptr, *metric_ = nullptr;
+    QLabel *sampleStatus_ = nullptr, *gameplayValues_ = nullptr;
+    QLabel *resourceDetails_ = nullptr, *hostDetails_ = nullptr, *storageDetails_ = nullptr, *healthDetails_ = nullptr;
+    DashboardAlertList *alertList_ = nullptr;
+    DashboardPlayerRoster *playerRoster_ = nullptr;
+    DashboardActivityFeed *activityFeed_ = nullptr;
+
+    QHash<QString, QList<SessionEvent>> sessionEvents_;
+    QList<SessionEvent> contentEvents_;
+    QString maintenanceText_;
+    QString gameplayStatusText_;
     quint64 activityRequest_ = 0;
-    QWidget *details_;
-    ActionButton *refreshDisk_, *export_, *alerts_, *more_;
-    ActionButton *performancePage_, *clearPreview_, *exportConsole_;
+
+    QWidget *details_ = nullptr;
+    ActionButton *refreshDisk_ = nullptr, *export_ = nullptr, *alerts_ = nullptr, *more_ = nullptr;
+    ActionButton *performancePage_ = nullptr, *clearPreview_ = nullptr, *exportConsole_ = nullptr;
     ActionButton *openConfig_ = nullptr, *openContent_ = nullptr, *moreMenuButton_ = nullptr;
     ActionButton *customizeBtn_ = nullptr;
     QWidget *welcomeCard_ = nullptr;
     QWidget *metricGridWrap_ = nullptr;
     QWidget *quickActionsBar_ = nullptr;
     QWidget *overviewGridWrap_ = nullptr;
-    QWidget *activityPanel_ = nullptr;
     ExpandableSection *consoleSection_ = nullptr;
     QList<ActionButton *> quickButtons_;
-    StatusBadge *healthBadge_ = nullptr;
-    QLabel *serverTypeLabel_ = nullptr;
     InlineNotice *telemetryNotice_ = nullptr;
+
     QVariantAnimation counters_;
     QTimer renderTimer_;
     std::array<std::optional<double>, 4> displayed_{}, targets_{}, from_{};
     bool switched_ = true;
+    bool entrancePlayed_ = false;
     bool exporting_ = false;
     bool lastLagWarning_ = false;
     bool noServerRendered_ = false;
     QString lastEmptyGraphKey_;
     std::array<ActionButton *, 5> actions_{};
-    PerformanceGraph *graph_;
-    ConsolePanel *console_;
+    PerformanceGraph *graph_ = nullptr;
+    ConsolePanel *console_ = nullptr;
 };
 
 class QPlainTextEdit;

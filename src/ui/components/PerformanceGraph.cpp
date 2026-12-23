@@ -244,7 +244,7 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
     const auto x = [&](qint64 ms) { return area.right() - (viewportTime - ms) * area.width() / visibleSpanMs; };
     for (int i = 0; i <= 4; ++i) {
         const auto y = area.top() + area.height() * i / 4;
-        p.setPen(theme_.border);
+        p.setPen(theme_.graphGrid.isValid() ? theme_.graphGrid : theme_.border);
         p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y));
         p.setPen(theme_.muted);
         const int left = stats_[0].count ? 0 : 1;
@@ -269,7 +269,10 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
                    metric_ == Metric::Mspt ? tr("50 ms tick budget") : tr("20 TPS target"));
     }
     if (running && previousNow_ == now_) p.setOpacity(0.25 + 0.75 * t);
-    const QColor series[]{theme_.accent, theme_.info};
+    const QColor series[]{
+        theme_.graphPrimary.isValid() ? theme_.graphPrimary : theme_.accent,
+        theme_.graphSecondary.isValid() ? theme_.graphSecondary : theme_.info
+    };
     for (std::size_t s = 0; s < 2; ++s) {
         QPainterPath path, fill;
         bool connected = false, havePoint = false;

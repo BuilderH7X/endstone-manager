@@ -19,7 +19,9 @@
 | **6.3 Controls** | `QCheckBox` / `QRadioButton` / `QSlider` | `src/ui/pages/*` | Check/thumb transitions | 4 | `PLANNED` | — |
 | **6.4 Cards** | `ContentCard` | `src/ui/components/WorkspaceKit.cpp` | Staggered entrance + hover border/surface color | 1 / 4 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase24` |
 | **6.4 Cards** | `ExpandableSection` | `src/ui/components/WorkspaceKit.cpp` | Height expand/collapse + safe interrupt | 1 / 4 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase24` |
-| **6.4 Cards** | Dashboard metric & server cards | `src/ui/pages/Dashboard.cpp` | Entrance, hover elevation, state border | 2 | `PLANNED` | — |
+| **6.4 Cards** | Dashboard KPI cards (`DashboardKpiCard`) | `src/ui/components/DashboardWidgets.cpp` | Deferred staggered entrance, zero-QSS hover bg/border, value-change border pulse, animated progress bar, focus ring | 2 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase25` |
+| **6.4 Cards** | Dashboard Alert / Player / Activity cards | `src/ui/components/DashboardWidgets.cpp` | Rounded card `paintEvent`, new-alert fade (`AnimationEngine::fade`), signature-diffed updates | 2 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase25` |
+| **6.4 Cards** | Dashboard Resource details drawer | `src/ui/pages/Dashboard.cpp` | Animated height expand/collapse (`AnimationEngine::animateHeight`) | 2 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase25` |
 | **6.4 Cards** | `StatusBadge` / `StatusDot` | `WorkspaceKit.cpp`, `Controls.cpp` | Pulse / tone transition | 4 | `EXISTING (PRE-STAGE 1)` | `phase21` |
 | **6.5 Tables/Lists** | `Players` table | `src/ui/pages/Players.cpp` | Selection highlight, empty-state fade | 4 / 6 | `PLANNED` | — |
 | **6.5 Tables/Lists** | `Servers` list/cards | `src/ui/pages/Servers.cpp` | Selection/hover/entrance (bounded) | 4 / 6 | `PLANNED` | — |
@@ -30,9 +32,9 @@
 | **6.6 Dialogs/Popups** | `NetworkDoctorDialog` | `src/ui/pages/NetworkDoctorDialog.cpp` | Open/scan progress | 5 | `PLANNED` | — |
 | **6.6 Dialogs/Popups** | `DiagnosticsCenter` | `src/ui/pages/DiagnosticsCenter.cpp` | Open/tab transition | 5 | `PLANNED` | — |
 | **6.6 Dialogs/Popups** | `QMenu` / context menus | `MainWindow.cpp`, `Dashboard.cpp` | Palette sync (no grey flash), hover polish | 1 / 5 | `IMPLEMENTED AND VERIFIED` (palette sync) | `phase24` |
-| **6.7 Dashboard/Stats** | Counters (CPU/RAM) | `src/ui/pages/Dashboard.cpp` | Smooth numeric interpolation | 2 | `EXISTING (PRE-STAGE 1)` | `phase4` |
-| **6.7 Dashboard/Stats** | Online Players / TPS / MSPT | `src/ui/pages/Dashboard.cpp` | Instant event-driven update + subtle emphasis | 1 / 2 | `IMPLEMENTED AND VERIFIED` (live fix) | `phase24` |
-| **6.7 Dashboard/Stats** | `PerformanceGraph` | `src/ui/components/PerformanceGraph.cpp` | Smooth metric/range switch | 2 / 6 | `EXISTING (PRE-STAGE 1)` | `phase14` |
+| **6.7 Dashboard/Stats** | Counters & progress bars (CPU/RAM/MSPT) | `src/ui/pages/Dashboard.cpp`, `DashboardWidgets.cpp` | Smooth numeric interpolation + `AnimationEngine::animateScalar` bar fill | 2 | `IMPLEMENTED AND VERIFIED` | `phase4`, `phase25` |
+| **6.7 Dashboard/Stats** | Online Players / TPS / MSPT | `src/ui/pages/Dashboard.cpp` | Event-driven update (`snapshotChanged`, `playerEvent`, `playerCountChanged`, `BedrockQuery::changed`) + subtle border pulse | 1 / 2 | `IMPLEMENTED AND VERIFIED` | `phase24`, `phase25` |
+| **6.7 Dashboard/Stats** | `PerformanceGraph` | `src/ui/components/PerformanceGraph.cpp` | Semantic graph tokens (`graphGrid`/`graphPrimary`/`graphSecondary`), lag incident markers, smooth metric/range switch | 2 / 6 | `IMPLEMENTED AND VERIFIED` | `phase14`, `phase25` |
 | **6.8 Console/Logs** | `ConsoleView` / `ConsolePage` | `src/ui/pages/ConsoleView.cpp` | Command submit feedback, search highlight (virtualized) | 5 | `PLANNED` | — |
 | **6.9 Forms/Settings** | `ConfigurationWorkspace` | `src/ui/pages/ConfigurationWorkspace.cpp` | Validation/save feedback, section expand | 6 | `PLANNED` | — |
 | **6.9 Forms/Settings** | `TypographySettingsPage` | `src/ui/pages/TypographySettingsPage.cpp` | Live preview transition | 6 | `PLANNED` | — |
