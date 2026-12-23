@@ -1,4 +1,5 @@
 #include "ui/components/WorkspaceKit.hpp"
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/themes/DesignTokens.hpp"
@@ -332,7 +333,8 @@ void SectionTabs::keyPressEvent(QKeyEvent *event)
     QWidget::keyPressEvent(event);
 }
 
-ContentCard::ContentCard(const QString &title, const QString &description, QWidget *parent) : QFrame(parent)
+ContentCard::ContentCard(const QString &title, const QString &description, QWidget *parent)
+    : QFrame(parent), currentBg_(theme_.card), currentBorder_(theme_.border)
 {
     setObjectName("card");
     auto *layout = new QVBoxLayout(this);
@@ -390,47 +392,73 @@ void ContentCard::addAction(QWidget *widget)
 
 void ContentCard::setAppearance(const Theme &theme)
 {
+    theme_ = theme;
+    AnimationEngine::instance().cancel(this, QStringLiteral("hoverBg"));
+    AnimationEngine::instance().cancel(this, QStringLiteral("hoverBorder"));
+    currentBg_ = underMouse() ? theme_.hover : theme_.card;
+    currentBorder_ = underMouse() ? AnimationEngine::lerpColor(theme_.border, theme_.accent, 0.55) : theme_.border;
     badge_->setAppearance(theme);
+    update();
 }
 
 void ContentCard::playEntrance(int staggerIndex)
 {
-    auto &motion = MotionController::instance();
-    if (!motion.shouldAnimateWidget(this, MotionController::Scope::CardEntrance))
-        return;
     const int capped = qBound(0, staggerIndex, design::motion::maxCardEntranceStaggerItems);
-    const int duration = motion.effectiveDuration(
-        design::motion::cardEntranceMs + capped * design::motion::cardEntranceStaggerMs,
-        MotionController::Scope::CardEntrance);
-    if (duration <= 0)
-        return;
-    if (entranceAnim_) {
-        entranceAnim_->stop();
-        entranceAnim_->deleteLater();
-        entranceAnim_ = nullptr;
-    }
-    const QRect target = geometry();
-    if (!target.isValid())
-        return;
-    entranceAnim_ = new QPropertyAnimation(this, "geometry", this);
-    entranceAnim_->setDuration(duration);
-    entranceAnim_->setEasingCurve(motion.effectiveEasing(MotionController::Scope::CardEntrance));
-    entranceAnim_->setStartValue(target.translated(0, 8));
-    entranceAnim_->setEndValue(target);
-    connect(entranceAnim_, &QAbstractAnimation::finished, this, [this] {
-        entranceAnim_ = nullptr;
-    });
-    motion.trackAnimation(entranceAnim_);
-    entranceAnim_->start(QAbstractAnimation::DeleteWhenStopped);
+    const int baseMs = design::motion::cardEntranceMs + capped * design::motion::cardEntranceStaggerMs;
+    AnimationEngine::instance().slide(this, QPoint(0, 8), true,
+                                      MotionController::Scope::CardEntrance, baseMs,
+                                      QStringLiteral("entrance"));
+}
+
+void ContentCard::animateHover(bool hovered)
+{
+    const QColor targetBg = hovered ? theme_.hover : theme_.card;
+    const QColor targetBorder = hovered
+        ? AnimationEngine::lerpColor(theme_.border, theme_.accent, 0.55)
+        : theme_.border;
+    auto &engine = AnimationEngine::instance();
+    engine.animateColor(this, QStringLiteral("hoverBg"), currentBg_, targetBg,
+                        MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+                        [this](const QColor &c) {
+                            currentBg_ = c;
+                            update();
+                        });
+    engine.animateColor(this, QStringLiteral("hoverBorder"), currentBorder_, targetBorder,
+                        MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+                        [this](const QColor &c) {
+                            currentBorder_ = c;
+                            update();
+                        });
+}
+
+void ContentCard::enterEvent(QEnterEvent *event)
+{
+    QFrame::enterEvent(event);
+    animateHover(true);
+}
+
+void ContentCard::leaveEvent(QEvent *event)
+{
+    QFrame::leaveEvent(event);
+    animateHover(false);
 }
 
 void ContentCard::hideEvent(QHideEvent *event)
 {
-    if (entranceAnim_) {
-        entranceAnim_->stop();
-        entranceAnim_ = nullptr;
-    }
+    AnimationEngine::instance().stopForTarget(this);
+    currentBg_ = theme_.card;
+    currentBorder_ = theme_.border;
     QFrame::hideEvent(event);
+}
+
+void ContentCard::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    painter.setBrush(currentBg_.isValid() ? currentBg_ : theme_.card);
+    painter.setPen(QPen(currentBorder_.isValid() ? currentBorder_ : theme_.border, 1.0));
+    painter.drawRoundedRect(bounds, design::radius::lg, design::radius::lg);
 }
 
 EmptyState::EmptyState(const QString &icon, const QString &title, const QString &description, QWidget *parent)
@@ -540,58 +568,32 @@ ExpandableSection::ExpandableSection(const QString &title, bool expanded, QWidge
     body_->setVisible(expanded_);
     layout->addWidget(body_);
 
-    expandAnim_.setTargetObject(body_);
-    expandAnim_.setPropertyName("maximumHeight");
-    expandAnim_.setDuration(design::motion::expandableMs);
-    expandAnim_.setEasingCurve(design::motion::standardEase);
-    connect(&expandAnim_, &QAbstractAnimation::finished, this, [this] {
-        if (expanded_) {
-            body_->setMaximumHeight(QWIDGETSIZE_MAX);
-        } else {
-            body_->hide();
-            body_->setMaximumHeight(QWIDGETSIZE_MAX);
-        }
-    });
-
     connect(toggle_, &QPushButton::clicked, this, [this] { setExpanded(!expanded_); });
     setAppearance(theme_);
 }
 
 void ExpandableSection::setExpanded(bool expanded)
 {
-    if (expanded_ == expanded && expandAnim_.state() != QAbstractAnimation::Running)
+    auto &engine = AnimationEngine::instance();
+    if (expanded_ == expanded && !engine.isRunning(body_, QStringLiteral("height")))
         return;
     expanded_ = expanded;
     setAppearance(theme_);
-    expandAnim_.stop();
-    auto &motion = MotionController::instance();
-    const int dur = motion.effectiveDuration(design::motion::expandableMs, MotionController::Scope::Expandable);
-    if (dur <= 0 || !motion.shouldAnimateWidget(this, MotionController::Scope::Expandable)) {
-        body_->setMaximumHeight(QWIDGETSIZE_MAX);
-        body_->setVisible(expanded);
-        return;
-    }
-    const int targetH = qMax(1, body_->sizeHint().height());
-    expandAnim_.setDuration(dur);
-    expandAnim_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::Expandable));
-    if (expanded) {
-        body_->setMaximumHeight(0);
-        body_->setVisible(true);
-        expandAnim_.setStartValue(0);
-        expandAnim_.setEndValue(targetH);
-    } else {
-        const int currentH = qMax(1, body_->height());
-        expandAnim_.setStartValue(currentH);
-        expandAnim_.setEndValue(0);
-    }
-    motion.trackAnimation(&expandAnim_);
-    expandAnim_.start();
+    const int fromH = expanded
+        ? (body_->isVisible() ? qMax(0, body_->height()) : 0)
+        : qMax(1, body_->height());
+    const int toH = expanded ? qMax(1, body_->sizeHint().height()) : 0;
+    engine.animateHeight(body_, fromH, toH, true,
+                         MotionController::Scope::Expandable,
+                         design::motion::expandableMs,
+                         QStringLiteral("height"));
 }
 
 void ExpandableSection::hideEvent(QHideEvent *event)
 {
-    if (expandAnim_.state() == QAbstractAnimation::Running) {
-        expandAnim_.stop();
+    auto &engine = AnimationEngine::instance();
+    if (engine.isRunning(body_, QStringLiteral("height"))) {
+        engine.cancel(body_, QStringLiteral("height"));
         body_->setMaximumHeight(QWIDGETSIZE_MAX);
         body_->setVisible(expanded_);
     }

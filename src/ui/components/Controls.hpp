@@ -37,11 +37,11 @@ private:
     bool animated_ = true;
     bool loading_ = false;
     Theme theme_ = Theme::make(false);
-    QVariantAnimation hover_;
-    QVariantAnimation ripple_;
     QVariantAnimation spinner_;
     QPoint rippleOrigin_;
     double hoverAmount_ = 0.0;
+    double rippleProgress_ = 0.0;
+    bool rippleActive_ = false;
     double spinAngle_ = 0.0;
 };
 

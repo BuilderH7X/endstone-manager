@@ -1,0 +1,556 @@
+#include "ui/animations/AnimationEngine.hpp"
+
+#include "ui/themes/DesignTokens.hpp"
+
+#include <QDialog>
+#include <QElapsedTimer>
+#include <QEvent>
+#include <QGraphicsOpacityEffect>
+#include <QParallelAnimationGroup>
+#include <QPropertyAnimation>
+#include <QRect>
+#include <QSequentialAnimationGroup>
+#include <QVariantAnimation>
+#include <QWidget>
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+class HideCancellationFilter final : public QObject {
+public:
+    HideCancellationFilter(QWidget *target, QAbstractAnimation *anim)
+        : QObject(anim), target_(target), anim_(anim)
+    {
+        if (target_)
+            target_->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == target_ && event->type() == QEvent::Hide && anim_
+            && anim_->state() == QAbstractAnimation::Running) {
+            anim_->stop();
+        }
+        return false;
+    }
+
+private:
+    QPointer<QWidget> target_;
+    QPointer<QAbstractAnimation> anim_;
+};
+
+void attachFrameReporter(QVariantAnimation *anim)
+{
+    auto timer = std::make_shared<QElapsedTimer>();
+    QObject::connect(anim, &QVariantAnimation::valueChanged, anim, [timer] {
+        if (timer->isValid())
+            MotionController::instance().reportFrameDurationMs(static_cast<double>(timer->nsecsElapsed()) / 1'000'000.0);
+        timer->start();
+    });
+}
+
+} // namespace
+
+AnimationEngine &AnimationEngine::instance()
+{
+    static AnimationEngine engine;
+    return engine;
+}
+
+AnimationEngine::AnimationEngine(QObject *parent)
+    : QObject(parent)
+{
+}
+
+int AnimationEngine::defaultDurationFor(Scope scope)
+{
+    switch (scope) {
+    case Scope::PageTransition: return design::motion::pageTransitionMs;
+    case Scope::Sidebar: return design::motion::sidebarWidthMs;
+    case Scope::MicroInteraction: return design::motion::hoverMs;
+    case Scope::TabIndicator: return design::motion::tabIndicatorMs;
+    case Scope::CardEntrance: return design::motion::cardEntranceMs;
+    case Scope::ChartOrCounter: return design::motion::counterMs;
+    case Scope::Expandable: return design::motion::expandableMs;
+    case Scope::Dialog: return design::motion::dialogOpenMs;
+    case Scope::Toast: return design::motion::toastMs;
+    case Scope::Decorative: return design::motion::skeletonPulseMs;
+    }
+    return design::motion::hoverMs;
+}
+
+QPoint AnimationEngine::scaleOffset(const QWidget *widget, const QPoint &logicalOffset)
+{
+    if (!widget)
+        return logicalOffset;
+    const qreal dpr = std::clamp(widget->devicePixelRatioF(), 1.0, 4.0);
+    // Logical pixel geometry in Qt already scales by DPR, so keep logical offsets bounded
+    // and round deterministically; extreme high-DPI stays crisp without overshooting.
+    Q_UNUSED(dpr);
+    return logicalOffset;
+}
+
+QColor AnimationEngine::lerpColor(const QColor &a, const QColor &b, double t)
+{
+    const double c = std::clamp(t, 0.0, 1.0);
+    return QColor::fromRgbF(
+        static_cast<float>(a.redF() + (b.redF() - a.redF()) * c),
+        static_cast<float>(a.greenF() + (b.greenF() - a.greenF()) * c),
+        static_cast<float>(a.blueF() + (b.blueF() - a.blueF()) * c),
+        static_cast<float>(a.alphaF() + (b.alphaF() - a.alphaF()) * c));
+}
+
+void AnimationEngine::pruneEntries()
+{
+    entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [](const Entry &e) {
+        return e.target.isNull() || e.animation.isNull() || e.animation->state() != QAbstractAnimation::Running;
+    }), entries_.end());
+}
+
+void AnimationEngine::registerAnimation(QObject *target, const QString &key, QAbstractAnimation *anim)
+{
+    if (!target || !anim)
+        return;
+    cancel(target, key);
+    pruneEntries();
+    entries_.push_back({QPointer<QObject>(target), key, QPointer<QAbstractAnimation>(anim)});
+    MotionController::instance().trackAnimation(anim);
+    QObject::connect(anim, &QObject::destroyed, this, [this] { pruneEntries(); });
+    QObject::connect(anim, &QAbstractAnimation::stateChanged, this,
+                     [this](QAbstractAnimation::State next, QAbstractAnimation::State) {
+                         if (next == QAbstractAnimation::Stopped)
+                             pruneEntries();
+                     });
+}
+
+void AnimationEngine::cancel(QObject *target, const QString &key)
+{
+    QList<QPointer<QAbstractAnimation>> toStop;
+    for (qsizetype i = entries_.size() - 1; i >= 0; --i) {
+        if (entries_[i].target.data() == target && entries_[i].key == key) {
+            toStop.push_back(entries_[i].animation);
+            entries_.removeAt(i);
+        }
+    }
+    for (const auto &anim : toStop) {
+        if (anim) {
+            anim->stop();
+            anim->deleteLater();
+        }
+    }
+}
+
+void AnimationEngine::stopForTarget(QObject *target)
+{
+    QList<QPointer<QAbstractAnimation>> toStop;
+    for (qsizetype i = entries_.size() - 1; i >= 0; --i) {
+        if (entries_[i].target.data() == target) {
+            toStop.push_back(entries_[i].animation);
+            entries_.removeAt(i);
+        }
+    }
+    for (const auto &anim : toStop) {
+        if (anim) {
+            anim->stop();
+            anim->deleteLater();
+        }
+    }
+}
+
+void AnimationEngine::stopAll()
+{
+    const auto snapshot = entries_;
+    entries_.clear();
+    for (const auto &entry : snapshot) {
+        if (auto *anim = entry.animation.data()) {
+            anim->stop();
+            anim->deleteLater();
+        }
+    }
+}
+
+int AnimationEngine::activeCount() const
+{
+    const_cast<AnimationEngine *>(this)->pruneEntries();
+    return static_cast<int>(entries_.size());
+}
+
+bool AnimationEngine::isRunning(const QObject *target, const QString &key) const
+{
+    const_cast<AnimationEngine *>(this)->pruneEntries();
+    for (const auto &e : entries_) {
+        if (e.target.data() == target && e.key == key && e.animation && e.animation->state() == QAbstractAnimation::Running)
+            return true;
+    }
+    return false;
+}
+
+QAbstractAnimation *AnimationEngine::fade(QWidget *target, double from, double to,
+                                          Scope scope, int baseMs, const QString &key,
+                                          DoneCallback onDone)
+{
+    if (!target)
+        return nullptr;
+    cancel(target, key);
+    auto &motion = MotionController::instance();
+    const int duration = motion.effectiveDuration(baseMs > 0 ? baseMs : defaultDurationFor(scope), scope);
+    if (duration <= 0 || !motion.shouldAnimateWidget(target, scope)) {
+        if (to >= 0.999) {
+            if (qobject_cast<QGraphicsOpacityEffect *>(target->graphicsEffect()))
+                target->setGraphicsEffect(nullptr);
+        } else {
+            auto *effect = qobject_cast<QGraphicsOpacityEffect *>(target->graphicsEffect());
+            if (!effect) {
+                effect = new QGraphicsOpacityEffect(target);
+                target->setGraphicsEffect(effect);
+            }
+            effect->setOpacity(std::clamp(to, 0.0, 1.0));
+        }
+        if (onDone)
+            onDone();
+        return nullptr;
+    }
+
+    auto *effect = qobject_cast<QGraphicsOpacityEffect *>(target->graphicsEffect());
+    if (!effect) {
+        effect = new QGraphicsOpacityEffect(target);
+        target->setGraphicsEffect(effect);
+    }
+    effect->setOpacity(std::clamp(from, 0.0, 1.0));
+
+    auto *anim = new QPropertyAnimation(effect, "opacity", target);
+    anim->setDuration(duration);
+    anim->setEasingCurve(motion.effectiveEasing(scope));
+    anim->setStartValue(std::clamp(from, 0.0, 1.0));
+    anim->setEndValue(std::clamp(to, 0.0, 1.0));
+    attachFrameReporter(anim);
+    new HideCancellationFilter(target, anim);
+
+    QPointer<QWidget> guarded(target);
+    QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, to, onDone = std::move(onDone)]() mutable {
+        if (guarded && to >= 0.999 && qobject_cast<QGraphicsOpacityEffect *>(guarded->graphicsEffect()))
+            guarded->setGraphicsEffect(nullptr);
+        if (onDone)
+            onDone();
+    });
+    registerAnimation(target, key, anim);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    return anim;
+}
+
+QAbstractAnimation *AnimationEngine::slide(QWidget *target, const QPoint &offsetLogicalPx, bool slideIn,
+                                           Scope scope, int baseMs, const QString &key,
+                                           DoneCallback onDone)
+{
+    if (!target)
+        return nullptr;
+    cancel(target, key);
+    const QRect targetGeo = target->geometry();
+    auto &motion = MotionController::instance();
+    const int duration = motion.effectiveDuration(baseMs > 0 ? baseMs : defaultDurationFor(scope), scope);
+    if (!targetGeo.isValid() || duration <= 0 || !motion.shouldAnimateWidget(target, scope)) {
+        if (onDone)
+            onDone();
+        return nullptr;
+    }
+    const QPoint scaled = scaleOffset(target, offsetLogicalPx);
+    const QRect startGeo = slideIn ? targetGeo.translated(scaled) : targetGeo;
+    const QRect endGeo = slideIn ? targetGeo : targetGeo.translated(scaled);
+
+    auto *anim = new QPropertyAnimation(target, "geometry", target);
+    anim->setDuration(duration);
+    anim->setEasingCurve(slideIn ? motion.effectiveEasing(scope) : design::motion::exitEase);
+    anim->setStartValue(startGeo);
+    anim->setEndValue(endGeo);
+    attachFrameReporter(anim);
+    new HideCancellationFilter(target, anim);
+
+    QPointer<QWidget> guarded(target);
+    QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, endGeo, onDone = std::move(onDone)]() mutable {
+        if (guarded)
+            guarded->setGeometry(endGeo);
+        if (onDone)
+            onDone();
+    });
+    registerAnimation(target, key, anim);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    return anim;
+}
+
+QAbstractAnimation *AnimationEngine::animateScalar(QObject *target, const QString &key,
+                                                   double from, double to,
+                                                   Scope scope, int baseMs,
+                                                   std::function<void(double)> onStep,
+                                                   DoneCallback onDone)
+{
+    if (!target)
+        return nullptr;
+    cancel(target, key);
+    auto &motion = MotionController::instance();
+    const auto *widget = qobject_cast<const QWidget *>(target);
+    const int duration = motion.effectiveDuration(baseMs > 0 ? baseMs : defaultDurationFor(scope), scope);
+    const bool allowed = widget ? motion.shouldAnimateWidget(widget, scope) : motion.isMotionEnabled(scope);
+    if (duration <= 0 || !allowed) {
+        if (onStep)
+            onStep(to);
+        if (onDone)
+            onDone();
+        return nullptr;
+    }
+
+    auto *anim = new QVariantAnimation(target);
+    anim->setDuration(duration);
+    anim->setEasingCurve(motion.effectiveEasing(scope));
+    anim->setStartValue(from);
+    anim->setEndValue(to);
+    attachFrameReporter(anim);
+    if (auto *w = qobject_cast<QWidget *>(target))
+        new HideCancellationFilter(w, anim);
+
+    QPointer<QObject> guarded(target);
+    QObject::connect(anim, &QVariantAnimation::valueChanged, anim, [guarded, onStep](const QVariant &v) {
+        if (guarded && onStep)
+            onStep(v.toDouble());
+    });
+    QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, to, onStep, onDone = std::move(onDone)]() mutable {
+        if (guarded && onStep)
+            onStep(to);
+        if (onDone)
+            onDone();
+    });
+    registerAnimation(target, key, anim);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    return anim;
+}
+
+QAbstractAnimation *AnimationEngine::animateColor(QObject *target, const QString &key,
+                                                  const QColor &from, const QColor &to,
+                                                  Scope scope, int baseMs,
+                                                  std::function<void(const QColor &)> onStep,
+                                                  DoneCallback onDone)
+{
+    if (!target)
+        return nullptr;
+    cancel(target, key);
+    auto &motion = MotionController::instance();
+    const auto *widget = qobject_cast<const QWidget *>(target);
+    const int duration = motion.effectiveDuration(baseMs > 0 ? baseMs : defaultDurationFor(scope), scope);
+    const bool allowed = widget ? motion.shouldAnimateWidget(widget, scope) : motion.isMotionEnabled(scope);
+    if (duration <= 0 || !allowed) {
+        if (onStep)
+            onStep(to);
+        if (onDone)
+            onDone();
+        return nullptr;
+    }
+
+    auto *anim = new QVariantAnimation(target);
+    anim->setDuration(duration);
+    anim->setEasingCurve(motion.effectiveEasing(scope));
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    attachFrameReporter(anim);
+    if (auto *w = qobject_cast<QWidget *>(target))
+        new HideCancellationFilter(w, anim);
+
+    QPointer<QObject> guarded(target);
+    QObject::connect(anim, &QVariantAnimation::valueChanged, anim, [guarded, from, to, onStep](const QVariant &v) {
+        if (guarded && onStep)
+            onStep(lerpColor(from, to, v.toDouble()));
+    });
+    QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, to, onStep, onDone = std::move(onDone)]() mutable {
+        if (guarded && onStep)
+            onStep(to);
+        if (onDone)
+            onDone();
+    });
+    registerAnimation(target, key, anim);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    return anim;
+}
+
+QAbstractAnimation *AnimationEngine::animateHeight(QWidget *target, int fromHeight, int toHeight,
+                                                   bool clearMaxOnFinish, Scope scope,
+                                                   int baseMs, const QString &key,
+                                                   DoneCallback onDone)
+{
+    if (!target)
+        return nullptr;
+    cancel(target, key);
+    auto &motion = MotionController::instance();
+    const int duration = motion.effectiveDuration(baseMs > 0 ? baseMs : defaultDurationFor(scope), scope);
+    if (duration <= 0 || !motion.shouldAnimateWidget(target, scope)) {
+        if (toHeight <= 0) {
+            target->hide();
+            if (clearMaxOnFinish)
+                target->setMaximumHeight(QWIDGETSIZE_MAX);
+        } else {
+            target->setMaximumHeight(clearMaxOnFinish ? QWIDGETSIZE_MAX : toHeight);
+            target->show();
+        }
+        if (onDone)
+            onDone();
+        return nullptr;
+    }
+
+    if (toHeight > 0 && !target->isVisible()) {
+        target->setMaximumHeight(qMax(0, fromHeight));
+        target->show();
+    }
+
+    auto *anim = new QPropertyAnimation(target, "maximumHeight", target);
+    anim->setDuration(duration);
+    anim->setEasingCurve(motion.effectiveEasing(scope));
+    anim->setStartValue(qMax(0, fromHeight));
+    anim->setEndValue(qMax(0, toHeight));
+    attachFrameReporter(anim);
+
+    QPointer<QWidget> guarded(target);
+    QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, toHeight, clearMaxOnFinish, onDone = std::move(onDone)]() mutable {
+        if (guarded) {
+            if (toHeight <= 0)
+                guarded->hide();
+            guarded->setMaximumHeight(clearMaxOnFinish ? QWIDGETSIZE_MAX : qMax(0, toHeight));
+        }
+        if (onDone)
+            onDone();
+    });
+    registerAnimation(target, key, anim);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    return anim;
+}
+
+QAbstractAnimation *AnimationEngine::runParallel(QObject *owner, const QString &key,
+                                                 const QList<QAbstractAnimation *> &children,
+                                                 Scope scope, DoneCallback onDone)
+{
+    if (!owner || children.isEmpty())
+        return nullptr;
+    cancel(owner, key);
+    auto &motion = MotionController::instance();
+    if (!motion.isMotionEnabled(scope)) {
+        for (auto *child : children) {
+            if (child) {
+                child->setCurrentTime(child->duration());
+                child->deleteLater();
+            }
+        }
+        if (onDone)
+            onDone();
+        return nullptr;
+    }
+    auto *group = new QParallelAnimationGroup(owner);
+    for (auto *child : children) {
+        if (child)
+            group->addAnimation(child);
+    }
+    if (onDone)
+        QObject::connect(group, &QAbstractAnimation::finished, group, [onDone = std::move(onDone)]() mutable { onDone(); });
+    registerAnimation(owner, key, group);
+    group->start(QAbstractAnimation::DeleteWhenStopped);
+    return group;
+}
+
+QAbstractAnimation *AnimationEngine::runSequential(QObject *owner, const QString &key,
+                                                   const QList<QAbstractAnimation *> &children,
+                                                   Scope scope, DoneCallback onDone)
+{
+    if (!owner || children.isEmpty())
+        return nullptr;
+    cancel(owner, key);
+    auto &motion = MotionController::instance();
+    if (!motion.isMotionEnabled(scope)) {
+        for (auto *child : children) {
+            if (child) {
+                child->setCurrentTime(child->duration());
+                child->deleteLater();
+            }
+        }
+        if (onDone)
+            onDone();
+        return nullptr;
+    }
+    auto *group = new QSequentialAnimationGroup(owner);
+    for (auto *child : children) {
+        if (child)
+            group->addAnimation(child);
+    }
+    if (onDone)
+        QObject::connect(group, &QAbstractAnimation::finished, group, [onDone = std::move(onDone)]() mutable { onDone(); });
+    registerAnimation(owner, key, group);
+    group->start(QAbstractAnimation::DeleteWhenStopped);
+    return group;
+}
+
+void AnimationEngine::staggeredEntrance(const QList<QWidget *> &widgets, Scope scope, const QPoint &offsetLogicalPx)
+{
+    auto &motion = MotionController::instance();
+    if (!motion.isMotionEnabled(scope))
+        return;
+    const int limit = qMin(widgets.size(), static_cast<qsizetype>(design::motion::maxCardEntranceStaggerItems));
+    for (int i = 0; i < limit; ++i) {
+        auto *w = widgets[i];
+        if (!w || !motion.shouldAnimateWidget(w, scope))
+            continue;
+        const int base = design::motion::cardEntranceMs + i * design::motion::cardEntranceStaggerMs;
+        slide(w, offsetLogicalPx, true, scope, base, QStringLiteral("entrance"));
+    }
+}
+
+QAbstractAnimation *AnimationEngine::animateDialogOpen(QDialog *dialog)
+{
+    if (!dialog)
+        return nullptr;
+    return slide(dialog, QPoint(0, 12), true, Scope::Dialog, design::motion::dialogOpenMs, QStringLiteral("dialogOpen"));
+}
+
+QAbstractAnimation *AnimationEngine::animateToast(QWidget *toast, const QPoint &targetPos, bool show, DoneCallback onDone)
+{
+    if (!toast)
+        return nullptr;
+    auto &motion = MotionController::instance();
+    const int duration = motion.effectiveDuration(design::motion::toastMs, Scope::Toast);
+    if (duration <= 0 || !motion.isMotionEnabled(Scope::Toast)) {
+        toast->move(targetPos);
+        if (show) {
+            toast->raise();
+            toast->show();
+        } else {
+            toast->hide();
+        }
+        if (onDone)
+            onDone();
+        return nullptr;
+    }
+    const QPoint startPos = show ? (targetPos + QPoint(0, 16)) : toast->pos();
+    const QPoint endPos = show ? targetPos : (targetPos + QPoint(0, 12));
+    toast->move(startPos);
+    if (show) {
+        toast->raise();
+        toast->show();
+    }
+
+    auto *anim = new QPropertyAnimation(toast, "pos", toast);
+    anim->setDuration(duration);
+    anim->setEasingCurve(show ? motion.effectiveEasing(Scope::Toast) : design::motion::exitEase);
+    anim->setStartValue(startPos);
+    anim->setEndValue(endPos);
+    attachFrameReporter(anim);
+
+    QPointer<QWidget> guarded(toast);
+    QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, endPos, show, onDone = std::move(onDone)]() mutable {
+        if (guarded) {
+            guarded->move(endPos);
+            if (!show)
+                guarded->hide();
+        }
+        if (onDone)
+            onDone();
+    });
+    registerAnimation(toast, QStringLiteral("toastPos"), anim);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    return anim;
+}

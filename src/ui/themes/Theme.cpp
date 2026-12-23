@@ -3,6 +3,7 @@
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/themes/TypographyManager.hpp"
 
+#include <QApplication>
 #include <QFile>
 #include <QGuiApplication>
 #include <QHash>
@@ -82,32 +83,50 @@ Theme Theme::make(bool light, const QString &accentPreset, const QColor &customA
     t.light = light;
     if (light) {
         t.background = QColor("#F5F6FA");
+        t.secondaryBackground = QColor("#EFF1F7");
+        t.elevatedSurface = QColor("#FFFFFF");
         t.sidebar = QColor("#ECEEF5");
         t.card = QColor("#FFFFFF");
         t.border = QColor("#D7DCE8");
+        t.separator = QColor("#E2E6F0");
         t.text = QColor("#14171F");
         t.muted = QColor("#5A6275");
+        t.success = QColor("#15803D");
         t.error = QColor("#C62828");
         t.warning = QColor("#9A5B00");
         t.info = QColor("#1D4ED8");
         t.console = QColor("#EEF1F7");
         t.inset = QColor("#F2F4F9");
         t.hover = QColor("#E6EAF3");
+        t.pressed = QColor("#DCE2EE");
+        t.disabled = QColor("#94A3B8");
+        t.graphGrid = QColor("#DCE2EE");
     } else {
         t.background = QColor("#0D0F14");
+        t.secondaryBackground = QColor("#10131A");
+        t.elevatedSurface = QColor("#1A1F2B");
         t.sidebar = QColor("#11141B");
         t.card = QColor("#161A23");
         t.border = QColor("#272E3D");
+        t.separator = QColor("#1F2533");
         t.text = QColor("#F3F4F8");
         t.muted = QColor("#98A2B3");
+        t.success = QColor("#22C55E");
         t.error = QColor("#F87171");
         t.warning = QColor("#FBBF24");
         t.info = QColor("#60A5FA");
         t.console = QColor("#0A0C10");
         t.inset = QColor("#12161E");
         t.hover = QColor("#1E2430");
+        t.pressed = QColor("#252C3B");
+        t.disabled = QColor("#525C70");
+        t.graphGrid = QColor("#222838");
     }
     resolveAccent(t, accentPreset, customAccent);
+    t.secondaryAccent = t.info;
+    t.focus = t.accent;
+    t.graphPrimary = t.accent;
+    t.graphSecondary = t.info;
     return t;
 }
 
@@ -171,8 +190,12 @@ void Theme::apply(QWidget *root) const
     palette.setColor(QPalette::PlaceholderText, muted);
     palette.setColor(QPalette::ToolTipBase, card);
     palette.setColor(QPalette::ToolTipText, text);
-    palette.setColor(QPalette::Disabled, QPalette::Text, muted);
-    palette.setColor(QPalette::Disabled, QPalette::ButtonText, muted);
+    palette.setColor(QPalette::Disabled, QPalette::Text, disabled.isValid() ? disabled : muted);
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText, disabled.isValid() ? disabled : muted);
+    // Synchronize the application-level palette so newly created QDialog, QMenu, QToolTip,
+    // and popup widgets inherit the active dark/light palette on frame 0 (fixes light-grey flash).
+    if (qApp && qApp->palette() != palette)
+        qApp->setPalette(palette);
     if (root->palette() != palette)
         root->setPalette(palette);
 
@@ -191,9 +214,13 @@ void Theme::apply(QWidget *root) const
             ? "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @CARD@,stop:1 @INSET@)"
             : "@CARD@");
         const std::pair<const char *, QColor> tokens[] = {
-            {"BACKGROUND", background}, {"SIDEBAR", sidebar}, {"CARD", card}, {"BORDER", border},
-            {"ACCENT", accent}, {"HOVER_ACCENT", hoverAccent}, {"ON_ACCENT", onAccent.isValid() ? onAccent : design::readableTextOn(accent)},
-            {"TEXT", text}, {"MUTED", muted}, {"ERROR", error},
+            {"BACKGROUND", background}, {"SECONDARY_BACKGROUND", secondaryBackground},
+            {"ELEVATED_SURFACE", elevatedSurface}, {"SIDEBAR", sidebar}, {"CARD", card},
+            {"BORDER", border}, {"SEPARATOR", separator}, {"ACCENT", accent},
+            {"SECONDARY_ACCENT", secondaryAccent}, {"HOVER_ACCENT", hoverAccent},
+            {"PRESSED", pressed}, {"FOCUS", focus}, {"DISABLED", disabled},
+            {"ON_ACCENT", onAccent.isValid() ? onAccent : design::readableTextOn(accent)},
+            {"TEXT", text}, {"MUTED", muted}, {"SUCCESS", success}, {"ERROR", error},
             {"INFO", info}, {"WARNING", warning}, {"CONSOLE", console}, {"INSET", inset},
             {"HOVER", hover}, {"SELECTION", selection}};
         for (const auto &[token, color] : tokens)

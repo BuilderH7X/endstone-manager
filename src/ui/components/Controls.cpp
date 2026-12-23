@@ -1,5 +1,6 @@
 #include "ui/components/Controls.hpp"
 
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/themes/DesignTokens.hpp"
 
@@ -54,18 +55,6 @@ ActionButton::ActionButton(const QString &text, const QString &icon, bool primar
 {
     setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-    hover_.setDuration(design::motion::hoverMs);
-    hover_.setEasingCurve(design::motion::standardEase);
-    connect(&hover_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
-        hoverAmount_ = value.toDouble();
-        update();
-    });
-    ripple_.setDuration(design::motion::rippleMs);
-    ripple_.setStartValue(0.0);
-    ripple_.setEndValue(1.0);
-    ripple_.setEasingCurve(design::motion::standardEase);
-    connect(&ripple_, &QVariantAnimation::valueChanged, this, [this] { update(); });
-    connect(&ripple_, &QVariantAnimation::finished, this, qOverload<>(&QWidget::update));
 
     spinner_.setDuration(750);
     spinner_.setStartValue(0.0);
@@ -80,15 +69,21 @@ ActionButton::ActionButton(const QString &text, const QString &icon, bool primar
         animateHover(1.0);
         auto &motion = MotionController::instance();
         if (animated_ && motion.shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
-            const int dur = motion.effectiveDuration(design::motion::rippleMs, MotionController::Scope::MicroInteraction);
-            if (dur > 0) {
-                rippleOrigin_ = underMouse() ? mapFromGlobal(QCursor::pos()) : rect().center();
-                ripple_.stop();
-                ripple_.setDuration(dur);
-                ripple_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::MicroInteraction));
-                motion.trackAnimation(&ripple_);
-                ripple_.start();
-            }
+            rippleOrigin_ = underMouse() ? mapFromGlobal(QCursor::pos()) : rect().center();
+            rippleActive_ = true;
+            rippleProgress_ = 0.0;
+            AnimationEngine::instance().animateScalar(
+                this, QStringLiteral("ripple"), 0.0, 1.0,
+                MotionController::Scope::MicroInteraction, design::motion::rippleMs,
+                [this](double v) {
+                    rippleProgress_ = v;
+                    update();
+                },
+                [this] {
+                    rippleActive_ = false;
+                    rippleProgress_ = 0.0;
+                    update();
+                });
         }
     });
     connect(this, &QPushButton::released, this, [this] { animateHover(underMouse() ? 1.0 : 0.0); });
@@ -99,7 +94,9 @@ void ActionButton::setAppearance(const Theme &theme, bool animated)
     theme_ = theme;
     animated_ = animated;
     if (!animated_) {
-        ripple_.stop();
+        AnimationEngine::instance().cancel(this, QStringLiteral("ripple"));
+        rippleActive_ = false;
+        rippleProgress_ = 0.0;
         animateHover(underMouse() ? 1.0 : 0.0);
     }
     update();
@@ -137,22 +134,24 @@ void ActionButton::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor primaryText = theme_.onAccent.isValid() ? theme_.onAccent : design::readableTextOn(theme_.accent);
-    const QColor foreground = (!isEnabled() && !loading_) ? theme_.muted
+    const QColor disabledFg = theme_.disabled.isValid() ? theme_.disabled : theme_.muted;
+    const QColor foreground = (!isEnabled() && !loading_) ? disabledFg
         : (primary_ ? primaryText : theme_.text);
     QColor fill = theme_.inset;
     if (isEnabled() || loading_) {
         fill = primary_ ? blend(theme_.accent, theme_.hoverAccent, hoverAmount_)
                         : blend(theme_.card, theme_.hover, hoverAmount_);
         if (isDown())
-            fill = blend(fill, theme_.background, 0.22);
+            fill = primary_ && theme_.pressed.isValid() ? theme_.pressed : blend(fill, theme_.background, 0.22);
     }
-    const QColor border = hasFocus() ? theme_.accent
+    const QColor focusColor = theme_.focus.isValid() ? theme_.focus : theme_.accent;
+    const QColor border = hasFocus() ? focusColor
         : (primary_ && (isEnabled() || loading_) ? fill : blend(theme_.border, theme_.accent, hoverAmount_ * 0.75));
     painter.setBrush(fill);
-    painter.setPen(QPen(border, hasFocus() ? 1.5 : 1.0));
+    painter.setPen(QPen(border, hasFocus() ? design::components::focusRingWidth : 1.0));
     painter.drawRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 8, 8);
-    if (ripple_.state() == QAbstractAnimation::Running) {
-        const auto progress = ripple_.currentValue().toReal();
+    if (rippleActive_) {
+        const auto progress = static_cast<qreal>(rippleProgress_);
         QPainterPath boundary;
         boundary.addRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 8, 8);
         painter.save();
@@ -210,27 +209,28 @@ void ActionButton::showEvent(QShowEvent *event)
 
 void ActionButton::animateHover(double target)
 {
-    hover_.stop();
-    auto &motion = MotionController::instance();
-    const int dur = motion.effectiveDuration(design::motion::hoverMs, MotionController::Scope::MicroInteraction);
-    if (animated_ && dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
-        hover_.setDuration(dur);
-        hover_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::MicroInteraction));
-        hover_.setStartValue(hoverAmount_);
-        hover_.setEndValue(target);
-        motion.trackAnimation(&hover_);
-        hover_.start();
-    } else {
+    if (!animated_) {
+        AnimationEngine::instance().cancel(this, QStringLiteral("hover"));
         hoverAmount_ = target;
         update();
+        return;
     }
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("hover"), hoverAmount_, target,
+        MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+        [this](double v) {
+            hoverAmount_ = v;
+            update();
+        });
 }
 
 void ActionButton::hideEvent(QHideEvent *event)
 {
-    hover_.stop();
+    AnimationEngine::instance().cancel(this, QStringLiteral("hover"));
+    AnimationEngine::instance().cancel(this, QStringLiteral("ripple"));
     hoverAmount_ = 0.0;
-    ripple_.stop();
+    rippleActive_ = false;
+    rippleProgress_ = 0.0;
     spinner_.stop();
     QPushButton::hideEvent(event);
 }

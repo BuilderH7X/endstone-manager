@@ -13,8 +13,8 @@ PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
     parent->installEventFilter(this);
     animation_.setStartValue(0.0);
     animation_.setEndValue(1.0);
-    animation_.setDuration(design::motion::pageTransitionMs);
-    animation_.setEasingCurve(design::motion::standardEase);
+    animation_.setDuration(design::motion::pageTransition().durationMs);
+    animation_.setEasingCurve(design::motion::pageTransition().easing);
     connect(&animation_, &QVariantAnimation::valueChanged, this, [this] { update(); });
     connect(&animation_, &QVariantAnimation::finished, this, &PageTransition::finish);
     hide();
@@ -27,7 +27,8 @@ void PageTransition::play(const QPixmap &outgoing, int direction)
         finish();
         return;
     }
-    const int duration = motion.effectiveDuration(design::motion::pageTransitionMs, MotionController::Scope::PageTransition);
+    const auto profile = design::motion::pageTransition();
+    const int duration = motion.effectiveDuration(profile.durationMs, MotionController::Scope::PageTransition);
     if (duration <= 0) {
         finish();
         return;
@@ -72,6 +73,7 @@ void PageTransition::paintEvent(QPaintEvent *)
     frameTimer_.start();
     const double progress = animation_.currentValue().toDouble();
     QPainter painter(this);
+    // Keep the overlay translucent so the themed incoming page shows smoothly underneath the fading outgoing frame.
     painter.setOpacity(1.0 - progress);
     const double offset = (MotionController::instance().effectiveQuality() == MotionQuality::Reduced) ? 0.0 : (-20.0 * direction_ * progress);
     painter.drawPixmap(QPointF(offset, 0.0), frame_);

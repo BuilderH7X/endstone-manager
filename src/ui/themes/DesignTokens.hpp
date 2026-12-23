@@ -66,6 +66,19 @@ inline constexpr const char *arabicFallbackFamily = "Noto Sans Arabic";
 inline constexpr const char *latinFallbackFamily = "Noto Sans";
 } // namespace typography
 
+namespace components {
+inline constexpr int buttonHeight = 36;
+inline constexpr int buttonHeightCompact = 30;
+inline constexpr int inputHeight = 34;
+inline constexpr int sidebarExpandedWidth = 220;
+inline constexpr int sidebarCollapsedWidth = 62;
+inline constexpr int sidebarRowHeight = 35;
+inline constexpr int cardBorderWidth = 1;
+inline constexpr double focusRingWidth = 1.5;
+inline constexpr int elevationAlphaDark = 70;
+inline constexpr int elevationAlphaLight = 28;
+} // namespace components
+
 namespace motion {
 inline constexpr int hoverMs = 130;
 inline constexpr int pressMs = 90;
@@ -90,6 +103,24 @@ inline constexpr int maxCardEntranceStaggerItems = 8;
 inline constexpr QEasingCurve::Type standardEase = QEasingCurve::OutCubic;
 inline constexpr QEasingCurve::Type emphasisEase = QEasingCurve::OutQuint;
 inline constexpr QEasingCurve::Type exitEase = QEasingCurve::InCubic;
+
+struct Profile {
+    int durationMs = 150;
+    QEasingCurve::Type easing = standardEase;
+    int distancePx = 0;
+    double scaleDelta = 0.0;
+    double opacityFrom = 1.0;
+    double opacityTo = 1.0;
+};
+
+inline constexpr Profile microInteraction() { return {hoverMs, standardEase, 0, 0.0, 1.0, 1.0}; }
+inline constexpr Profile button() { return {pressMs, standardEase, 0, 0.015, 1.0, 1.0}; }
+inline constexpr Profile hover() { return {hoverMs, standardEase, 0, 0.0, 1.0, 1.0}; }
+inline constexpr Profile cardEntrance() { return {cardEntranceMs, emphasisEase, 8, 0.0, 0.0, 1.0}; }
+inline constexpr Profile pageTransition() { return {pageTransitionMs, standardEase, 20, 0.0, 1.0, 0.0}; }
+inline constexpr Profile dialog() { return {dialogOpenMs, emphasisEase, 12, 0.0, 0.92, 1.0}; }
+inline constexpr Profile toast() { return {toastMs, standardEase, 16, 0.0, 0.0, 1.0}; }
+inline constexpr Profile expandable() { return {expandableMs, standardEase, 0, 0.0, 1.0, 1.0}; }
 } // namespace motion
 
 struct AccentPreset {

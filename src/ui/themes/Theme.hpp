@@ -7,8 +7,10 @@
 class QWidget;
 
 struct Theme {
-    QColor background, sidebar, card, border, accent, hoverAccent;
-    QColor text, muted, error, warning, info, console, inset, hover, selection;
+    QColor background, secondaryBackground, elevatedSurface, sidebar, card, border, separator;
+    QColor accent, secondaryAccent, hoverAccent, pressed, focus, disabled;
+    QColor text, muted, success, error, warning, info, console, inset, hover, selection;
+    QColor graphPrimary, graphSecondary, graphGrid;
     QColor onAccent;
     QString accentPreset = QStringLiteral("purple");
     bool light = false;

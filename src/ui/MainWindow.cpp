@@ -2,6 +2,7 @@
 #include "ipc/CompanionConnection.hpp"
 #include "services/SelfUpdater.hpp"
 #include "services/UpdateEngine.hpp"
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/FeedbackParticles.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/animations/PageTransition.hpp"
@@ -1164,7 +1165,7 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
     cancel->setFocus();
     cancel->setDefault(true);
     if (animationsEnabled())
-        MotionController::instance().animateDialogOpen(dialog);
+        AnimationEngine::instance().animateDialogOpen(dialog);
 }
 
 QPoint MainWindow::toastPosition() const
@@ -1181,19 +1182,13 @@ void MainWindow::showToast(const QString &text)
     toast_->adjustSize();
     const QPoint target = toastPosition();
     toastAnimation_.stop();
-    auto &motion = MotionController::instance();
-    const int toastDur = motion.effectiveDuration(design::motion::toastMs, MotionController::Scope::Toast);
-    const bool animToast = animationsEnabled() && toastDur > 0 && motion.isMotionEnabled(MotionController::Scope::Toast);
-    toast_->move(target + QPoint(0, animToast ? 16 : 0));
-    toast_->raise();
-    toast_->show();
-    if (animToast) {
-        toastAnimation_.setDuration(toastDur);
-        toastAnimation_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::Toast));
-        toastAnimation_.setStartValue(toast_->pos());
-        toastAnimation_.setEndValue(target);
-        motion.trackAnimation(&toastAnimation_);
-        toastAnimation_.start();
+    if (animationsEnabled()) {
+        AnimationEngine::instance().animateToast(toast_, target, true);
+    } else {
+        AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
+        toast_->move(target);
+        toast_->raise();
+        toast_->show();
     }
     toastTimer_.start(2400);
 }
@@ -1208,6 +1203,7 @@ void MainWindow::showDiagnosticToast(const QString &text, const QColor &color)
     toastDetails_->show();
     toast_->adjustSize();
     toastAnimation_.stop();
+    AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
     toast_->move(toastPosition());
     toastTimer_.start(6500);
 }
@@ -1271,6 +1267,7 @@ void MainWindow::changeEvent(QEvent *event)
             transition_->finish();
             particles_->stop();
             toastAnimation_.stop();
+            AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
         }
         const int margin = isMaximized() ? 0 : resizeGrip;
         shell_->layout()->setContentsMargins(margin, margin, margin, margin);
@@ -1292,6 +1289,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
         transition_->finish();
     if (toast_ && toast_->isVisible()) {
         toastAnimation_.stop();
+        AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
         toast_->move(toastPosition());
     }
 }

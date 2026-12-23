@@ -410,7 +410,7 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     connect(metric_, &QComboBox::currentIndexChanged, this, [this] { updateResources(true); });
     connect(range_, &QComboBox::currentIndexChanged, this, [this] { updateResources(true); });
     renderTimer_.setSingleShot(true);
-    renderTimer_.setInterval(100);
+    renderTimer_.setInterval(50);
     connect(&renderTimer_, &QTimer::timeout, this, [this] {
         if (!isVisible() || (!server_ && noServerRendered_)) return;
         updateMetrics();
@@ -591,6 +591,7 @@ void Dashboard::setServer(ServerProcess *server)
                 const auto player = event.value("name").toString().left(64);
                 if (!player.isEmpty() && kind == "join") activity(tr("%1 joined").arg(player));
                 if (!player.isEmpty() && (kind == "quit" || kind == "leave")) activity(tr("%1 disconnected").arg(player));
+                updatePlayerCount();
             });
         }
         refreshActivity();
@@ -766,8 +767,10 @@ void Dashboard::updatePlayerCount()
     const auto count = server_ && server_->companion().supports("telemetry")
         ? server_->companion().onlinePlayers() : std::nullopt;
     const auto *data = server_ ? monitor_.data(server_->definition().id) : nullptr;
-    if (!count || !data || data->gameplaySession != server_->session() || data->gameplayHistory.empty()
-        || monitor_.now() - data->gameplayHistory.back().monotonicMs >= 16000) {
+    const bool gameplayStale = data && data->gameplaySession == server_->session()
+        && !data->gameplayHistory.empty()
+        && (monitor_.now() - data->gameplayHistory.back().monotonicMs >= 16000);
+    if (!count || gameplayStale) {
         if (server_ && server_->bedrockQuery().latest()) {
             const auto &query = *server_->bedrockQuery().latest();
             metricValues_[0]->setText(tr("%1 / %2").arg(query.online).arg(query.capacity));

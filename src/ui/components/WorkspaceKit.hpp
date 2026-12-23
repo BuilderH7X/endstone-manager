@@ -95,13 +95,20 @@ public:
     void playEntrance(int staggerIndex = 0);
 
 protected:
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
 
 private:
+    void animateHover(bool hovered);
+
     QLabel *title_, *description_, *metadata_;
     StatusBadge *badge_;
     QHBoxLayout *actions_;
-    QPropertyAnimation *entranceAnim_ = nullptr;
+    Theme theme_ = Theme::make(false);
+    QColor currentBg_;
+    QColor currentBorder_;
 };
 
 class EmptyState final : public QFrame {
@@ -140,7 +147,6 @@ private:
     QPushButton *toggle_;
     QWidget *body_;
     QVBoxLayout *bodyLayout_;
-    QPropertyAnimation expandAnim_;
     bool expanded_ = false;
     Theme theme_ = Theme::make(false);
 };
