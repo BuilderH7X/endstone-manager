@@ -5,6 +5,7 @@
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
+#include "ui/pages/CompatibilityPage.hpp"
 #include "ui/pages/ContentPage.hpp"
 #include "ui/pages/ImportPage.hpp"
 #include "ui/pages/LeviCataloguePage.hpp"
@@ -70,6 +71,7 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
     tabs_->addTab("marketplace", tr("Marketplace"), "search", tr("Browse server mods and marketplace content"));
     tabs_->addTab("plugins", tr("Plugins & Mods"), "plugins", tr("Manage Endstone plugins or LeviLamina mods"));
     tabs_->addTab("addons", tr("Add-ons"), "addons", tr("Manage Bedrock behavior and resource packs"));
+    tabs_->addTab("compatibility", tr("Compatibility"), "check", tr("Run static compatibility, dependency, and conflict checks"));
     tabs_->addTab("extensions", tr("Extensions"), "extensions", tr("Enable, disable, or remove Manager extensions"));
     tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
     layout->addWidget(tabs_);
@@ -448,6 +450,11 @@ void ContentWorkspace::ensureSection(const QString &id)
         addons_->openMarketplace = [this] { openSection("marketplace"); };
         addons_->notify = [this](const QString &text) { if (notify) notify(text); };
         stack_->addWidget(addons_);
+    } else if (id == "compatibility" && !compatibility_) {
+        compatibility_ = new CompatibilityPage(manager_, compatService_, stack_);
+        compatibility_->setAppearance(theme_, animated_);
+        compatibility_->notify = [this](const QString &text) { if (notify) notify(text); };
+        stack_->addWidget(compatibility_);
     } else if (id == "marketplace" && !marketplace_) {
         marketplace_ = new MarketplacePage(manager_, {}, &inventory_, marketplaceHost_);
         marketplace_->setAppearance(theme_, animated_);
@@ -477,6 +484,8 @@ void ContentWorkspace::switchTab(const QString &id)
         target = plugins_;
     else if (id == "addons" && addons_)
         target = addons_;
+    else if (id == "compatibility" && compatibility_)
+        target = compatibility_;
     PageTransition::transitionTo(stack_, target, animated_, MotionController::Scope::PageTransition,
                                  design::motion::workspaceTab().distancePx);
     refreshExtensionStates();
@@ -580,6 +589,7 @@ void ContentWorkspace::setAppearance(const Theme &theme, bool animated)
     if (importDisabled_) importDisabled_->setAppearance(theme, animated);
     if (plugins_) plugins_->setAppearance(theme, animated);
     if (addons_) addons_->setAppearance(theme, animated);
+    if (compatibility_) compatibility_->setAppearance(theme, animated);
     if (import_) import_->setAppearance(theme, animated);
     for (const auto &item : extWidgets_) {
         if (item.badge) item.badge->setAppearance(theme);

@@ -38,6 +38,7 @@ class QToolButton;
 class SectionTabs;
 class ServersPage;
 class SoundManager;
+class SoundSettingsPage;
 class StatusDot;
 class TypographySettingsPage;
 class UpdatesPage;
@@ -76,6 +77,7 @@ private:
     friend int runPhase27ModernizationStage4(const QStringList &arguments);
     friend int runPhase28ModernizationStage5(const QStringList &arguments);
     friend int runPhase29ModernizationStage6(const QStringList &arguments);
+    friend int runPhase30ModernizationStage7(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();
@@ -143,6 +145,7 @@ private:
     QPointer<TypographySettingsPage> typographyPage_;
     QPointer<MotionSettingsPage> motionPage_;
     QPointer<NotificationSettingsPage> notificationSettingsPage_;
+    QPointer<SoundSettingsPage> soundSettingsPage_;
     NotificationBellButton *notificationBell_ = nullptr;
     NotificationCenter *notificationCenter_ = nullptr;
     SectionTabs *settingsTabs_ = nullptr;

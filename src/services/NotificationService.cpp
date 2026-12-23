@@ -1,5 +1,6 @@
 #include "services/NotificationService.hpp"
 
+#include "content/CompatibilityEngine.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "server/ServerManager.hpp"
 #include "server/ServerProcess.hpp"
@@ -90,6 +91,7 @@ QString targetKey(AlertTarget t)
     case AlertTarget::Players:       return QStringLiteral("players");
     case AlertTarget::Backups:       return QStringLiteral("backups");
     case AlertTarget::Configuration: return QStringLiteral("configuration");
+    case AlertTarget::Content:       return QStringLiteral("content");
     case AlertTarget::Diagnostics:   return QStringLiteral("diagnostics");
     case AlertTarget::Settings:      return QStringLiteral("settings");
     }
@@ -125,6 +127,7 @@ AlertTarget targetFromKey(const QString &key)
     if (k == QLatin1String("players")) return AlertTarget::Players;
     if (k == QLatin1String("backups")) return AlertTarget::Backups;
     if (k == QLatin1String("configuration")) return AlertTarget::Configuration;
+    if (k == QLatin1String("content")) return AlertTarget::Content;
     if (k == QLatin1String("diagnostics")) return AlertTarget::Diagnostics;
     if (k == QLatin1String("settings")) return AlertTarget::Settings;
     return AlertTarget::None;
@@ -1153,6 +1156,64 @@ bool NotificationService::resolveByDedupKey(const QString &dedupKey,
     updateUnreadSignal();
     emit changed();
     return true;
+}
+
+void NotificationService::syncCompatibilityReport(const content::compat::CompatibilityReport &report, qint64 nowMsOverride)
+{
+    if (report.cancelled || report.serverId.isEmpty())
+        return;
+    const QString prefix = QStringLiteral("compat:%1:").arg(report.serverId);
+    QSet<QString> currentKeys;
+    int raised = 0;
+    constexpr int kMaxIndividualAlerts = 12;
+
+    for (const auto &issue : report.issues) {
+        if (issue.severity != content::compat::IssueSeverity::Critical
+            && issue.severity != content::compat::IssueSeverity::Error
+            && issue.severity != content::compat::IssueSeverity::Warning) {
+            continue;
+        }
+        const QString dedupKey = prefix + issue.id;
+        currentKeys.insert(dedupKey);
+        if (raised >= kMaxIndividualAlerts)
+            continue;
+
+        AlertEventInput input;
+        input.dedupKey = dedupKey;
+        input.category = AlertCategory::Content;
+        input.severity = (issue.severity == content::compat::IssueSeverity::Critical
+                          || issue.severity == content::compat::IssueSeverity::Error)
+            ? AlertSeverity::Critical
+            : AlertSeverity::Warning;
+        input.source = QStringLiteral("CompatibilityEngine");
+        input.title = QStringLiteral("%1: %2").arg(issue.itemName, issue.title);
+        input.description = issue.explanation.isEmpty() ? issue.recommendedAction : issue.explanation;
+        input.serverId = report.serverId;
+        input.serverName = report.serverName;
+        input.target = AlertTarget::Content;
+        input.targetSection = QStringLiteral("compatibility");
+        input.recoveryMessage = QStringLiteral("Compatibility issue resolved on rescan: %1").arg(issue.title);
+        input.persistentCondition = true;
+        ingestEvent(input, nowMsOverride);
+        ++raised;
+    }
+
+    QStringList toResolve;
+    for (const auto &rec : history_) {
+        if (rec.state == AlertState::Active
+            && rec.category == AlertCategory::Content
+            && rec.dedupKey.startsWith(prefix)
+            && !currentKeys.contains(rec.dedupKey)) {
+            toResolve.append(rec.dedupKey);
+        }
+    }
+    for (const QString &key : toResolve) {
+        resolveByDedupKey(key,
+                          tr("Compatibility issue resolved"),
+                          tr("A subsequent compatibility scan confirmed this issue is no longer present."),
+                          true,
+                          nowMsOverride);
+    }
 }
 
 bool NotificationService::markRead(const QString &id, bool read)

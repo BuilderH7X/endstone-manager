@@ -19,6 +19,10 @@ class MonitoringService;
 class ServerManager;
 class ServerProcess;
 
+namespace content::compat {
+struct CompatibilityReport;
+}
+
 namespace alerts {
 
 enum class AlertCategory {
@@ -237,6 +241,7 @@ public:
                            const QString &recoveryDescription = {},
                            bool emitRecovery = true,
                            qint64 nowMs = -1);
+    void syncCompatibilityReport(const content::compat::CompatibilityReport &report, qint64 nowMs = -1);
 
     // State mutations
     bool markRead(const QString &id, bool read = true);

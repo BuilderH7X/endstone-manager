@@ -26,6 +26,7 @@ enum class AlertTarget {
     Players,
     Backups,
     Configuration,
+    Content,
     Diagnostics,
     Settings
 };

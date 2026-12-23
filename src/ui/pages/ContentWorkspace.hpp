@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/CompatibilityEngine.hpp"
 #include "content/ContentInventory.hpp"
 #include "services/ExtensionRegistry.hpp"
 #include "ui/themes/Theme.hpp"
@@ -8,6 +9,7 @@
 #include <functional>
 
 class ActionButton;
+class CompatibilityPage;
 class ContentCard;
 class ContentPage;
 class EmptyState;
@@ -38,7 +40,9 @@ public:
     ContentPage *addonsPage() const { return addons_; }
     LeviCataloguePage *cataloguePage() const { return catalogue_; }
     MarketplacePage *marketplacePage() const { return marketplace_; }
+    CompatibilityPage *compatibilityPage() const { return compatibility_; }
     content::ContentInventoryService &inventory() { return inventory_; }
+    content::compat::CompatibilityService &compatibilityService() { return compatService_; }
     void refreshExtensionStates();
 
     std::function<void()> openPerformance;
@@ -62,6 +66,7 @@ private:
 
     ServerManager &manager_;
     content::ContentInventoryService inventory_;
+    content::compat::CompatibilityService compatService_;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
 
@@ -80,6 +85,7 @@ private:
 
     ContentPage *plugins_ = nullptr;
     ContentPage *addons_ = nullptr;
+    CompatibilityPage *compatibility_ = nullptr;
     QWidget *extensions_ = nullptr;
 
     QWidget *importHost_ = nullptr;

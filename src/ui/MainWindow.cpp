@@ -34,6 +34,7 @@
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
+#include "ui/pages/SoundSettingsPage.hpp"
 #include "ui/pages/TypographySettingsPage.hpp"
 #include "ui/pages/UpdateCenter.hpp"
 #include "ui/pages/UpdatesPage.hpp"
@@ -351,6 +352,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
                 case alerts::AlertTarget::Players:       navigate(Page::Players); break;
                 case alerts::AlertTarget::Backups:       navigate(Page::Worlds, QStringLiteral("backups")); break;
                 case alerts::AlertTarget::Configuration: navigate(Page::Configuration, section); break;
+                case alerts::AlertTarget::Content:       navigate(Page::Content, section.isEmpty() ? QStringLiteral("compatibility") : section); break;
                 case alerts::AlertTarget::Diagnostics:   openDiagnostics(); break;
                 case alerts::AlertTarget::Settings:      openApplicationSettings(section); break;
                 case alerts::AlertTarget::None:          break;
@@ -586,6 +588,22 @@ QWidget *MainWindow::makePage(Page page)
             if (configWorkspace_) configWorkspace_->openPluginFile();
         };
         contentWorkspace_->notify = [this](const QString &text) { showToast(text); };
+        connect(&contentWorkspace_->compatibilityService(), &content::compat::CompatibilityService::scanStarted,
+                this, [this] {
+                    if (sounds_) sounds_->playEvent(SoundEvent::CompatScanStart);
+                });
+        connect(&contentWorkspace_->compatibilityService(), &content::compat::CompatibilityService::scanFinished,
+                this, [this](const content::compat::CompatibilityReport &report) {
+                    notifications_.syncCompatibilityReport(report);
+                    if (sounds_) {
+                        if (report.criticalIssueCount() > 0 || report.errorIssueCount() > 0)
+                            sounds_->playEvent(SoundEvent::CompatScanCritical);
+                        else if (report.warningIssueCount() > 0)
+                            sounds_->playEvent(SoundEvent::CompatScanWarning);
+                        else
+                            sounds_->playEvent(SoundEvent::CompatScanClean);
+                    }
+                });
         return contentWorkspace_;
     }
     if (page == Page::Configuration) {
@@ -721,6 +739,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     appTabs->addTab(QStringLiteral("typography"), tr("Typography"), QStringLiteral("typography"));
     appTabs->addTab(QStringLiteral("motion"), tr("Motion & Effects"), QStringLiteral("motion"));
     appTabs->addTab(QStringLiteral("notifications"), tr("Alerts & Notifications"), QStringLiteral("warning"));
+    appTabs->addTab(QStringLiteral("audio"), tr("Sound & Audio"), QStringLiteral("play"));
     appTabs->addTab(QStringLiteral("updates"), tr("Updates"), QStringLiteral("updates"));
     appTabs->setAppearance(theme_);
     outer->addWidget(appTabs);
@@ -750,7 +769,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
             monitoring_.reload();
             showToast(tr("Companion settings saved"));
         },
-        [this] { applyAppearance(); }, [this] { sounds_->settings(); }, [this] { openDiagnostics(); },
+        [this] { applyAppearance(); }, [appTabs] { appTabs->setCurrentId(QStringLiteral("audio"), true); }, [this] { openDiagnostics(); },
         [this] { showAbout(this, [this] { checkForManagerUpdates(); }); }, [appTabs] {
             appTabs->setCurrentId(QStringLiteral("updates"), true);
         }));
@@ -784,6 +803,11 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     notifWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
     stack->addWidget(notifWidget);
 
+    auto *soundWidget = new SoundSettingsPage(*sounds_, theme_, stack);
+    soundSettingsPage_ = soundWidget;
+    soundWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    stack->addWidget(soundWidget);
+
     auto *updatesWidget = new UpdatesPage(manager_, theme_, animationsEnabled(), stack);
     updatesPage_ = updatesWidget;
     updatesWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
@@ -793,7 +817,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("extensions")); };
     stack->addWidget(updatesWidget);
 
-    appTabs->currentChanged = [this, stack, motionWidget, notifWidget](const QString &id) {
+    appTabs->currentChanged = [this, stack, motionWidget, notifWidget, soundWidget](const QString &id) {
         int targetIdx = 0;
         if (id == QStringLiteral("typography")) targetIdx = 1;
         else if (id == QStringLiteral("motion")) {
@@ -802,7 +826,10 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
         } else if (id == QStringLiteral("notifications")) {
             notifWidget->loadFromService();
             targetIdx = 3;
-        } else if (id == QStringLiteral("updates")) targetIdx = 4;
+        } else if (id == QStringLiteral("audio")) {
+            soundWidget->loadFromManager();
+            targetIdx = 4;
+        } else if (id == QStringLiteral("updates")) targetIdx = 5;
         if (auto *target = stack->widget(targetIdx))
             PageTransition::transitionTo(stack, target, animationsEnabled(),
                                          MotionController::Scope::PageTransition,
@@ -810,7 +837,8 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     };
     QString targetTab = QStringLiteral("general");
     if (initialTab == QStringLiteral("updates") || initialTab == QStringLiteral("typography")
-        || initialTab == QStringLiteral("motion") || initialTab == QStringLiteral("notifications"))
+        || initialTab == QStringLiteral("motion") || initialTab == QStringLiteral("notifications")
+        || initialTab == QStringLiteral("audio"))
         targetTab = initialTab;
     appTabs->setCurrentId(targetTab, true);
 
@@ -970,6 +998,7 @@ void MainWindow::applyAppearance()
     if (typographyPage_) typographyPage_->setAppearance(theme_);
     if (motionPage_) motionPage_->setAppearance(theme_);
     if (notificationSettingsPage_) notificationSettingsPage_->setAppearance(theme_);
+    if (soundSettingsPage_) soundSettingsPage_->setAppearance(theme_);
     if (updatesPage_) updatesPage_->setAppearance(theme_, anim);
     if (filesDialog_) theme_.apply(filesDialog_);
     if (notificationBell_) {
