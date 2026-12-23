@@ -24,15 +24,20 @@ public:
     explicit StatusBadge(const QString &text = {}, NoticeTone tone = NoticeTone::Muted, QWidget *parent = nullptr);
     void setBadge(const QString &text, NoticeTone tone);
     void setAppearance(const Theme &theme);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override { return sizeHint(); }
 
 protected:
     void changeEvent(QEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
 
 private:
-    void applyStyle();
+    void applyColorTarget(bool animate);
 
     NoticeTone tone_ = NoticeTone::Muted;
     Theme theme_ = Theme::make(false);
+    QColor currentColor_;
     bool hasText_ = false;
 };
 

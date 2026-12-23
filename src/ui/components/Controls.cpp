@@ -6,9 +6,11 @@
 
 #include <QFrame>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QToolButton>
+
+#include <algorithm>
 
 namespace {
 QColor blend(const QColor &a, const QColor &b, double amount)
@@ -36,22 +38,118 @@ QFrame *panel(const char *style, QWidget *parent)
     return frame;
 }
 
+IconButton::IconButton(const QString &name, const QString &description, const QColor &color, QWidget *parent)
+    : QToolButton(parent), iconName_(name), iconColor_(color)
+{
+    setObjectName(name + QStringLiteral("Button"));
+    setIcon(interfaceIcon(name, color, 18));
+    setIconSize(QSize(18, 18));
+    setToolTip(description);
+    setAccessibleName(description);
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::StrongFocus);
+    setFixedSize(34, 32);
+}
+
+void IconButton::setAppearance(const Theme &theme, const QColor &iconColor)
+{
+    theme_ = theme;
+    const QColor next = iconColor.isValid() ? iconColor : theme.muted;
+    if (iconColor_ != next) {
+        iconColor_ = next;
+        setIcon(interfaceIcon(iconName_, iconColor_, 18));
+    }
+    update();
+}
+
+void IconButton::enterEvent(QEnterEvent *event)
+{
+    QToolButton::enterEvent(event);
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("iconHover"), hoverAmount_, 1.0,
+        MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+        [this](double v) { hoverAmount_ = v; update(); });
+}
+
+void IconButton::leaveEvent(QEvent *event)
+{
+    QToolButton::leaveEvent(event);
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("iconHover"), hoverAmount_, 0.0,
+        MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+        [this](double v) { hoverAmount_ = v; update(); });
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("iconPress"), pressAmount_, 0.0,
+        MotionController::Scope::MicroInteraction, design::motion::pressMs,
+        [this](double v) { pressAmount_ = v; update(); });
+}
+
+void IconButton::mousePressEvent(QMouseEvent *event)
+{
+    QToolButton::mousePressEvent(event);
+    if (event->button() == Qt::LeftButton) {
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("iconPress"), pressAmount_, 1.0,
+            MotionController::Scope::MicroInteraction, design::motion::pressMs,
+            [this](double v) { pressAmount_ = v; update(); });
+    }
+}
+
+void IconButton::mouseReleaseEvent(QMouseEvent *event)
+{
+    QToolButton::mouseReleaseEvent(event);
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("iconPress"), pressAmount_, 0.0,
+        MotionController::Scope::MicroInteraction, design::motion::pressMs,
+        [this](double v) { pressAmount_ = v; update(); });
+}
+
+void IconButton::hideEvent(QHideEvent *event)
+{
+    AnimationEngine::instance().stopForTarget(this);
+    hoverAmount_ = 0.0;
+    pressAmount_ = 0.0;
+    QToolButton::hideEvent(event);
+}
+
+void IconButton::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF bounds = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
+    const double bgStrength = std::max(hoverAmount_, isDown() ? 1.0 : pressAmount_);
+    if (isEnabled() && bgStrength > 0.01) {
+        QColor bg = (isDown() || pressAmount_ > 0.2)
+            ? (theme_.pressed.isValid() ? theme_.pressed : theme_.hover)
+            : theme_.hover;
+        if (objectName() == QLatin1String("closeButton"))
+            bg = theme_.error;
+        bg.setAlphaF(static_cast<float>(std::clamp(bgStrength * 0.85, 0.0, 0.95)));
+        p.setPen(Qt::NoPen);
+        p.setBrush(bg);
+        p.drawRoundedRect(bounds, design::radius::sm, design::radius::sm);
+    }
+    if (hasFocus()) {
+        const QColor focusCol = theme_.focus.isValid() ? theme_.focus : theme_.accent;
+        p.setPen(QPen(focusCol, design::components::focusRingWidth));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(bounds, design::radius::sm, design::radius::sm);
+    }
+    const QSize sz = iconSize();
+    const int x = (width() - sz.width()) / 2;
+    const int y = (height() - sz.height()) / 2;
+    icon().paint(&p, x, y, sz.width(), sz.height(), Qt::AlignCenter,
+                 isEnabled() ? QIcon::Normal : QIcon::Disabled);
+}
+
 QToolButton *iconButton(const QString &name, const QString &description, const QColor &color)
 {
-    auto *button = new QToolButton;
-    button->setObjectName(name + "Button");
-    button->setIcon(interfaceIcon(name, color, 18));
-    button->setIconSize(QSize(18, 18));
-    button->setToolTip(description);
-    button->setAccessibleName(description);
-    button->setCursor(Qt::PointingHandCursor);
-    button->setFocusPolicy(Qt::StrongFocus);
-    button->setFixedSize(34, 32);
-    return button;
+    return new IconButton(name, description, color);
 }
 
 ActionButton::ActionButton(const QString &text, const QString &icon, bool primary)
-    : QPushButton(text), iconName_(icon), primary_(primary)
+    : QPushButton(text), iconName_(icon), primary_(primary),
+      variant_(primary ? Variant::Primary : Variant::Secondary)
 {
     setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
@@ -67,6 +165,7 @@ ActionButton::ActionButton(const QString &text, const QString &icon, bool primar
 
     connect(this, &QPushButton::pressed, this, [this] {
         animateHover(1.0);
+        animatePress(1.0);
         auto &motion = MotionController::instance();
         if (animated_ && motion.shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
             rippleOrigin_ = underMouse() ? mapFromGlobal(QCursor::pos()) : rect().center();
@@ -86,7 +185,10 @@ ActionButton::ActionButton(const QString &text, const QString &icon, bool primar
                 });
         }
     });
-    connect(this, &QPushButton::released, this, [this] { animateHover(underMouse() ? 1.0 : 0.0); });
+    connect(this, &QPushButton::released, this, [this] {
+        animatePress(0.0);
+        animateHover(underMouse() ? 1.0 : 0.0);
+    });
 }
 
 void ActionButton::setAppearance(const Theme &theme, bool animated)
@@ -95,8 +197,10 @@ void ActionButton::setAppearance(const Theme &theme, bool animated)
     animated_ = animated;
     if (!animated_) {
         AnimationEngine::instance().cancel(this, QStringLiteral("ripple"));
+        AnimationEngine::instance().cancel(this, QStringLiteral("btnPress"));
         rippleActive_ = false;
         rippleProgress_ = 0.0;
+        pressAmount_ = 0.0;
         animateHover(underMouse() ? 1.0 : 0.0);
     }
     update();
@@ -104,8 +208,18 @@ void ActionButton::setAppearance(const Theme &theme, bool animated)
 
 void ActionButton::setPrimary(bool primary)
 {
-    if (primary_ == primary) return;
+    if (primary_ == primary && variant_ == (primary ? Variant::Primary : Variant::Secondary))
+        return;
     primary_ = primary;
+    variant_ = primary ? Variant::Primary : Variant::Secondary;
+    update();
+}
+
+void ActionButton::setVariant(Variant variant)
+{
+    if (variant_ == variant) return;
+    variant_ = variant;
+    primary_ = (variant == Variant::Primary);
     update();
 }
 
@@ -126,37 +240,59 @@ void ActionButton::setLoading(bool loading)
 QSize ActionButton::sizeHint() const
 {
     const bool hasIcon = !iconName_.isEmpty() || loading_;
-    return {fontMetrics().horizontalAdvance(text()) + (hasIcon ? 50 : 28), 36};
+    return {fontMetrics().horizontalAdvance(text()) + (hasIcon ? 50 : 28), design::components::buttonHeight};
 }
 
 void ActionButton::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const QColor primaryText = theme_.onAccent.isValid() ? theme_.onAccent : design::readableTextOn(theme_.accent);
+    const bool active = isEnabled() || loading_;
+    const QColor accentBase = variant_ == Variant::Destructive ? theme_.error
+        : (variant_ == Variant::Success ? theme_.success : theme_.accent);
+    const QColor accentHover = variant_ == Variant::Primary ? theme_.hoverAccent : blend(accentBase, QColor("#FFFFFF"), theme_.light ? 0.12 : 0.18);
+    const bool filledVariant = (variant_ == Variant::Primary || variant_ == Variant::Destructive || variant_ == Variant::Success);
+    const QColor primaryText = variant_ == Variant::Primary && theme_.onAccent.isValid()
+        ? theme_.onAccent : design::readableTextOn(accentBase);
     const QColor disabledFg = theme_.disabled.isValid() ? theme_.disabled : theme_.muted;
-    const QColor foreground = (!isEnabled() && !loading_) ? disabledFg
-        : (primary_ ? primaryText : theme_.text);
+    const QColor foreground = !active ? disabledFg
+        : (filledVariant ? primaryText : theme_.text);
+
     QColor fill = theme_.inset;
-    if (isEnabled() || loading_) {
-        fill = primary_ ? blend(theme_.accent, theme_.hoverAccent, hoverAmount_)
-                        : blend(theme_.card, theme_.hover, hoverAmount_);
-        if (isDown())
-            fill = primary_ && theme_.pressed.isValid() ? theme_.pressed : blend(fill, theme_.background, 0.22);
+    if (active) {
+        if (filledVariant) {
+            fill = blend(accentBase, accentHover, hoverAmount_);
+        } else if (variant_ == Variant::Subtle) {
+            QColor base = theme_.card;
+            base.setAlpha(0);
+            fill = AnimationEngine::lerpColor(base, theme_.hover, hoverAmount_);
+        } else {
+            fill = blend(theme_.card, theme_.hover, hoverAmount_);
+        }
+        const double pressMix = isDown() ? 1.0 : pressAmount_;
+        if (pressMix > 0.01) {
+            const QColor pressTarget = (filledVariant && variant_ == Variant::Primary && theme_.pressed.isValid())
+                ? theme_.pressed : blend(fill, theme_.background, 0.24);
+            fill = AnimationEngine::lerpColor(fill, pressTarget, pressMix);
+        }
     }
+
     const QColor focusColor = theme_.focus.isValid() ? theme_.focus : theme_.accent;
     const QColor border = hasFocus() ? focusColor
-        : (primary_ && (isEnabled() || loading_) ? fill : blend(theme_.border, theme_.accent, hoverAmount_ * 0.75));
+        : (filledVariant && active ? fill
+            : (variant_ == Variant::Subtle ? AnimationEngine::lerpColor(QColor(0, 0, 0, 0), theme_.border, hoverAmount_)
+                : blend(theme_.border, theme_.accent, hoverAmount_ * 0.75)));
     painter.setBrush(fill);
     painter.setPen(QPen(border, hasFocus() ? design::components::focusRingWidth : 1.0));
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 8, 8);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), design::radius::md, design::radius::md);
+
     if (rippleActive_) {
         const auto progress = static_cast<qreal>(rippleProgress_);
         QPainterPath boundary;
-        boundary.addRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 8, 8);
+        boundary.addRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), design::radius::md, design::radius::md);
         painter.save();
         painter.setClipPath(boundary);
-        QColor wave = primary_ ? primaryText : theme_.accent;
+        QColor wave = filledVariant ? primaryText : theme_.accent;
         wave.setAlphaF(static_cast<float>((1.0 - progress) * 0.22));
         painter.setBrush(wave);
         painter.setPen(Qt::NoPen);
@@ -195,6 +331,20 @@ void ActionButton::leaveEvent(QEvent *event)
 {
     QPushButton::leaveEvent(event);
     animateHover(0.0);
+    animatePress(0.0);
+}
+
+void ActionButton::mousePressEvent(QMouseEvent *event)
+{
+    QPushButton::mousePressEvent(event);
+    if (event->button() == Qt::LeftButton)
+        animatePress(1.0);
+}
+
+void ActionButton::mouseReleaseEvent(QMouseEvent *event)
+{
+    QPushButton::mouseReleaseEvent(event);
+    animatePress(0.0);
 }
 
 void ActionButton::showEvent(QShowEvent *event)
@@ -218,17 +368,28 @@ void ActionButton::animateHover(double target)
     AnimationEngine::instance().animateScalar(
         this, QStringLiteral("hover"), hoverAmount_, target,
         MotionController::Scope::MicroInteraction, design::motion::hoverMs,
-        [this](double v) {
-            hoverAmount_ = v;
-            update();
-        });
+        [this](double v) { hoverAmount_ = v; update(); });
+}
+
+void ActionButton::animatePress(double target)
+{
+    if (!animated_) {
+        AnimationEngine::instance().cancel(this, QStringLiteral("btnPress"));
+        pressAmount_ = target;
+        update();
+        return;
+    }
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("btnPress"), pressAmount_, target,
+        MotionController::Scope::MicroInteraction, design::motion::button().durationMs,
+        [this](double v) { pressAmount_ = v; update(); });
 }
 
 void ActionButton::hideEvent(QHideEvent *event)
 {
-    AnimationEngine::instance().cancel(this, QStringLiteral("hover"));
-    AnimationEngine::instance().cancel(this, QStringLiteral("ripple"));
+    AnimationEngine::instance().stopForTarget(this);
     hoverAmount_ = 0.0;
+    pressAmount_ = 0.0;
     rippleActive_ = false;
     rippleProgress_ = 0.0;
     spinner_.stop();
@@ -244,18 +405,6 @@ ToggleSwitch::ToggleSwitch(bool checked, QWidget *parent)
     setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    thumb_.setDuration(design::motion::toggleMs);
-    thumb_.setEasingCurve(design::motion::standardEase);
-    connect(&thumb_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
-        position_ = v.toDouble();
-        update();
-    });
-    hover_.setDuration(design::motion::hoverMs);
-    hover_.setEasingCurve(design::motion::standardEase);
-    connect(&hover_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
-        hoverAmount_ = v.toDouble();
-        update();
-    });
     connect(this, &QAbstractButton::toggled, this, [this](bool on) {
         animateThumb(on ? 1.0 : 0.0);
     });
@@ -279,52 +428,62 @@ void ToggleSwitch::nextCheckState()
 
 void ToggleSwitch::animateThumb(double target)
 {
-    thumb_.stop();
-    auto &motion = MotionController::instance();
-    const int dur = motion.effectiveDuration(design::motion::toggleMs, MotionController::Scope::MicroInteraction);
-    if (dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
-        thumb_.setDuration(dur);
-        thumb_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::MicroInteraction));
-        thumb_.setStartValue(position_);
-        thumb_.setEndValue(target);
-        motion.trackAnimation(&thumb_);
-        thumb_.start();
-    } else {
-        position_ = target;
-        update();
-    }
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("toggleThumb"), position_, target,
+        MotionController::Scope::MicroInteraction, design::motion::toggleMs,
+        [this](double v) { position_ = v; update(); });
+}
+
+void ToggleSwitch::animateHover(double target)
+{
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("toggleHover"), hoverAmount_, target,
+        MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+        [this](double v) { hoverAmount_ = v; update(); });
 }
 
 void ToggleSwitch::enterEvent(QEnterEvent *event)
 {
     QAbstractButton::enterEvent(event);
-    auto &motion = MotionController::instance();
-    const int dur = motion.effectiveDuration(design::motion::hoverMs, MotionController::Scope::MicroInteraction);
-    if (dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
-        hover_.stop();
-        hover_.setDuration(dur);
-        hover_.setStartValue(hoverAmount_);
-        hover_.setEndValue(1.0);
-        motion.trackAnimation(&hover_);
-        hover_.start();
-    } else {
-        hoverAmount_ = 1.0;
-        update();
-    }
+    animateHover(1.0);
 }
 
 void ToggleSwitch::leaveEvent(QEvent *event)
 {
     QAbstractButton::leaveEvent(event);
-    hover_.stop();
-    hoverAmount_ = 0.0;
-    update();
+    animateHover(0.0);
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("togglePress"), pressAmount_, 0.0,
+        MotionController::Scope::MicroInteraction, design::motion::pressMs,
+        [this](double v) { pressAmount_ = v; update(); });
+}
+
+void ToggleSwitch::mousePressEvent(QMouseEvent *event)
+{
+    QAbstractButton::mousePressEvent(event);
+    if (event->button() == Qt::LeftButton) {
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("togglePress"), pressAmount_, 1.0,
+            MotionController::Scope::MicroInteraction, design::motion::pressMs,
+            [this](double v) { pressAmount_ = v; update(); });
+    }
+}
+
+void ToggleSwitch::mouseReleaseEvent(QMouseEvent *event)
+{
+    QAbstractButton::mouseReleaseEvent(event);
+    AnimationEngine::instance().animateScalar(
+        this, QStringLiteral("togglePress"), pressAmount_, 0.0,
+        MotionController::Scope::MicroInteraction, design::motion::pressMs,
+        [this](double v) { pressAmount_ = v; update(); });
 }
 
 void ToggleSwitch::hideEvent(QHideEvent *event)
 {
-    thumb_.stop();
-    hover_.stop();
+    AnimationEngine::instance().stopForTarget(this);
+    position_ = isChecked() ? 1.0 : 0.0;
+    hoverAmount_ = 0.0;
+    pressAmount_ = 0.0;
     QAbstractButton::hideEvent(event);
 }
 
@@ -338,24 +497,28 @@ void ToggleSwitch::paintEvent(QPaintEvent *)
     const QColor offTrack = blend(theme_.inset, theme_.hover, hoverAmount_);
     const QColor onTrack = blend(theme_.accent, theme_.hoverAccent, hoverAmount_ * 0.5);
     QColor trackColor = isEnabled() ? blend(offTrack, onTrack, position_) : theme_.inset;
-    QColor borderColor = hasFocus() ? theme_.accent
+    const QColor focusCol = theme_.focus.isValid() ? theme_.focus : theme_.accent;
+    QColor borderColor = hasFocus() ? focusCol
         : blend(theme_.border, theme_.accent, std::max(position_, hoverAmount_ * 0.7));
 
-    p.setPen(QPen(borderColor, hasFocus() ? 1.8 : 1.0));
+    p.setPen(QPen(borderColor, hasFocus() ? design::components::focusRingWidth : 1.0));
     p.setBrush(trackColor);
     p.drawRoundedRect(track, r, r);
 
-    const double knobDia = track.height() - 6.0;
+    const double baseKnobDia = track.height() - 6.0;
+    const double stretch = pressAmount_ * 3.0;
+    const double knobW = baseKnobDia + stretch;
     const double minX = track.left() + 3.0;
-    const double maxX = track.right() - knobDia - 3.0;
+    const double maxX = track.right() - knobW - 3.0;
     const double knobX = minX + (maxX - minX) * position_;
-    const QRectF knob(knobX, track.top() + 3.0, knobDia, knobDia);
+    const QRectF knob(knobX, track.top() + 3.0, knobW, baseKnobDia);
 
     p.setPen(Qt::NoPen);
-    QColor knobColor = !isEnabled() ? theme_.muted
+    const QColor disabledFg = theme_.disabled.isValid() ? theme_.disabled : theme_.muted;
+    QColor knobColor = !isEnabled() ? disabledFg
         : (position_ > 0.5 ? (theme_.onAccent.isValid() ? theme_.onAccent : QColor("#FFFFFF")) : theme_.text);
     p.setBrush(knobColor);
-    p.drawEllipse(knob);
+    p.drawRoundedRect(knob, baseKnobDia / 2.0, baseKnobDia / 2.0);
 }
 
 StatusDot::StatusDot(QWidget *parent) : QWidget(parent)
@@ -371,8 +534,25 @@ StatusDot::StatusDot(QWidget *parent) : QWidget(parent)
 
 void StatusDot::setStatus(const QColor &color, bool pulse)
 {
+    const bool colorChanged = (color_ != color);
     color_ = color;
     pulsing_ = pulse;
+
+    if (colorChanged) {
+        if (displayedColor_.isValid() && isVisible()
+            && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().animateColor(
+                this, QStringLiteral("dotColor"), displayedColor_, color_,
+                MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+                [this](const QColor &c) { displayedColor_ = c; update(); });
+        } else {
+            AnimationEngine::instance().cancel(this, QStringLiteral("dotColor"));
+            displayedColor_ = color_;
+        }
+    } else if (!displayedColor_.isValid()) {
+        displayedColor_ = color_;
+    }
+
     auto &motion = MotionController::instance();
     const bool allowPulse = pulse && isVisible() && motion.isMotionEnabled(MotionController::Scope::Decorative);
     if (allowPulse && pulse_.state() != QAbstractAnimation::Running) {
@@ -398,6 +578,8 @@ void StatusDot::showEvent(QShowEvent *event)
 
 void StatusDot::hideEvent(QHideEvent *event)
 {
+    AnimationEngine::instance().cancel(this, QStringLiteral("dotColor"));
+    displayedColor_ = color_;
     pulse_.stop();
     QWidget::hideEvent(event);
 }
@@ -407,12 +589,13 @@ void StatusDot::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
-    auto halo = color_;
+    const QColor active = displayedColor_.isValid() ? displayedColor_ : color_;
+    auto halo = active;
     const double phase = pulse_.state() == QAbstractAnimation::Running
         ? pulse_.currentValue().toDouble() : 0.0;
     halo.setAlphaF(static_cast<float>(0.24 - 0.14 * phase));
     painter.setBrush(halo);
     painter.drawEllipse(QPointF{8, 8}, 6.0 + phase * 2.0, 6.0 + phase * 2.0);
-    painter.setBrush(color_);
+    painter.setBrush(active);
     painter.drawEllipse(QPointF{8, 8}, 3.6, 3.6);
 }

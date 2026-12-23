@@ -9,6 +9,7 @@
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/themes/TypographyManager.hpp"
 #include "ui/components/Artwork.hpp"
+#include "ui/components/ControlFeedback.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/SoundManager.hpp"
 #include "ui/components/WorkspaceKit.hpp"
@@ -580,6 +581,7 @@ void MainWindow::navigate(Page page, const QString &section)
             selected = makePage(page);
             selected->setProperty("pageIndex", idx);
             stack_->addWidget(selected);
+            controls::enhanceTree(selected, theme_);
         }
         const int direction = page >= page_ ? 1 : -1;
         const auto pixels = qreal(stack_->width()) * stack_->height() * devicePixelRatioF() * devicePixelRatioF();

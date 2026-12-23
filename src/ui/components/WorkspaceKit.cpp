@@ -62,10 +62,23 @@ StatusBadge::StatusBadge(const QString &text, NoticeTone tone, QWidget *parent)
     setTextFormat(Qt::PlainText);
     setAlignment(Qt::AlignCenter);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    QFont f = font();
+    f.setPixelSize(11);
+    f.setWeight(QFont::DemiBold);
+    setFont(f);
+    currentColor_ = toneColor(tone_, theme_);
     // Never call setVisible(true) while parentless: Qt on Windows creates a flashing native HWND.
     if (!hasText_)
         hide();
-    applyStyle();
+}
+
+QSize StatusBadge::sizeHint() const
+{
+    if (!hasText_)
+        return {0, 0};
+    const int w = fontMetrics().horizontalAdvance(text()) + 20;
+    const int h = qMax(20, fontMetrics().height() + 6);
+    return {w, h};
 }
 
 void StatusBadge::setBadge(const QString &text, NoticeTone tone)
@@ -74,15 +87,21 @@ void StatusBadge::setBadge(const QString &text, NoticeTone tone)
     if (tone_ == tone && hasText_ == nextHasText && this->text() == text)
         return;
     const bool toneChanged = (tone_ != tone);
+    const bool textChanged = (this->text() != text);
     tone_ = tone;
     hasText_ = nextHasText;
     setText(text);
-    if (!hasText_)
+    if (!hasText_) {
+        AnimationEngine::instance().cancel(this, QStringLiteral("badgeColor"));
         hide();
-    else if (parentWidget())
+    } else if (parentWidget()) {
         setVisible(true);
-    if (toneChanged || styleSheet().isEmpty())
-        applyStyle();
+    }
+    if (toneChanged)
+        applyColorTarget(true);
+    if (textChanged)
+        updateGeometry();
+    update();
 }
 
 void StatusBadge::changeEvent(QEvent *event)
@@ -92,23 +111,57 @@ void StatusBadge::changeEvent(QEvent *event)
         setVisible(hasText_);
 }
 
+void StatusBadge::hideEvent(QHideEvent *event)
+{
+    AnimationEngine::instance().cancel(this, QStringLiteral("badgeColor"));
+    currentColor_ = toneColor(tone_, theme_);
+    QLabel::hideEvent(event);
+}
+
 void StatusBadge::setAppearance(const Theme &theme)
 {
     theme_ = theme;
-    applyStyle();
+    applyColorTarget(false);
 }
 
-void StatusBadge::applyStyle()
+void StatusBadge::applyColorTarget(bool animate)
 {
-    const QColor color = toneColor(tone_, theme_);
-    QColor fill = color;
+    const QColor target = toneColor(tone_, theme_);
+    if (animate && currentColor_.isValid() && isVisible()
+        && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
+        AnimationEngine::instance().animateColor(
+            this, QStringLiteral("badgeColor"), currentColor_, target,
+            MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+            [this](const QColor &c) {
+                currentColor_ = c;
+                update();
+            });
+    } else {
+        AnimationEngine::instance().cancel(this, QStringLiteral("badgeColor"));
+        currentColor_ = target;
+        update();
+    }
+}
+
+void StatusBadge::paintEvent(QPaintEvent *)
+{
+    if (!hasText_)
+        return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor color = currentColor_.isValid() ? currentColor_ : toneColor(tone_, theme_);
     const bool light = theme_.background.lightnessF() > 0.5;
+    QColor fill = color;
     fill.setAlpha(light ? 26 : 34);
     QColor border = color;
-    border.setAlpha(light ? 115 : 130);
-    setStyleSheet(QString("QLabel#statusBadge { background: %1; color: %2; border: 1px solid %3; "
-                          "border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 600; }")
-        .arg(fill.name(QColor::HexArgb), color.name(), border.name(QColor::HexArgb)));
+    border.setAlpha(light ? 115 : 135);
+    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    p.setBrush(fill);
+    p.setPen(QPen(border, 1.0));
+    p.drawRoundedRect(bounds, qMin<qreal>(10.0, bounds.height() / 2.0), qMin<qreal>(10.0, bounds.height() / 2.0));
+    p.setPen(color);
+    p.setFont(font());
+    p.drawText(rect(), Qt::AlignCenter, text());
 }
 
 PageHeader::PageHeader(const QString &title, const QString &subtitle, QWidget *parent) : QFrame(parent)
@@ -751,6 +804,7 @@ InlineNotice::InlineNotice(NoticeTone tone, QWidget *parent) : QFrame(parent), t
 
 void InlineNotice::setNotice(NoticeTone tone, const QString &title, const QString &message)
 {
+    const bool changed = (tone_ != tone || title_->text() != title || message_->text() != message);
     tone_ = tone;
     setProperty("tone", toneName(tone));
     title_->setText(title);
@@ -759,6 +813,13 @@ void InlineNotice::setNotice(NoticeTone tone, const QString &title, const QStrin
     message_->setVisible(!message.isEmpty());
     setAppearance(theme_, false);
     repolish(this);
+    if (changed && isVisible()
+        && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
+        AnimationEngine::instance().fade(this, 0.72, 1.0,
+                                         MotionController::Scope::MicroInteraction,
+                                         design::motion::hoverMs,
+                                         QStringLiteral("noticeFade"));
+    }
 }
 
 void InlineNotice::setActions(const QString &primaryText, std::function<void()> primaryCallback,

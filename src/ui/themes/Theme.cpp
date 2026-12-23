@@ -1,5 +1,6 @@
 #include "ui/themes/Theme.hpp"
 
+#include "ui/components/ControlFeedback.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/themes/TypographyManager.hpp"
 
@@ -275,6 +276,7 @@ void Theme::apply(QWidget *root) const
     root->setProperty("emThemeKey", themeKey);
     if (root->styleSheet() != it.value())
         root->setStyleSheet(it.value());
+    controls::enhanceTree(root, *this);
 }
 
 QIcon interfaceIcon(const QString &name, const QColor &color, int sizePx)
