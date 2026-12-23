@@ -66,6 +66,7 @@ public:
 protected:
     void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     void updateIndicator(bool animate);
@@ -76,7 +77,6 @@ private:
 
     QHBoxLayout *layout_;
     QWidget *indicator_ = nullptr;
-    QPropertyAnimation indicatorAnim_;
     bool indicatorPlaced_ = false;
     QList<TabItem> tabs_;
     QString currentId_;

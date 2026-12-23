@@ -1,10 +1,10 @@
 #include "ui/animations/PageTransition.hpp"
 
-#include "ui/animations/MotionController.hpp"
 #include "ui/themes/DesignTokens.hpp"
 
 #include <QEvent>
 #include <QPainter>
+#include <QStackedWidget>
 
 PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
 {
@@ -20,30 +20,72 @@ PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
     hide();
 }
 
-void PageTransition::play(const QPixmap &outgoing, int direction)
+void PageTransition::play(const QPixmap &outgoing, int direction, MotionController::Scope scope, int distancePx)
 {
     auto &motion = MotionController::instance();
-    if (outgoing.isNull() || !motion.isMotionEnabled(MotionController::Scope::PageTransition)) {
+    if (outgoing.isNull() || !motion.isMotionEnabled(scope)) {
         finish();
         return;
     }
     const auto profile = design::motion::pageTransition();
-    const int duration = motion.effectiveDuration(profile.durationMs, MotionController::Scope::PageTransition);
+    const int duration = motion.effectiveDuration(profile.durationMs, scope);
     if (duration <= 0) {
         finish();
         return;
     }
     animation_.stop();
     animation_.setDuration(duration);
-    animation_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::PageTransition));
+    animation_.setEasingCurve(motion.effectiveEasing(scope));
     frame_ = outgoing;
     direction_ = direction >= 0 ? 1 : -1;
+    distancePx_ = qMax(0, distancePx);
     frameTimer_.invalidate();
     setGeometry(parentWidget()->rect());
     raise();
     show();
     motion.trackAnimation(&animation_);
     animation_.start();
+}
+
+void PageTransition::transitionTo(QStackedWidget *stack, QWidget *target, bool animated,
+                                  MotionController::Scope scope, int distancePx)
+{
+    if (!stack || !target)
+        return;
+    QWidget *previous = stack->currentWidget();
+    if (previous == target)
+        return;
+
+    auto *overlay = static_cast<PageTransition *>(
+        stack->findChild<QWidget *>(QStringLiteral("workspaceTabTransition"), Qt::FindDirectChildrenOnly));
+    if (overlay)
+        overlay->finish();
+
+    const int prevIdx = stack->indexOf(previous);
+    const int nextIdx = stack->indexOf(target);
+    const int direction = (prevIdx >= 0 && nextIdx >= 0 && nextIdx < prevIdx) ? -1 : 1;
+
+    auto &motion = MotionController::instance();
+    const qreal dpr = stack->devicePixelRatioF();
+    const qreal pixels = qreal(stack->width()) * stack->height() * dpr * dpr;
+    const bool canAnimate = animated && previous && stack->isVisible() && !stack->window()->isMinimized()
+        && motion.isMotionEnabled(scope)
+        && motion.effectiveDuration(design::motion::workspaceTab().durationMs, scope) > 0
+        && pixels > 0 && pixels <= 4500000.0;
+
+    QPixmap outgoing;
+    if (canAnimate) {
+        outgoing = stack->grab();
+        if (!overlay) {
+            overlay = new PageTransition(stack);
+            overlay->setObjectName(QStringLiteral("workspaceTabTransition"));
+        }
+    }
+
+    stack->setCurrentWidget(target);
+
+    if (canAnimate && overlay && !outgoing.isNull())
+        overlay->play(outgoing, direction, scope, distancePx);
 }
 
 void PageTransition::finish()
@@ -75,6 +117,8 @@ void PageTransition::paintEvent(QPaintEvent *)
     QPainter painter(this);
     // Keep the overlay translucent so the themed incoming page shows smoothly underneath the fading outgoing frame.
     painter.setOpacity(1.0 - progress);
-    const double offset = (MotionController::instance().effectiveQuality() == MotionQuality::Reduced) ? 0.0 : (-20.0 * direction_ * progress);
+    const double dist = static_cast<double>(distancePx_);
+    const double offset = (MotionController::instance().effectiveQuality() == MotionQuality::Reduced)
+        ? 0.0 : (-dist * direction_ * progress);
     painter.drawPixmap(QPointF(offset, 0.0), frame_);
 }

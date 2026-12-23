@@ -1,6 +1,8 @@
 #include "ui/pages/WorldsWorkspace.hpp"
 #include "server/ServerManager.hpp"
 #include "services/Maintenance.hpp"
+#include "ui/animations/PageTransition.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/MaintenancePage.hpp"
@@ -119,14 +121,16 @@ void WorldsWorkspace::ensureSection(const QString &id)
 void WorldsWorkspace::switchTab(const QString &id)
 {
     ensureSection(id);
+    QWidget *target = worlds_;
     if (id == "backups" && backups_)
-        stack_->setCurrentWidget(backups_);
+        target = backups_;
     else if (id == "scheduler" && scheduler_)
-        stack_->setCurrentWidget(scheduler_);
+        target = scheduler_;
     else if (id == "recovery")
-        stack_->setCurrentWidget(recovery_);
-    else if (worlds_)
-        stack_->setCurrentWidget(worlds_);
+        target = recovery_;
+    if (target)
+        PageTransition::transitionTo(stack_, target, animated_, MotionController::Scope::PageTransition,
+                                     design::motion::workspaceTab().distancePx);
     updateContext();
 }
 

@@ -1,6 +1,8 @@
 #include "ui/pages/ContentWorkspace.hpp"
 #include "server/ServerManager.hpp"
 #include "services/Diagnostics.hpp"
+#include "ui/animations/PageTransition.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/ContentPage.hpp"
@@ -468,14 +470,15 @@ void ContentWorkspace::switchTab(const QString &id)
     importBar_->hide();
     tabs_->show();
     ensureSection(id);
+    QWidget *target = extensions_;
     if (id == "marketplace")
-        stack_->setCurrentWidget(marketplaceHost_);
+        target = marketplaceHost_;
     else if (id == "plugins" && plugins_)
-        stack_->setCurrentWidget(plugins_);
+        target = plugins_;
     else if (id == "addons" && addons_)
-        stack_->setCurrentWidget(addons_);
-    else
-        stack_->setCurrentWidget(extensions_);
+        target = addons_;
+    PageTransition::transitionTo(stack_, target, animated_, MotionController::Scope::PageTransition,
+                                 design::motion::workspaceTab().distancePx);
     refreshExtensionStates();
     updateContext();
 }
@@ -486,7 +489,8 @@ void ContentWorkspace::openSection(const QString &section)
         tabs_->hide();
         importBar_->show();
         ensureSection("import");
-        stack_->setCurrentWidget(importHost_);
+        PageTransition::transitionTo(stack_, importHost_, animated_, MotionController::Scope::PageTransition,
+                                     design::motion::workspaceTab().distancePx);
         refreshExtensionStates();
         updateContext();
         return;

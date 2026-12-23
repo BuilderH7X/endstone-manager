@@ -2,7 +2,6 @@
 
 #include "ui/themes/Theme.hpp"
 
-#include <QPropertyAnimation>
 #include <QWidget>
 #include <array>
 #include <functional>
@@ -45,19 +44,23 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
+    void applySidebarWidth(int w);
+    void syncCollapseControls(bool expanded);
+
     bool expanded_ = true, animated_ = true, indicatorPlaced_ = false;
     Page selected_ = Page::Dashboard;
     Theme theme_ = Theme::make(false);
-    QWidget *contents_, *indicator_;
+    QWidget *contents_ = nullptr;
+    QWidget *indicator_ = nullptr;
     QFrame *serverCard_ = nullptr;
     QWidget *serverTextGroup_ = nullptr;
     QLabel *workspaceLabel_ = nullptr, *quickSwitchLabel_ = nullptr;
-    ArtworkBackdrop *artwork_;
-    QToolButton *toggle_, *switcher_;
+    ArtworkBackdrop *artwork_ = nullptr;
+    QToolButton *toggle_ = nullptr, *switcher_ = nullptr;
     QPushButton *settingsButton_ = nullptr;
-    QLabel *serverIcon_, *serverName_, *serverStatus_;
+    QLabel *serverIcon_ = nullptr, *serverName_ = nullptr, *serverStatus_ = nullptr;
     std::array<QToolButton *, static_cast<int>(Page::Count)> buttons_{};
-    QPropertyAnimation widthAnimation_, indicatorAnimation_;
 };

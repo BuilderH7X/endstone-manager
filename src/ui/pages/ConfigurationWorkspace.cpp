@@ -4,6 +4,8 @@
 #include "server/ServerManager.hpp"
 #include "services/NetworkDoctor.hpp"
 #include "services/OptimizerIntegration.hpp"
+#include "ui/animations/PageTransition.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/SoundManager.hpp"
 #include "ui/components/WorkspaceKit.hpp"
@@ -892,12 +894,15 @@ void ConfigurationWorkspace::ensureSection(const QString &id)
 void ConfigurationWorkspace::switchTab(const QString &id)
 {
     ensureSection(id);
-    if (id == QLatin1String("gameplay") && gameplayScroll_) stack_->setCurrentWidget(gameplayScroll_);
-    else if (id == QLatin1String("network") && networkScroll_) stack_->setCurrentWidget(networkScroll_);
-    else if (id == QLatin1String("performance") && performanceScroll_) stack_->setCurrentWidget(performanceScroll_);
-    else if (id == QLatin1String("gamerules") && gamerules_) stack_->setCurrentWidget(gamerules_);
-    else if (id == QLatin1String("advanced") && advancedHost_) stack_->setCurrentWidget(advancedHost_);
-    else if (generalScroll_) stack_->setCurrentWidget(generalScroll_);
+    QWidget *target = generalScroll_;
+    if (id == QLatin1String("gameplay") && gameplayScroll_) target = gameplayScroll_;
+    else if (id == QLatin1String("network") && networkScroll_) target = networkScroll_;
+    else if (id == QLatin1String("performance") && performanceScroll_) target = performanceScroll_;
+    else if (id == QLatin1String("gamerules") && gamerules_) target = gamerules_;
+    else if (id == QLatin1String("advanced") && advancedHost_) target = advancedHost_;
+    if (target)
+        PageTransition::transitionTo(stack_, target, animated_, MotionController::Scope::PageTransition,
+                                     design::motion::workspaceTab().distancePx);
 
     syncControlsFromDraft();
     syncRawEditorFromDraft();

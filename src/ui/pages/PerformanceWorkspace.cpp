@@ -4,6 +4,8 @@
 #include "monitoring/MonitoringService.hpp"
 #include "server/ServerManager.hpp"
 #include "services/OptimizerIntegration.hpp"
+#include "ui/animations/PageTransition.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/PerformanceGraph.hpp"
 #include "ui/components/WorkspaceKit.hpp"
@@ -494,16 +496,17 @@ void PerformanceWorkspace::ensureSection(const QString &id)
 void PerformanceWorkspace::switchTab(const QString &id)
 {
     ensureSection(id);
+    QWidget *target = overview_;
     if (id == "metrics" && liveMetrics_)
-        stack_->setCurrentWidget(liveMetrics_);
+        target = liveMetrics_;
     else if (id == "optimization" && optimization_)
-        stack_->setCurrentWidget(optimization_);
+        target = optimization_;
     else if (id == "multicore")
-        stack_->setCurrentWidget(multicore_);
+        target = multicore_;
     else if (id == "benchmarks")
-        stack_->setCurrentWidget(benchmarks_);
-    else
-        stack_->setCurrentWidget(overview_);
+        target = benchmarks_;
+    PageTransition::transitionTo(stack_, target, animated_, MotionController::Scope::PageTransition,
+                                 design::motion::workspaceTab().distancePx);
 
     syncMulticoreTimer();
     refreshOverview();

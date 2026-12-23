@@ -6,11 +6,11 @@
 | --- | --- | --- | --- | :---: | --- | --- |
 | **6.1 Shell** | `MainWindow` startup / appearance | `src/ui/MainWindow.cpp` | Fade/settle, zero grey flash | 1 / 3 | `IMPLEMENTED AND VERIFIED` (palette sync) | `phase24` |
 | **6.1 Shell** | `PageTransition` | `src/ui/animations/PageTransition.cpp` | Slide + fade, safe cancel, background fill | 1 / 3 | `IMPLEMENTED AND VERIFIED` | `phase24` |
-| **6.1 Shell** | `Sidebar` collapse/expand | `src/ui/components/Sidebar.cpp` | Width + compact transition | 3 | `EXISTING (PRE-STAGE 1)` | `phase21` |
-| **6.1 Shell** | `Sidebar` active indicator | `src/ui/components/Sidebar.cpp` | Sliding selection pill | 3 | `EXISTING (PRE-STAGE 1)` | `phase21` |
-| **6.2 Navigation** | `NavigationButton` hover/press | `src/ui/components/Sidebar.cpp` | Hover tint + press feedback | 3 | `EXISTING (PRE-STAGE 1)` | `phase21` |
-| **6.2 Navigation** | `SectionTabs` active bar | `src/ui/components/WorkspaceKit.cpp` | Sliding underline indicator | 3 | `EXISTING (PRE-STAGE 1)` | `phase21` |
-| **6.2 Navigation** | Tab content swap | `src/ui/pages/*Workspace.cpp` | Crossfade/slide via `AnimationEngine` | 3 | `PLANNED` | — |
+| **6.1 Shell** | `Sidebar` collapse/expand | `src/ui/components/Sidebar.cpp` | Width transition (`AnimationEngine`), smooth icon centering & label fade, mid-flight interrupt | 3 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase1`, `phase21`, `phase26` |
+| **6.1 Shell** | `Sidebar` active indicator (`SidebarIndicator`) | `src/ui/components/Sidebar.cpp` | Custom-painted pill + `3 px` edge bar, RTL-aware, animated geometry | 3 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase1`, `phase21`, `phase26` |
+| **6.2 Navigation** | `NavigationButton` hover/press/focus/text | `src/ui/components/Sidebar.cpp` | `navHover`, `navPress`, `navText` interpolation, semantic `focus` ring, expand opacity | 3 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase21`, `phase26` |
+| **6.2 Navigation** | `SectionTabs` active bar (`TabIndicatorBar`) | `src/ui/components/WorkspaceKit.cpp` | Custom-painted pill, animated `tabIndicatorGeo`, dynamic visibility & RTL | 3 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase1`, `phase21`, `phase26` |
+| **6.2 Navigation** | Workspace tab content swap | `src/ui/animations/PageTransition.cpp`, `*Workspace.cpp`, `MainWindow.cpp` | Interrupt-safe directional crossfade via `PageTransition::transitionTo` | 3 | `IMPLEMENTED AND VERIFIED` (`PageTransition`) | `phase26` |
 | **6.3 Controls** | `ActionButton` | `src/ui/components/Controls.cpp` | Hover color, press ripple, loading spinner | 1 / 4 | `IMPLEMENTED AND VERIFIED` (`AnimationEngine`) | `phase24` |
 | **6.3 Controls** | `ToggleSwitch` | `src/ui/components/Controls.cpp` | Thumb slide + hover tint | 4 | `EXISTING (PRE-STAGE 1)` | `phase21` |
 | **6.3 Controls** | `QToolButton` / `iconButton` | `src/ui/components/Controls.cpp` | Hover/press/focus color | 4 | `PLANNED` | — |

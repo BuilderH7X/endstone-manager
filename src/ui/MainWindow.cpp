@@ -740,13 +740,17 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("extensions")); };
     stack->addWidget(updatesWidget);
 
-    appTabs->currentChanged = [stack, motionWidget](const QString &id) {
-        if (id == QStringLiteral("typography")) stack->setCurrentIndex(1);
+    appTabs->currentChanged = [this, stack, motionWidget](const QString &id) {
+        int targetIdx = 0;
+        if (id == QStringLiteral("typography")) targetIdx = 1;
         else if (id == QStringLiteral("motion")) {
             motionWidget->refreshStats();
-            stack->setCurrentIndex(2);
-        } else if (id == QStringLiteral("updates")) stack->setCurrentIndex(3);
-        else stack->setCurrentIndex(0);
+            targetIdx = 2;
+        } else if (id == QStringLiteral("updates")) targetIdx = 3;
+        if (auto *target = stack->widget(targetIdx))
+            PageTransition::transitionTo(stack, target, animationsEnabled(),
+                                         MotionController::Scope::PageTransition,
+                                         design::motion::workspaceTab().distancePx);
     };
     QString targetTab = QStringLiteral("general");
     if (initialTab == QStringLiteral("updates") || initialTab == QStringLiteral("typography") || initialTab == QStringLiteral("motion"))

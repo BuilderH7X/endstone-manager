@@ -121,6 +121,10 @@ inline constexpr Profile pageTransition() { return {pageTransitionMs, standardEa
 inline constexpr Profile dialog() { return {dialogOpenMs, emphasisEase, 12, 0.0, 0.92, 1.0}; }
 inline constexpr Profile toast() { return {toastMs, standardEase, 16, 0.0, 0.0, 1.0}; }
 inline constexpr Profile expandable() { return {expandableMs, standardEase, 0, 0.0, 1.0, 1.0}; }
+inline constexpr Profile navigationHover() { return {hoverMs, standardEase, 0, 0.0, 1.0, 1.0}; }
+inline constexpr Profile sidebarToggle() { return {sidebarWidthMs, QEasingCurve::InOutCubic, 0, 0.0, 1.0, 1.0}; }
+inline constexpr Profile tabIndicator() { return {tabIndicatorMs, standardEase, 0, 0.0, 1.0, 1.0}; }
+inline constexpr Profile workspaceTab() { return {pageTransitionMs, standardEase, 14, 0.0, 1.0, 0.0}; }
 } // namespace motion
 
 struct AccentPreset {

@@ -166,7 +166,36 @@ void PageHeader::setAppearance(const Theme &theme)
     badge_->setAppearance(theme);
 }
 
-SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent), indicatorAnim_(nullptr)
+class TabIndicatorBar final : public QWidget {
+public:
+    explicit TabIndicatorBar(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFixedHeight(3);
+    }
+
+    void setColor(const QColor &color)
+    {
+        if (color_ == color) return;
+        color_ = color;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(color_.isValid() ? color_ : QColor(139, 92, 246));
+        p.drawRoundedRect(QRectF(rect()), 1.5, 1.5);
+    }
+
+private:
+    QColor color_;
+};
+
+SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent)
 {
     setObjectName("sectionTabsBar");
     setFocusPolicy(Qt::StrongFocus);
@@ -175,14 +204,8 @@ SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent), indicatorAnim_(null
     layout_->setSpacing(6);
     layout_->addStretch();
 
-    indicator_ = new QWidget(this);
-    indicator_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    indicator_->setFixedHeight(3);
+    indicator_ = new TabIndicatorBar(this);
     indicator_->hide();
-    indicatorAnim_.setTargetObject(indicator_);
-    indicatorAnim_.setPropertyName("geometry");
-    indicatorAnim_.setDuration(design::motion::tabIndicatorMs);
-    indicatorAnim_.setEasingCurve(design::motion::standardEase);
 }
 
 int SectionTabs::addTab(const QString &id, const QString &title, const QString &icon, const QString &tooltip)
@@ -246,22 +269,31 @@ void SectionTabs::updateIndicator(bool animate)
         indicator_->hide();
         return;
     }
-    indicator_->setStyleSheet(QStringLiteral("background: %1; border-radius: 1px;").arg(theme_.accent.name()));
+    static_cast<TabIndicatorBar *>(indicator_)->setColor(theme_.accent);
     const QRect btnRect = activeBtn->geometry();
     const QRect target(btnRect.left() + 8, btnRect.bottom() + 2, qMax(12, btnRect.width() - 16), 3);
     indicator_->show();
     indicator_->raise();
-    indicatorAnim_.stop();
+    auto &engine = AnimationEngine::instance();
     auto &motion = MotionController::instance();
-    const int dur = motion.effectiveDuration(design::motion::tabIndicatorMs, MotionController::Scope::TabIndicator);
+    const int dur = motion.effectiveDuration(design::motion::tabIndicator().durationMs, MotionController::Scope::TabIndicator);
     if (animate && indicatorPlaced_ && dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::TabIndicator)) {
-        indicatorAnim_.setDuration(dur);
-        indicatorAnim_.setEasingCurve(motion.effectiveEasing(MotionController::Scope::TabIndicator));
-        indicatorAnim_.setStartValue(indicator_->geometry());
-        indicatorAnim_.setEndValue(target);
-        motion.trackAnimation(&indicatorAnim_);
-        indicatorAnim_.start();
+        const QRect start = indicator_->geometry();
+        if (start != target) {
+            engine.animateScalar(
+                indicator_, QStringLiteral("tabIndicatorGeo"), 0.0, 1.0,
+                MotionController::Scope::TabIndicator, dur,
+                [this, start, target](double t) {
+                    indicator_->setGeometry(
+                        qRound(start.x() + (target.x() - start.x()) * t),
+                        qRound(start.y() + (target.y() - start.y()) * t),
+                        qRound(start.width() + (target.width() - start.width()) * t),
+                        qRound(start.height() + (target.height() - start.height()) * t));
+                },
+                [this, target] { indicator_->setGeometry(target); });
+        }
     } else {
+        engine.cancel(indicator_, QStringLiteral("tabIndicatorGeo"));
         indicator_->setGeometry(target);
     }
     indicatorPlaced_ = true;
@@ -271,6 +303,13 @@ void SectionTabs::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     updateIndicator(false);
+}
+
+void SectionTabs::hideEvent(QHideEvent *event)
+{
+    if (indicator_)
+        AnimationEngine::instance().cancel(indicator_, QStringLiteral("tabIndicatorGeo"));
+    QWidget::hideEvent(event);
 }
 
 void SectionTabs::setTabVisible(const QString &id, bool visible)
