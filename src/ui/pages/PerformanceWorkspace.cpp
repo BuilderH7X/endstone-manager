@@ -895,6 +895,8 @@ void PerformanceWorkspace::setAppearance(const Theme &theme, bool animated)
     if (healthNotice_) healthNotice_->setAppearance(theme, animated);
     if (telemetryNotice_) telemetryNotice_->setAppearance(theme, animated);
     if (overviewCard_) overviewCard_->setAppearance(theme);
+    if (auto *graphCard = static_cast<ContentCard *>(findChild<QFrame *>(QStringLiteral("performanceOverviewGraphCard"))))
+        graphCard->setAppearance(theme);
     if (optimizerCard_) optimizerCard_->setAppearance(theme);
     if (stagesCard_) stagesCard_->setAppearance(theme);
     if (incidentsCard_) incidentsCard_->setAppearance(theme);

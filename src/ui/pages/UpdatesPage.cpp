@@ -3,9 +3,13 @@
 #include "server/ServerProcess.hpp"
 #include "services/LipManager.hpp"
 #include "services/ReleaseNotesSanitizer.hpp"
+#include "ui/components/ControlFeedback.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/animations/DialogTransition.hpp"
 #include "ui/animations/MotionController.hpp"
+#include "ui/animations/PageTransition.hpp"
 #include "ui/components/WorkspaceKit.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "ui/pages/WhatsNewDialog.hpp"
 
 #include <QCheckBox>
@@ -18,7 +22,6 @@
 #include <QElapsedTimer>
 #include <QLocale>
 #include <QMessageBox>
-#include <QPropertyAnimation>
 #include <QTimer>
 #include <memory>
 #include <QHBoxLayout>
@@ -390,19 +393,23 @@ UpdatesPage::UpdatesPage(ServerManager &servers, const Theme &theme, bool animat
     connect(prefCacheLimitSpin_, qOverload<int>(&QSpinBox::valueChanged), this, savePrefsFromUi);
 
     tabs_->currentChanged = [this](const QString &id) {
+        int idx = 0;
         if (id == QStringLiteral("overview")) {
-            stack_->setCurrentIndex(0);
+            idx = 0;
             rebuildOverviewCards();
         } else if (id == QStringLiteral("releases")) {
-            stack_->setCurrentIndex(1);
+            idx = 1;
             rebuildReleaseHistory();
         } else if (id == QStringLiteral("history")) {
-            stack_->setCurrentIndex(2);
+            idx = 2;
             rebuildOperationLog();
         } else if (id == QStringLiteral("preferences")) {
-            stack_->setCurrentIndex(3);
+            idx = 3;
             loadPreferencesUi();
         }
+        PageTransition::transitionTo(stack_, stack_->widget(idx), animated_,
+                                     MotionController::Scope::PageTransition,
+                                     design::motion::workspaceTab().distancePx);
     };
 
     connect(checkAllBtn_, &QPushButton::clicked, this, [this] { checkAllUpdates(true); });
@@ -834,6 +841,7 @@ void UpdatesPage::openReleaseNotesModal(const QString &title, const QString &mar
 {
     auto *dlg = new QDialog(this);
     dlg->setObjectName(QStringLiteral("releaseNotesDialog"));
+    dialogs::DialogTransition::attach(dlg, dialogs::Profile::Utility);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowTitle(title);
     dlg->resize(680, 520);
@@ -893,6 +901,7 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
 
     auto *dlg = new QDialog(this);
     dlg->setObjectName(QStringLiteral("managerSelfUpdateDialog"));
+    dialogs::DialogTransition::attach(dlg, dialogs::Profile::Utility);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowTitle(tr("Endstone Manager Update"));
     dlg->resize(660, 520);
@@ -926,8 +935,8 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
             .arg(theme_.inset.name(), (error ? theme_.error : theme_.accent).name()));
     };
     paintProgress(false);
+    controls::attachSmoothProgress(progress, theme_);
     lay->addWidget(progress);
-    auto *animation = new QPropertyAnimation(progress, "value", dlg);
     auto *status = label({}, "caption", dlg);
     status->setObjectName(QStringLiteral("managerUpdateStatus"));
     status->setWordWrap(true);
@@ -980,8 +989,7 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
         auto verifiedPath = std::make_shared<QString>();
         using Phase = updates::SelfUpdateController::DownloadPhase;
         connect(&selfUpdater_, &updates::SelfUpdateController::downloadPhaseChanged, dlg,
-            [this, status, cancel, clock, progress, animation, paintProgress](Phase phase) {
-                animation->stop();
+            [this, status, cancel, clock, progress, paintProgress](Phase phase) {
                 paintProgress(false);
                 cancel->setEnabled(phase != Phase::Verifying);
                 const bool indeterminate = phase == Phase::Preparing && animated_
@@ -994,20 +1002,9 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
                     : phase == Phase::Verifying ? tr("Verifying package integrity and preparing installation…") : tr("Downloading update…"));
             });
         connect(&selfUpdater_, &updates::SelfUpdateController::downloadProgress, dlg,
-            [this, status, progress, animation, clock](qint64 received, qint64 total) {
+            [status, progress, clock](qint64 received, qint64 total) {
                 const int value = total > 0 ? int(qMin(received, total) * 1000 / total) : 0;
-                auto &motion = MotionController::instance();
-                const int duration = motion.effectiveDuration(130, MotionController::Scope::MicroInteraction);
-                animation->stop();
-                if (animated_ && duration > 0 && motion.shouldAnimateWidget(progress, MotionController::Scope::MicroInteraction)) {
-                    animation->setDuration(duration);
-                    animation->setStartValue(progress->value());
-                    animation->setEndValue(value);
-                    motion.trackAnimation(animation);
-                    animation->start();
-                } else {
-                    progress->setValue(value);
-                }
+                progress->setValue(value);
                 const qint64 elapsed = clock->isValid() ? clock->elapsed() : 0;
                 const qint64 speed = elapsed > 0 ? received * 1000 / elapsed : 0;
                 const QString eta = speed > 0 && total > 0
@@ -1019,7 +1016,6 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
             });
         connect(&selfUpdater_, &updates::SelfUpdateController::stageCompleted, dlg,
             [=, this](bool ok, const QString &path, const QString &message) {
-                animation->stop();
                 *verifiedPath = ok ? path : QString{};
                 const bool cancelled = !ok && selfUpdater_.wasCancelled();
                 progress->setRange(0, 1000);
@@ -1107,6 +1103,7 @@ void UpdatesPage::openRuntimeUpdateReviewDialog(const QString &serverId)
 
     auto *dlg = new QDialog(this);
     dlg->setObjectName(QStringLiteral("runtimeUpdateReviewDialog"));
+    dialogs::DialogTransition::attach(dlg, dialogs::Profile::Utility);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowTitle(tr("Runtime Update Review — %1").arg(plan.serverName));
     dlg->resize(680, 560);
@@ -1197,6 +1194,7 @@ void UpdatesPage::openRuntimeRollbackDialog(const QString &serverId)
     const auto rec = updates::loadRuntimeRollbackRecord(serverId, QString{});
     auto *dlg = new QDialog(this);
     dlg->setObjectName(QStringLiteral("runtimeRollbackDialog"));
+    dialogs::DialogTransition::attach(dlg, dialogs::Profile::Confirmation);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowTitle(tr("Rollback Server Runtime"));
     dlg->resize(520, 320);

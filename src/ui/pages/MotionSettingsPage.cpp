@@ -1,5 +1,6 @@
 #include "ui/pages/MotionSettingsPage.hpp"
 
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 
@@ -241,6 +242,31 @@ void MotionSettingsPage::applyFromControls()
     p.chartsAndCounters = chartsAndCounters_->isChecked();
     p.decorativeEffects = decorativeEffects_->isChecked();
     MotionController::instance().setPreferences(p, true);
+    const bool active = p.enabled && p.quality != MotionQuality::Off
+        && MotionController::instance().effectiveQuality() != MotionQuality::Off;
+    if (!active) {
+        AnimationEngine::instance().stopForTarget(this);
+        if (previewDot_) {
+            AnimationEngine::instance().stopForTarget(previewDot_);
+            previewDot_->setStatus(theme_.muted, false);
+        }
+        if (previewToggle_) {
+            AnimationEngine::instance().stopForTarget(previewToggle_);
+            previewToggle_->setAppearance(theme_);
+        }
+        if (previewSkeleton_) {
+            previewSkeleton_->hide();
+            previewSkeleton_->show();
+        }
+    } else {
+        if (previewDot_) previewDot_->setStatus(theme_.accent, true);
+        if (previewSkeleton_) {
+            previewSkeleton_->hide();
+            previewSkeleton_->show();
+        }
+        if (previewBtn_ && isVisible())
+            AnimationEngine::instance().fade(previewBtn_, 0.72, 1.0, MotionController::Scope::MicroInteraction, 150, QStringLiteral("motionPreviewPulse"));
+    }
     refreshStats();
     if (onMotionApplied) onMotionApplied();
 }

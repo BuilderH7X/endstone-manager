@@ -18,13 +18,13 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QFutureWatcher>
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
-#include <QPropertyAnimation>
 #include <QPlainTextEdit>
 #include <QScrollArea>
 #include <QThreadPool>
@@ -204,22 +204,11 @@ public:
 
     void fade(QWidget *target)
     {
-        auto &motion = MotionController::instance();
-        if (!animated_ || !motion.shouldAnimateWidget(target, MotionController::Scope::CardEntrance))
+        if (!animated_ || !target)
             return;
-        const int dur = motion.effectiveDuration(design::motion::cardEntranceMs, MotionController::Scope::CardEntrance);
-        if (dur <= 0)
-            return;
-        const QRect endRect = target->geometry();
-        if (!endRect.isValid())
-            return;
-        auto *animation = new QPropertyAnimation(target, "geometry", target);
-        animation->setDuration(dur);
-        animation->setStartValue(endRect.translated(0, 7));
-        animation->setEndValue(endRect);
-        animation->setEasingCurve(motion.effectiveEasing(MotionController::Scope::CardEntrance));
-        motion.trackAnimation(animation);
-        animation->start(QAbstractAnimation::DeleteWhenStopped);
+        AnimationEngine::instance().slide(target, QPoint(0, 7), true,
+                                          MotionController::Scope::CardEntrance,
+                                          design::motion::cardEntranceMs, QStringLiteral("serverCardIn"));
     }
 
     void retire()
@@ -227,21 +216,14 @@ public:
         removing_ = true;
         setEnabled(false);
         disconnect(&server_, nullptr, this, nullptr);
-        auto &motion = MotionController::instance();
-        const int dur = motion.effectiveDuration(design::motion::expandableMs, MotionController::Scope::CardEntrance);
-        if (!animated_ || dur <= 0 || !motion.shouldAnimateWidget(this, MotionController::Scope::CardEntrance)) {
+        if (!animated_) {
             hide();
             deleteLater();
             return;
         }
-        auto *animation = new QPropertyAnimation(this, "maximumHeight", this);
-        animation->setDuration(dur);
-        animation->setStartValue(qMax(1, height()));
-        animation->setEndValue(0);
-        animation->setEasingCurve(design::motion::exitEase);
-        connect(animation, &QPropertyAnimation::finished, this, &QObject::deleteLater);
-        motion.trackAnimation(animation);
-        animation->start(QAbstractAnimation::DeleteWhenStopped);
+        AnimationEngine::instance().animateHeight(
+            this, qMax(1, height()), 0, false, MotionController::Scope::CardEntrance,
+            design::motion::expandableMs, QStringLiteral("serverCardRetire"), [this] { deleteLater(); });
     }
 
     void refresh()

@@ -4,8 +4,12 @@
 #include "server/ServerManager.hpp"
 #include "services/NetworkDoctor.hpp"
 #include "services/OptimizerIntegration.hpp"
+#include "ui/animations/AnimationEngine.hpp"
+#include "ui/animations/DialogTransition.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/themes/DesignTokens.hpp"
+#include "ui/components/ControlFeedback.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/SoundManager.hpp"
 #include "ui/components/WorkspaceKit.hpp"
@@ -951,8 +955,10 @@ void ConfigurationWorkspace::syncControlsFromDraft()
                 b.errorLabel->setText(err);
                 b.errorLabel->setVisible(!err.isEmpty());
             }
-        } else if (b.errorLabel) {
-            b.errorLabel->hide();
+            controls::setValidationState(b.widget, err.isEmpty() ? QString{} : QStringLiteral("error"));
+        } else {
+            if (b.errorLabel) b.errorLabel->hide();
+            controls::setValidationState(b.widget, {});
         }
     }
 
@@ -1002,7 +1008,15 @@ void ConfigurationWorkspace::updateDirtyBanner()
     auto *srv = manager_.active();
     const bool hasChanges = d && d->hasUnsavedChanges();
     const QString parseErr = d ? d->rawParseError() : QString{};
-    dirtyBar_->setVisible(hasChanges || !parseErr.isEmpty());
+    const bool wasHidden = dirtyBar_->isHidden();
+    const bool shouldShow = hasChanges || !parseErr.isEmpty();
+    dirtyBar_->setVisible(shouldShow);
+    if (shouldShow && wasHidden && isVisible() && animated_
+        && MotionController::instance().shouldAnimateWidget(dirtyBar_, MotionController::Scope::MicroInteraction)) {
+        AnimationEngine::instance().fade(dirtyBar_, 0.0, 1.0, MotionController::Scope::MicroInteraction, 160, QStringLiteral("dirtyBarIn"));
+    }
+    if (rawEditor_)
+        controls::setValidationState(rawEditor_, parseErr.isEmpty() ? QString{} : QStringLiteral("error"));
 
     if (dirtyBar_->isVisible()) {
         const int count = d ? d->dirtyCount(schema_) : 0;
@@ -1224,6 +1238,7 @@ void ConfigurationWorkspace::openReviewAndSaveDialog(bool restartAfterSave)
         manager_.servers(), externalHostingCheck_ && externalHostingCheck_->isChecked(), true);
 
     QDialog dialog(this);
+    dialogs::DialogTransition::attach(&dialog, dialogs::Profile::Confirmation);
     dialog.setWindowTitle(tr("Review configuration changes · %1").arg(srv->definition().name));
     dialog.resize(840, 520);
     auto *layout = new QVBoxLayout(&dialog);
@@ -1333,10 +1348,12 @@ QString ConfigurationWorkspace::executeSaveCommit(const ServerDefinition &server
                                                   bool restartAfterSave)
 {
     savingInProgress_ = true;
+    if (reviewSaveBtn_) reviewSaveBtn_->setLoading(true);
     updateDirtyBanner();
 
     const QString err = content::commitConfig(server, QStringLiteral("server.properties"), original, updated);
     savingInProgress_ = false;
+    if (reviewSaveBtn_) reviewSaveBtn_->setLoading(false);
     if (!err.isEmpty()) {
         updateDirtyBanner();
         return err;
@@ -1414,6 +1431,7 @@ void ConfigurationWorkspace::openPresetPreview(const content::ConfigPreset &pres
     if (!d || !srv) return;
 
     QDialog dialog(this);
+    dialogs::DialogTransition::attach(&dialog, dialogs::Profile::Utility);
     dialog.setWindowTitle(tr("Apply preset: %1").arg(preset.name));
     dialog.resize(620, 420);
     auto *lay = new QVBoxLayout(&dialog);
@@ -1451,6 +1469,7 @@ void ConfigurationWorkspace::resolveDuplicatesDialog()
     if (!d || d->duplicateKeys().isEmpty()) return;
 
     QDialog dialog(this);
+    dialogs::DialogTransition::attach(&dialog, dialogs::Profile::Utility);
     dialog.setWindowTitle(tr("Resolve duplicate keys in server.properties"));
     dialog.resize(620, 380);
     auto *lay = new QVBoxLayout(&dialog);
@@ -1512,6 +1531,7 @@ void ConfigurationWorkspace::openHistoryDialog()
     const auto revisions = content::loadConfigHistory(srv->definition().directory);
 
     QDialog dialog(this);
+    dialogs::DialogTransition::attach(&dialog, dialogs::Profile::Utility);
     dialog.setWindowTitle(tr("Configuration revision history · %1").arg(srv->definition().name));
     dialog.resize(720, 440);
     auto *lay = new QVBoxLayout(&dialog);
@@ -1588,6 +1608,7 @@ void ConfigurationWorkspace::exportSelectedDialog()
     auto *d = activeDraft();
     if (!d) return;
     QDialog dialog(this);
+    dialogs::DialogTransition::attach(&dialog, dialogs::Profile::Utility);
     dialog.setWindowTitle(tr("Export selected settings"));
     dialog.resize(460, 420);
     auto *lay = new QVBoxLayout(&dialog);

@@ -142,10 +142,14 @@ QWidget#confirmation QPlainTextEdit, QLineEdit#serverSearch {
     background: @INSET@;
     border: 1px solid @BORDER@;
     border-radius: 7px;
-    padding: 6px 9px;
+    min-height: 20px;
+    padding: 4px 8px;
 }
 QWidget#confirmation QLineEdit:focus, QWidget#confirmation QSpinBox:focus,
-QWidget#confirmation QPlainTextEdit:focus, QLineEdit#serverSearch:focus { border-color: @ACCENT@; }
+QWidget#confirmation QPlainTextEdit:focus, QLineEdit#serverSearch:focus { border: 1.5px solid @FOCUS@; }
+QWidget#confirmation QLineEdit[validationState="error"], QWidget#confirmation QSpinBox[validationState="error"] { border: 1.5px solid @ERROR@; }
+QWidget#confirmation QLineEdit[validationState="warning"], QWidget#confirmation QSpinBox[validationState="warning"] { border: 1.5px solid @WARNING@; }
+QWidget#confirmation QLineEdit[validationState="valid"], QWidget#confirmation QSpinBox[validationState="valid"] { border: 1.5px solid @SUCCESS@; }
 QWidget#confirmation QProgressBar {
     background: @INSET@;
     border: 1px solid @BORDER@;

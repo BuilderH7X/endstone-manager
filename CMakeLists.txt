@@ -257,7 +257,8 @@ if(BUILD_TESTING)
         tests/Phase22Stage5Redesign.cpp tests/Phase23Stage6ReleaseCandidate.cpp
         tests/Phase24ModernizationStage1.cpp tests/Phase25ModernizationStage2.cpp
         tests/Phase26ModernizationStage3.cpp tests/Phase27ModernizationStage4.cpp
-        tests/Phase28ModernizationStage5.cpp)
+        tests/Phase28ModernizationStage5.cpp
+        tests/Phase29ModernizationStage6.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -298,7 +299,8 @@ if(BUILD_TESTING)
     add_test(NAME phase26-modernization-stage3 COMMAND EndstoneManager --modernization-stage3-test)
     add_test(NAME phase27-modernization-stage4 COMMAND EndstoneManager --modernization-stage4-test)
     add_test(NAME phase28-modernization-stage5 COMMAND EndstoneManager --modernization-stage5-test)
-    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc phase24-modernization-stage1 phase25-modernization-stage2 phase26-modernization-stage3 phase27-modernization-stage4 phase28-modernization-stage5 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase29-modernization-stage6 COMMAND EndstoneManager --modernization-stage6-test)
+    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc phase24-modernization-stage1 phase25-modernization-stage2 phase26-modernization-stage3 phase27-modernization-stage4 phase28-modernization-stage5 phase29-modernization-stage6 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

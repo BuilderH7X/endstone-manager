@@ -1,4 +1,5 @@
 #include "ui/pages/ServerWizard.hpp"
+#include "ui/animations/DialogTransition.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include "content/ConfigSchema.hpp"
@@ -6,6 +7,7 @@
 #include "services/LeviLaminaPlan.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "ui/animations/PageTransition.hpp"
+#include "ui/components/ControlFeedback.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/CompanionSettings.hpp"
@@ -100,6 +102,7 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     const QString titles[]{tr("Create server"), tr("Import server"), tr("Edit server"), tr("Duplicate configuration"),
                            tr("Update Endstone")};
     setObjectName("confirmation");
+    dialogs::DialogTransition::attach(this, dialogs::Profile::Settings);
     setWindowTitle(titles[static_cast<int>(mode)]);
     resize(780, 680);
     setMinimumSize(620, 520);
@@ -130,6 +133,7 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     name_ = new QLineEdit(definition_.name);
     name_->setObjectName("wizardName");
     name_->setMaxLength(80);
+    connect(name_, &QLineEdit::textChanged, this, [this] { controls::setValidationState(name_, {}); });
     info->addRow(tr("Server name"), name_);
 
     directory_ = pathField(info, tr("Server directory"), definition_.directory, true,
@@ -482,10 +486,14 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     reviewForm->addRow(reviewSummary_);
 
     configSubTabs_->currentChanged = [this](const QString &id) {
-        if (id == "gameplay") configSubStack_->setCurrentIndex(0);
-        else if (id == "network") configSubStack_->setCurrentIndex(1);
-        else if (id == "process") configSubStack_->setCurrentIndex(2);
-        else { updateNetworkReview(); configSubStack_->setCurrentIndex(3); }
+        int idx = 0;
+        if (id == "gameplay") idx = 0;
+        else if (id == "network") idx = 1;
+        else if (id == "process") idx = 2;
+        else { updateNetworkReview(); idx = 3; }
+        PageTransition::transitionTo(configSubStack_, configSubStack_->widget(idx), animated_,
+                                     MotionController::Scope::PageTransition,
+                                     design::motion::workspaceTab().distancePx);
     };
     configSubTabs_->setCurrentId("gameplay", false);
     configSubStack_->setCurrentIndex(0);
@@ -585,25 +593,9 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
     connect(next_, &QPushButton::clicked, this, [this] { if (steps_->currentIndex() == 0) quick_ = false; advance(); });
     connect(quickInstall_, &QPushButton::clicked, this, [this] { quick_ = true; advance(); });
 
-    auto *progressMotion = new QVariantAnimation(this);
-    progressMotion->setDuration(design::motion::progressMs);
-    progressMotion->setEasingCurve(design::motion::standardEase);
-    connect(progressMotion, &QVariantAnimation::valueChanged, progress_, [this](const QVariant &value) {
-        progress_->setValue(value.toInt());
-    });
-    connect(&installer_, &ServerInstaller::progress, this, [this, progressMotion](int value, const QString &status) {
-        progressMotion->stop();
-        auto &motion = MotionController::instance();
-        const int dur = motion.effectiveDuration(design::motion::progressMs, MotionController::Scope::MicroInteraction);
-        if (animated_ && dur > 0 && motion.shouldAnimateWidget(progress_, MotionController::Scope::MicroInteraction)) {
-            progressMotion->setDuration(dur);
-            progressMotion->setStartValue(progress_->value());
-            progressMotion->setEndValue(value);
-            motion.trackAnimation(progressMotion);
-            progressMotion->start();
-        } else {
-            progress_->setValue(value);
-        }
+    controls::attachSmoothProgress(progress_, theme_);
+    connect(&installer_, &ServerInstaller::progress, this, [this](int value, const QString &status) {
+        progress_->setValue(value);
         message_->setText(status);
     });
     connect(&installer_, &ServerInstaller::output, this, [this](const QString &chunk) {
@@ -893,6 +885,8 @@ void ServerWizard::advance()
     if (step == 0) {
         const auto path = directory_->isReadOnly() ? definition_.directory : canonicalServerPath(directory_->text());
         const auto error = manager_.validateDirectory(path, definition_.id);
+        controls::setValidationState(name_, name_->text().trimmed().isEmpty() ? QStringLiteral("error") : QString{});
+        controls::setValidationState(directory_, !error.isEmpty() ? QStringLiteral("error") : QString{});
         if (!error.isEmpty() || name_->text().trimmed().isEmpty()) {
             message_->setText(error.isEmpty() ? tr("Enter a server name.") : error);
             return;
@@ -901,6 +895,7 @@ void ServerWizard::advance()
         const bool newServer = mode_ == Mode::Create || mode_ == Mode::Duplicate;
         if ((!newServer && !info.isDir()) || (newServer && info.exists()
             && (!info.isDir() || !QDir(path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System).isEmpty()))) {
+            controls::setValidationState(directory_, QStringLiteral("error"));
             message_->setText(newServer ? tr("Choose an empty or new directory.") : tr("Select an existing server directory."));
             return;
         }

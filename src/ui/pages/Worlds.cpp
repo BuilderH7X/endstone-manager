@@ -1,4 +1,6 @@
 #include "ui/pages/Worlds.hpp"
+#include "ui/animations/AnimationEngine.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/components/SoundManager.hpp"
 #include "server/ServerManager.hpp"
 #include "ui/components/Controls.hpp"
@@ -152,6 +154,10 @@ void WorldsPage::details()
     }
     const auto &world = worlds_[index];
     picture_->show();
+    if (isVisible() && MotionController::instance().shouldAnimateWidget(picture_, MotionController::Scope::MicroInteraction)) {
+        AnimationEngine::instance().fade(picture_, 0.72, 1.0, MotionController::Scope::MicroInteraction, 160, QStringLiteral("worldPreviewFade"));
+        AnimationEngine::instance().fade(summary_, 0.72, 1.0, MotionController::Scope::MicroInteraction, 150, QStringLiteral("worldSummaryFade"));
+    }
     picture_->setPixmap(bundledArtwork(illustrations[artwork(world.name)], {410, 164}, devicePixelRatioF()));
     title_->setText(world.name);
     title_->setTextFormat(Qt::PlainText);

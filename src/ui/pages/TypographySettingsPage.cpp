@@ -1,5 +1,7 @@
 #include "ui/pages/TypographySettingsPage.hpp"
 
+#include "ui/animations/AnimationEngine.hpp"
+#include "ui/animations/MotionController.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/themes/DesignTokens.hpp"
@@ -185,6 +187,7 @@ TypographySettingsPage::TypographySettingsPage(const Theme &theme, QWidget *pare
 
     // Live interactive preview card
     auto *previewCard = panel("card", host);
+    previewCard->setObjectName(QStringLiteral("typographyPreviewCard"));
     previewCard->setObjectName(QStringLiteral("card"));
     auto *previewLayout = new QVBoxLayout(previewCard);
     previewLayout->setContentsMargins(16, 14, 16, 14);
@@ -217,7 +220,7 @@ TypographySettingsPage::TypographySettingsPage(const Theme &theme, QWidget *pare
     sampleServerLayout->addWidget(previewMetric_, 0, Qt::AlignVCenter);
     previewLayout->addWidget(sampleServer);
 
-    previewMulti_ = label(QStringLiteral("English · العربية · 日本語 · 한국어 · 中文 · Кириллица"), "body", previewCard);
+    previewMulti_ = label(QStringLiteral("English · Survival Realm · مرحبا بالعالم 20.0 TPS · 日本語 · 한국어 · 中文 · Кириллица"), "body", previewCard);
     previewMulti_->setWordWrap(true);
     previewLayout->addWidget(previewMulti_);
 
@@ -359,6 +362,13 @@ void TypographySettingsPage::updatePreview()
     previewDesc_->setFont(tm.fontForRole(TypographyManager::Role::Caption, draft));
     previewMulti_->setFont(tm.fontForRole(TypographyManager::Role::Body, draft));
     previewConsole_->setFont(tm.fontForRole(TypographyManager::Role::Console, draft));
+
+    if (!loading_ && isVisible()) {
+        if (auto *card = findChild<QFrame *>(QStringLiteral("typographyPreviewCard"))) {
+            if (MotionController::instance().shouldAnimateWidget(card, MotionController::Scope::MicroInteraction))
+                AnimationEngine::instance().fade(card, 0.78, 1.0, MotionController::Scope::MicroInteraction, 140, QStringLiteral("typoPreview"));
+        }
+    }
 }
 
 void TypographySettingsPage::applyDraft()

@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QFileDialog>
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include <QHeaderView>
@@ -16,7 +17,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QPropertyAnimation>
 #include <QSaveFile>
 #include <QSortFilterProxyModel>
 #include <QTabBar>
@@ -189,19 +189,10 @@ PlayersPage::PlayersPage(ServerManager &manager, PlayerRecords &records, bool pl
     layout->addWidget(notice_);
     connect(tabs_, &QTabBar::currentChanged, this, [this](int) {
         refresh();
-        auto &motion = MotionController::instance();
-        if (!animated_ || !motion.shouldAnimateWidget(table_, MotionController::Scope::TabIndicator)) return;
-        const int dur = motion.effectiveDuration(design::motion::tabIndicatorMs, MotionController::Scope::TabIndicator);
-        if (dur <= 0) return;
-        const QRect target = table_->geometry();
-        if (!target.isValid()) return;
-        auto *animation = new QPropertyAnimation(table_, "geometry", table_);
-        animation->setDuration(dur);
-        animation->setEasingCurve(motion.effectiveEasing(MotionController::Scope::TabIndicator));
-        animation->setStartValue(target.translated(0, 6));
-        animation->setEndValue(target);
-        motion.trackAnimation(animation);
-        animation->start(QAbstractAnimation::DeleteWhenStopped);
+        if (!animated_) return;
+        AnimationEngine::instance().slide(table_, QPoint(0, 6), true,
+                                          MotionController::Scope::TabIndicator,
+                                          design::motion::tabIndicatorMs, QStringLiteral("playersTabIn"));
     });
     connect(search_, &QLineEdit::textChanged, proxy_, &QSortFilterProxyModel::setFilterFixedString);
     connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] { refreshDetails(); });
