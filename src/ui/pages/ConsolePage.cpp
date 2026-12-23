@@ -19,7 +19,10 @@
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QFrame>
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
+#include "ui/components/ControlFeedback.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/themes/TypographyManager.hpp"
 #include <QInputDialog>
@@ -147,6 +150,9 @@ ConsolePage::ConsolePage(ServerManager &manager, QWidget *parent) : QWidget(pare
     header->addWidget(dot_);
     status_ = label({}, "caption");
     header->addWidget(status_);
+    stateBadge_ = new StatusBadge(tr("Offline"), NoticeTone::Muted, this);
+    stateBadge_->setObjectName(QStringLiteral("consoleStateBadge"));
+    header->addWidget(stateBadge_);
     header->addStretch();
     start_ = action(tr("Start"), "start", true);
     stop_ = action(tr("Stop"), "stop");
@@ -201,6 +207,20 @@ ConsolePage::ConsolePage(ServerManager &manager, QWidget *parent) : QWidget(pare
         quickMenu->popup(quick->mapToGlobal(QPoint(0, quick->height())));
     });
     tools->addWidget(quick);
+    resetFilters_ = action(tr("Reset filters"));
+    resetFilters_->setObjectName(QStringLiteral("consoleResetFilters"));
+    resetFilters_->setVariant(ActionButton::Variant::Subtle);
+    resetFilters_->hide();
+    connect(resetFilters_, &QPushButton::clicked, this, [this] {
+        severity_->setCurrentIndex(0);
+        category_->setCurrentIndex(0);
+        source_->setCurrentIndex(0);
+        timeRange_->setCurrentIndex(0);
+        search_->clear();
+        plugin_->clear();
+        scheduleSearch();
+    });
+    tools->addWidget(resetFilters_);
     tools->addStretch();
     follow_ = new QCheckBox(tr("Auto-scroll"));
     tools->addWidget(follow_);
@@ -279,7 +299,13 @@ ConsolePage::ConsolePage(ServerManager &manager, QWidget *parent) : QWidget(pare
     searchColumn->addLayout(detail);
     searchBar_->hide();
     layout->addWidget(searchBar_);
-    const auto focusSearch = [this] { reveal(searchBar_, animated_); search_->setFocus(); search_->selectAll(); };
+    const auto focusSearch = [this] {
+        reveal(searchBar_, animated_);
+        if (animated_ && MotionController::instance().shouldAnimateWidget(searchBar_, MotionController::Scope::MicroInteraction))
+            AnimationEngine::instance().fade(searchBar_, 0.65, 1.0, MotionController::Scope::MicroInteraction, 150, QStringLiteral("consoleSearchReveal"));
+        search_->setFocus();
+        search_->selectAll();
+    };
     connect(searchButton, &QPushButton::clicked, this, [this, focusSearch] {
         if (searchBar_->isHidden()) focusSearch();
         else searchBar_->hide();
@@ -350,6 +376,7 @@ ConsolePage::ConsolePage(ServerManager &manager, QWidget *parent) : QWidget(pare
     command_->setCompleter(completion_);
     connect(command_, &QLineEdit::textEdited, this, [this](const QString &value) {
         historyIndex_ = -1;
+        controls::setValidationState(command_, {});
         updateSuggestions(value, true);
     });
     connect(command_, &QLineEdit::returnPressed, this, [this] { submit(command_->text()); });
@@ -563,6 +590,28 @@ void ConsolePage::updateStatus()
     send_->setEnabled(online);
     command_->setPlaceholderText(online ? tr("Enter an Endstone command") : tr("Commands are available when the server is online"));
     pause_->setEnabled(server_);
+    if (stateBadge_) {
+        const bool paused = server_ && viewState().paused;
+        int activeFilters = 0;
+        if (severity_->currentData().toInt() >= 0) ++activeFilters;
+        if (category_->currentData().toInt() >= 0) ++activeFilters;
+        if (source_ && !source_->currentData().toString().isEmpty()) ++activeFilters;
+        if (timeRange_ && timeRange_->currentData().toInt() > 0) ++activeFilters;
+        if (search_ && !search_->text().trimmed().isEmpty()) ++activeFilters;
+        if (plugin_ && !plugin_->text().trimmed().isEmpty()) ++activeFilters;
+        if (resetFilters_) {
+            resetFilters_->setVisible(activeFilters > 0);
+            if (activeFilters > 0)
+                resetFilters_->setText(tr("Reset (%1)").arg(activeFilters));
+        }
+        if (paused) stateBadge_->setBadge(tr("Paused"), NoticeTone::Warning);
+        else if (activeFilters > 0) stateBadge_->setBadge(tr("Filtered (%1)").arg(activeFilters), NoticeTone::Info);
+        else if (online) stateBadge_->setBadge(tr("Live"), NoticeTone::Accent);
+        else if (state == ServerProcess::State::Crashed || state == ServerProcess::State::Error)
+            stateBadge_->setBadge(server_->status(), NoticeTone::Error);
+        else stateBadge_->setBadge(server_ ? server_->status() : tr("Offline"), NoticeTone::Muted);
+        stateBadge_->setAppearance(theme_);
+    }
 }
 
 void ConsolePage::setAppearance(const Theme &theme, bool animated)
@@ -571,6 +620,7 @@ void ConsolePage::setAppearance(const Theme &theme, bool animated)
     animated_ = animated;
     for (auto *button : buttons_)
         button->setAppearance(theme, animated);
+    if (stateBadge_) stateBadge_->setAppearance(theme);
     send_->setIcon(interfaceIcon("send", theme.accent));
     reloadPreferences();
     updateStatus();
@@ -633,6 +683,7 @@ void ConsolePage::scheduleSearch()
     query.wholeWord = whole_->isChecked();
     query.regex = regex_->isChecked();
     matchRow_ = -1;
+    updateStatus();
     if (isVisible())
         debounce_.start();
 }
@@ -919,13 +970,21 @@ void ConsolePage::submit(const QString &text, bool confirm)
 {
     const auto command = text.trimmed();
     const QPointer<ServerProcess> target(server_);
-    if (!target || command.isEmpty())
+    if (!target || command.isEmpty()) {
+        if (command.isEmpty())
+            controls::setValidationState(command_, QStringLiteral("warning"));
         return;
+    }
     const auto send = [this, target, command] {
         if (!target || target != server_ || !target->submitCommand(command)) {
+            controls::setValidationState(command_, QStringLiteral("error"));
             report(tr("The command could not be sent."));
             return;
         }
+        controls::setValidationState(command_, QStringLiteral("valid"));
+        QTimer::singleShot(900, command_, [cmd = command_] {
+            if (cmd) controls::setValidationState(cmd, {});
+        });
         if (!sensitiveCommand(command)) {
             auto &items = history();
             items.removeAll(command);

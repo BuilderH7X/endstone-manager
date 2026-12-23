@@ -613,8 +613,22 @@ void EmptyState::clearPrimaryAction()
 void EmptyState::setAppearance(const Theme &theme, bool animated)
 {
     theme_ = theme;
+    animated_ = animated;
     icon_->setPixmap(interfaceIcon(iconName_, theme.accent).pixmap(QSize(28, 28), devicePixelRatioF()));
     if (action_) action_->setAppearance(theme, animated);
+}
+
+void EmptyState::showEvent(QShowEvent *event)
+{
+    QFrame::showEvent(event);
+    if (animated_ && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::CardEntrance))
+        AnimationEngine::instance().fade(this, 0.0, 1.0, MotionController::Scope::CardEntrance, 180, QStringLiteral("emptyStateIn"));
+}
+
+void EmptyState::hideEvent(QHideEvent *event)
+{
+    AnimationEngine::instance().cancel(this, QStringLiteral("emptyStateIn"));
+    QFrame::hideEvent(event);
 }
 
 SettingsRow::SettingsRow(const QString &title, const QString &explanation, QWidget *control, QWidget *parent)

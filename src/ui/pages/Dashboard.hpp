@@ -33,6 +33,7 @@ public:
     void setServer(ServerProcess *server);
     void activity(const QString &text, NoticeTone tone = NoticeTone::Info, const QString &category = {});
     void setMaintenanceSummary(const QString &text);
+    void setExternalAlerts(const QVector<DashboardAlertItem> &items);
 
     std::function<void()> forceStopRequested;
     std::function<void()> consoleRequested;
@@ -120,6 +121,7 @@ private:
     QList<SessionEvent> contentEvents_;
     QString maintenanceText_;
     QString gameplayStatusText_;
+    QVector<DashboardAlertItem> externalAlerts_;
     quint64 activityRequest_ = 0;
 
     QWidget *details_ = nullptr;

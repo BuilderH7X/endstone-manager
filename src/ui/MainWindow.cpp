@@ -3,6 +3,7 @@
 #include "services/SelfUpdater.hpp"
 #include "services/UpdateEngine.hpp"
 #include "ui/animations/AnimationEngine.hpp"
+#include "ui/animations/DialogTransition.hpp"
 #include "ui/animations/FeedbackParticles.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/animations/PageTransition.hpp"
@@ -11,6 +12,7 @@
 #include "ui/components/Artwork.hpp"
 #include "ui/components/ControlFeedback.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/NotificationCenter.hpp"
 #include "ui/components/SoundManager.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/pages/CompanionSettings.hpp"
@@ -25,6 +27,7 @@
 #include "ui/pages/MonitoringSettings.hpp"
 #include "ui/pages/MotionSettingsPage.hpp"
 #include "ui/pages/NetworkDoctorDialog.hpp"
+#include "ui/pages/NotificationSettingsPage.hpp"
 #include "ui/pages/PerformanceWorkspace.hpp"
 #include "ui/pages/Players.hpp"
 #include "ui/pages/ReleaseInfo.hpp"
@@ -316,6 +319,44 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         confirmForceStop(server);
     });
 
+    notificationCenter_ = new NotificationCenter(notifications_, shell_);
+    notificationCenter_->openSettingsRequested = [this] { openApplicationSettings(QStringLiteral("notifications")); };
+    notificationCenter_->repositionIn(shell_->rect());
+    connect(&notifications_, &alerts::NotificationService::changed, this, [this] {
+        if (notificationBell_)
+            notificationBell_->setUnreadCount(notifications_.unreadCount(), notifications_.activeCriticalCount() > 0);
+        syncDashboardAlerts();
+    });
+    connect(&notifications_, &alerts::NotificationService::toastRequested, this, [this](const alerts::AlertRecord &rec) {
+        if (rec.severity == alerts::AlertSeverity::Critical)
+            showDiagnosticToast(rec.title, theme_.error);
+        else if (rec.severity == alerts::AlertSeverity::Warning)
+            showDiagnosticToast(rec.title, theme_.warning);
+        else
+            showToast(rec.title);
+    });
+    connect(&notifications_, &alerts::NotificationService::soundRequested, this, [this](const char *effect) {
+        if (sounds_) sounds_->play(effect);
+    });
+    connect(&notifications_, &alerts::NotificationService::navigationRequested, this,
+            [this](alerts::AlertTarget target, const QString &section) {
+                if (notificationCenter_) notificationCenter_->setOpen(false, animationsEnabled());
+                showNormal();
+                raise();
+                activateWindow();
+                switch (target) {
+                case alerts::AlertTarget::Dashboard:     navigate(Page::Dashboard); break;
+                case alerts::AlertTarget::Console:       navigate(Page::Console); break;
+                case alerts::AlertTarget::Performance:   navigate(Page::Performance, section); break;
+                case alerts::AlertTarget::Players:       navigate(Page::Players); break;
+                case alerts::AlertTarget::Backups:       navigate(Page::Worlds, QStringLiteral("backups")); break;
+                case alerts::AlertTarget::Configuration: navigate(Page::Configuration, section); break;
+                case alerts::AlertTarget::Diagnostics:   openDiagnostics(); break;
+                case alerts::AlertTarget::Settings:      openApplicationSettings(section); break;
+                case alerts::AlertTarget::None:          break;
+                }
+            });
+
     applyAppearance();
     navigate(Page::Dashboard);
     observeCompanion();
@@ -417,9 +458,12 @@ QWidget *MainWindow::makeTitleBar()
         child->setAttribute(Qt::WA_TransparentForMouseEvents);
     layout->addWidget(dragArea_, 1);
 
+    notificationBell_ = new NotificationBellButton(bar);
+    connect(notificationBell_, &QToolButton::clicked, this, &MainWindow::toggleNotificationCenter);
     minimize_ = iconButton("minimize", tr("Minimize"), theme_.muted);
     maximize_ = iconButton("maximize", tr("Maximize"), theme_.muted);
     close_ = iconButton("close", tr("Close"), theme_.muted);
+    layout->addWidget(notificationBell_);
     layout->addWidget(minimize_);
     layout->addWidget(maximize_);
     layout->addWidget(close_);
@@ -660,6 +704,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     auto *dialog = new QDialog(this);
     settingsDialog_ = dialog;
     dialog->setObjectName("applicationSettingsDialog");
+    dialogs::DialogTransition::attach(dialog, dialogs::Profile::Settings);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(tr("Application Settings"));
     dialog->resize(900, 760);
@@ -675,6 +720,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     appTabs->addTab(QStringLiteral("general"), tr("General & Appearance"), QStringLiteral("settings"));
     appTabs->addTab(QStringLiteral("typography"), tr("Typography"), QStringLiteral("typography"));
     appTabs->addTab(QStringLiteral("motion"), tr("Motion & Effects"), QStringLiteral("motion"));
+    appTabs->addTab(QStringLiteral("notifications"), tr("Alerts & Notifications"), QStringLiteral("warning"));
     appTabs->addTab(QStringLiteral("updates"), tr("Updates"), QStringLiteral("updates"));
     appTabs->setAppearance(theme_);
     outer->addWidget(appTabs);
@@ -733,6 +779,11 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     };
     stack->addWidget(motionWidget);
 
+    auto *notifWidget = new NotificationSettingsPage(notifications_, theme_, stack);
+    notificationSettingsPage_ = notifWidget;
+    notifWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
+    stack->addWidget(notifWidget);
+
     auto *updatesWidget = new UpdatesPage(manager_, theme_, animationsEnabled(), stack);
     updatesPage_ = updatesWidget;
     updatesWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
@@ -742,20 +793,24 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("extensions")); };
     stack->addWidget(updatesWidget);
 
-    appTabs->currentChanged = [this, stack, motionWidget](const QString &id) {
+    appTabs->currentChanged = [this, stack, motionWidget, notifWidget](const QString &id) {
         int targetIdx = 0;
         if (id == QStringLiteral("typography")) targetIdx = 1;
         else if (id == QStringLiteral("motion")) {
             motionWidget->refreshStats();
             targetIdx = 2;
-        } else if (id == QStringLiteral("updates")) targetIdx = 3;
+        } else if (id == QStringLiteral("notifications")) {
+            notifWidget->loadFromService();
+            targetIdx = 3;
+        } else if (id == QStringLiteral("updates")) targetIdx = 4;
         if (auto *target = stack->widget(targetIdx))
             PageTransition::transitionTo(stack, target, animationsEnabled(),
                                          MotionController::Scope::PageTransition,
                                          design::motion::workspaceTab().distancePx);
     };
     QString targetTab = QStringLiteral("general");
-    if (initialTab == QStringLiteral("updates") || initialTab == QStringLiteral("typography") || initialTab == QStringLiteral("motion"))
+    if (initialTab == QStringLiteral("updates") || initialTab == QStringLiteral("typography")
+        || initialTab == QStringLiteral("motion") || initialTab == QStringLiteral("notifications"))
         targetTab = initialTab;
     appTabs->setCurrentId(targetTab, true);
 
@@ -914,8 +969,14 @@ void MainWindow::applyAppearance()
     }
     if (typographyPage_) typographyPage_->setAppearance(theme_);
     if (motionPage_) motionPage_->setAppearance(theme_);
+    if (notificationSettingsPage_) notificationSettingsPage_->setAppearance(theme_);
     if (updatesPage_) updatesPage_->setAppearance(theme_, anim);
     if (filesDialog_) theme_.apply(filesDialog_);
+    if (notificationBell_) {
+        notificationBell_->setAppearance(theme_);
+        notificationBell_->setUnreadCount(notifications_.unreadCount(), notifications_.activeCriticalCount() > 0);
+    }
+    if (notificationCenter_) notificationCenter_->setAppearance(theme_, anim);
     logo_->setPixmap(QIcon(":/branding/logo.svg").pixmap(QSize(24, 24), devicePixelRatioF()));
     minimize_->setIcon(interfaceIcon("minimize", theme_.muted));
     close_->setIcon(interfaceIcon("close", theme_.muted));
@@ -1138,6 +1199,7 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
     dialog->setWindowTitle(title);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setAttribute(Qt::WA_StyledBackground);
+    dialogs::DialogTransition::attach(dialog, dialogs::Profile::Confirmation);
     theme_.apply(dialog);
     auto *outer = new QVBoxLayout(dialog);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -1176,6 +1238,9 @@ void MainWindow::confirm(const QString &title, const QString &body, const QStrin
 
 QPoint MainWindow::toastPosition() const
 {
+    // Keep Notification Center open cleanly without toast overlapping it when anchored right.
+    if (notificationCenter_ && notificationCenter_->isVisible())
+        return {shell_->width() - notificationCenter_->width() - toast_->width() - 36, shell_->height() - toast_->height() - 45};
     return {shell_->width() - toast_->width() - 23, shell_->height() - toast_->height() - 45};
 }
 
@@ -1298,4 +1363,46 @@ void MainWindow::resizeEvent(QResizeEvent *event)
         AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
         toast_->move(toastPosition());
     }
+    if (notificationCenter_ && shell_)
+        notificationCenter_->repositionIn(shell_->rect());
+}
+
+void MainWindow::toggleNotificationCenter()
+{
+    if (!notificationCenter_)
+        return;
+    notificationCenter_->setOpen(!notificationCenter_->isOpen(), animationsEnabled());
+}
+
+void MainWindow::syncDashboardAlerts()
+{
+    if (!dashboard_)
+        return;
+    const auto *active = manager_.active();
+    const QString activeId = active ? active->definition().id : QString{};
+    QVector<DashboardAlertItem> out;
+    for (const auto &rec : notifications_.history()) {
+        if (rec.state != alerts::AlertState::Active)
+            continue;
+        if (!activeId.isEmpty() && !rec.serverId.isEmpty() && rec.serverId != activeId)
+            continue;
+        NoticeTone tone = NoticeTone::Info;
+        if (rec.severity == alerts::AlertSeverity::Critical) tone = NoticeTone::Error;
+        else if (rec.severity == alerts::AlertSeverity::Warning) tone = NoticeTone::Warning;
+        else if (rec.severity == alerts::AlertSeverity::Success) tone = NoticeTone::Accent;
+        out.push_back({
+            rec.id, tone, alerts::categoryLabel(rec.category),
+            rec.title, rec.description,
+            rec.lastSeenUtc.toLocalTime().toString(QStringLiteral("HH:mm:ss")),
+            true,
+            rec.target == alerts::AlertTarget::None ? QStringLiteral("View") : QStringLiteral("Open"),
+            [this, target = rec.target, sec = rec.targetSection] {
+                if (target == alerts::AlertTarget::None) toggleNotificationCenter();
+                else notifications_.requestNavigation(target, sec);
+            }
+        });
+        if (out.size() >= 6)
+            break;
+    }
+    dashboard_->setExternalAlerts(out);
 }

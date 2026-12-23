@@ -1,5 +1,6 @@
 #include "ui/pages/DiagnosticsCenter.hpp"
 #include "services/Diagnostics.hpp"
+#include "ui/animations/DialogTransition.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -35,6 +36,7 @@ void showDiagnosticsCenter(QWidget *parent, std::function<QString()> overview)
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setObjectName("diagnosticsCenter");
+    dialogs::DialogTransition::attach(dialog, dialogs::Profile::Diagnostics);
     dialog->setWindowTitle(tr("Diagnostics Center"));
     dialog->resize(960, 560);
     auto *layout = new QVBoxLayout(dialog);

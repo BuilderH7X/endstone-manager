@@ -1,4 +1,5 @@
 #include "ui/pages/ReleaseInfo.hpp"
+#include "ui/animations/DialogTransition.hpp"
 #include "ui/components/Controls.hpp"
 
 #include <QCoreApplication>
@@ -51,6 +52,7 @@ void showAbout(QWidget *parent, std::function<void()> openUpdates)
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setObjectName("productDialog");
+    dialogs::DialogTransition::attach(dialog, dialogs::Profile::Utility);
     dialog->setWindowTitle(tr("About Endstone Manager"));
     dialog->resize(480, 510);
     auto *layout = new QVBoxLayout(dialog);

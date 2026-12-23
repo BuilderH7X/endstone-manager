@@ -1,6 +1,7 @@
 #include "ui/pages/NetworkDoctorDialog.hpp"
 #include "content/ConfigSchema.hpp"
 #include "content/Configuration.hpp"
+#include "ui/animations/DialogTransition.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 
@@ -34,6 +35,7 @@ NetworkDoctorDialog::NetworkDoctorDialog(ServerManager &manager,
       animated_(animated)
 {
     setObjectName("networkDoctorDialog");
+    dialogs::DialogTransition::attach(this, dialogs::Profile::Diagnostics);
     setWindowTitle(tr("Network Doctor · %1").arg(server_.name.isEmpty() ? tr("New Server") : server_.name));
     resize(920, 760);
     setMinimumSize(700, 560);

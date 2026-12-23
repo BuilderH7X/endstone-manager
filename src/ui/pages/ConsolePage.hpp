@@ -18,6 +18,7 @@ class QListView;
 class QStringListModel;
 class StatusDot;
 class QToolButton;
+class StatusBadge;
 
 class ConsolePage final : public QWidget {
 public:
@@ -97,8 +98,9 @@ private:
     QCheckBox *case_, *whole_, *regex_, *follow_;
     QLabel *status_, *stats_, *searchStatus_;
     StatusDot *dot_;
+    StatusBadge *stateBadge_ = nullptr;
     QWidget *searchBar_, *shortcutBar_;
-    ActionButton *start_, *stop_, *restart_, *force_, *pause_, *latest_, *exportButton_;
+    ActionButton *start_, *stop_, *restart_, *force_, *pause_, *latest_, *exportButton_, *resetFilters_ = nullptr;
     QToolButton *send_;
     QList<ActionButton *> buttons_;
 };

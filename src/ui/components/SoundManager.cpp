@@ -1,5 +1,6 @@
 #include "ui/components/SoundManager.hpp"
 #include "services/Diagnostics.hpp"
+#include "ui/animations/DialogTransition.hpp"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -258,6 +259,7 @@ void SoundManager::settings()
 {
     QDialog dialog(impl_->window);
     dialog.setObjectName("soundSettings");
+    dialogs::DialogTransition::attach(&dialog, dialogs::Profile::Settings);
     dialog.setWindowTitle(tr("Audio and sound effects"));
     dialog.resize(580, 665);
     QVBoxLayout outer(&dialog);

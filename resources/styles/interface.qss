@@ -108,7 +108,7 @@ QFrame#card QLineEdit:focus, QFrame#card QSpinBox:focus, QFrame#card QDoubleSpin
 QFrame#card QLineEdit[validationState="error"], QFrame#card QSpinBox[validationState="error"], QFrame#card QDoubleSpinBox[validationState="error"] { border: 1.5px solid @ERROR@; }
 QFrame#card QLineEdit[validationState="warning"], QFrame#card QSpinBox[validationState="warning"], QFrame#card QDoubleSpinBox[validationState="warning"] { border: 1.5px solid @WARNING@; }
 QFrame#card QLineEdit[validationState="valid"], QFrame#card QSpinBox[validationState="valid"], QFrame#card QDoubleSpinBox[validationState="valid"] { border: 1.5px solid @SUCCESS@; }
-QLineEdit { font-family: @APP_FONT@; font-size: @BASE_SIZE@px; background: transparent; border: 0; }
+QLineEdit { font-family: @APP_FONT@; font-size: @BASE_SIZE@px; background: transparent; border: 0; min-height: 28px; padding: 3px 4px; }
 QLineEdit#consoleCommand { font-family: @CONSOLE_FONT@; font-size: @CAPTION_SIZE@px; }
 QPlainTextEdit { font-family: @CONSOLE_FONT@; font-size: @CAPTION_SIZE@px; background: transparent; border: 0; }
 QLineEdit:focus { border-bottom: 1.5px solid @FOCUS@; }

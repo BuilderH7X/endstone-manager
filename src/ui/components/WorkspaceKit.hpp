@@ -124,12 +124,17 @@ public:
     void clearPrimaryAction();
     void setAppearance(const Theme &theme, bool animated);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
 private:
     QLabel *icon_, *title_, *description_;
     QHBoxLayout *actionSlot_;
     ActionButton *action_ = nullptr;
     QString iconName_ = "servers";
     Theme theme_ = Theme::make(false);
+    bool animated_ = true;
 };
 
 class SettingsRow final : public QWidget {

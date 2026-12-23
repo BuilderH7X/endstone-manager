@@ -1,5 +1,6 @@
 #include "ui/pages/WhatsNewDialog.hpp"
 #include "services/ReleaseNotesSanitizer.hpp"
+#include "ui/animations/DialogTransition.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 
@@ -39,6 +40,7 @@ WhatsNewDialog::WhatsNewDialog(
     : QDialog(parent), release_(release)
 {
     setObjectName(QStringLiteral("whatsNewDialog"));
+    dialogs::DialogTransition::attach(this, dialogs::Profile::Utility);
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("What's New in %1").arg(release_.version.isEmpty() ? release_.tagName : release_.version));
     resize(740, 620);

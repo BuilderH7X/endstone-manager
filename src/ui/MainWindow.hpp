@@ -5,6 +5,7 @@
 #include "players/PlayerRecords.hpp"
 #include "services/Maintenance.hpp"
 #include "services/Diagnostics.hpp"
+#include "services/NotificationService.hpp"
 #include "ui/components/Sidebar.hpp"
 
 #include <QMainWindow>
@@ -20,7 +21,11 @@ class ContentWorkspace;
 class Dashboard;
 class FeedbackParticles;
 class FilesPage;
+class MonitoringService;
 class MotionSettingsPage;
+class NotificationBellButton;
+class NotificationCenter;
+class NotificationSettingsPage;
 class PageTransition;
 class PerformanceWorkspace;
 class QCloseEvent;
@@ -69,6 +74,7 @@ private:
     friend int runPhase25ModernizationStage2(const QStringList &arguments);
     friend int runPhase26ModernizationStage3(const QStringList &arguments);
     friend int runPhase27ModernizationStage4(const QStringList &arguments);
+    friend int runPhase28ModernizationStage5(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();
@@ -95,6 +101,8 @@ private:
                  std::function<void(bool)> decision);
     void showToast(const QString &text);
     void showDiagnosticToast(const QString &text, const QColor &color);
+    void toggleNotificationCenter();
+    void syncDashboardAlerts();
     QPoint toastPosition() const;
     Qt::Edges resizeEdges(const QPoint &point) const;
 
@@ -103,6 +111,7 @@ private:
     MonitoringService monitoring_{manager_};
     PlayerRecords playerRecords_{manager_};
     Maintenance maintenance_{manager_, monitoring_};
+    alerts::NotificationService notifications_{manager_, monitoring_, maintenance_};
     bool light_ = settings_.value("appearance/light", false).toBool();
     bool animated_ = settings_.value("appearance/animations", true).toBool();
     bool lowResource_ = settings_.value("appearance/lowResource", false).toBool();
@@ -132,6 +141,9 @@ private:
     QPointer<UpdatesPage> updatesPage_;
     QPointer<TypographySettingsPage> typographyPage_;
     QPointer<MotionSettingsPage> motionPage_;
+    QPointer<NotificationSettingsPage> notificationSettingsPage_;
+    NotificationBellButton *notificationBell_ = nullptr;
+    NotificationCenter *notificationCenter_ = nullptr;
     SectionTabs *settingsTabs_ = nullptr;
     updates::UpdateEngine *startupUpdates_ = nullptr;
     QString startupCheckBannerVersion_;

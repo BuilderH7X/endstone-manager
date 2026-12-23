@@ -1037,8 +1037,17 @@ void Dashboard::updateAlerts(const MonitoringService::ServerData *serverData, bo
             : (server_->state() == ServerProcess::State::Online ? tr("Awaiting gameplay measurements") : tr("Server offline")));
     const QString emptyDetail = !server_ ? QString{}
         : (server_->state() == ServerProcess::State::Online && fresh ? tr("All monitored metrics are within thresholds") : server_->status());
-    alertList_->setAlerts(items, emptyTitle, emptyDetail);
+    QVector<DashboardAlertItem> combined = externalAlerts_;
+    combined.append(items);
+    alertList_->setAlerts(combined, emptyTitle, emptyDetail);
     alertList_->setStatusFooter(gameplayStatusText_, maintenanceText_);
+}
+
+void Dashboard::setExternalAlerts(const QVector<DashboardAlertItem> &items)
+{
+    externalAlerts_ = items;
+    if (alertList_)
+        updateMetrics();
 }
 
 void Dashboard::updatePlayerCount()

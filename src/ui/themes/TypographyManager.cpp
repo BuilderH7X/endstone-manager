@@ -165,13 +165,14 @@ void TypographyManager::initialize()
     if (!isFamilyAvailable(prefs_.consoleFamily) && prefs_.consoleFamily != QStringLiteral("System Default"))
         prefs_.consoleFamily = QString::fromLatin1(design::typography::defaultConsoleFamily);
     // Lazily register only the fonts needed for the active preferences and language.
+    // Always register bundled Noto Sans Arabic so mixed-script Arabic text shapes
+    // cleanly even when the application UI language is English.
     ensureFamilyLoaded(prefs_.appFamily);
     ensureFamilyLoaded(prefs_.consoleFamily);
+    ensureFamilyLoaded(QString::fromLatin1(design::typography::arabicFallbackFamily));
     const QString lang = QSettings().value(QStringLiteral("appearance/language")).toString().trimmed().toLower();
-    if (lang.startsWith(QStringLiteral("ar")))
-        ensureFamilyLoaded(QStringLiteral("Noto Sans Arabic"));
-    else if (lang.startsWith(QStringLiteral("zh")) || lang.startsWith(QStringLiteral("ja"))
-             || lang.startsWith(QStringLiteral("ko")) || lang.startsWith(QStringLiteral("ru")))
+    if (lang.startsWith(QStringLiteral("zh")) || lang.startsWith(QStringLiteral("ja"))
+        || lang.startsWith(QStringLiteral("ko")) || lang.startsWith(QStringLiteral("ru")))
         ensureFamilyLoaded(QStringLiteral("Noto Sans"));
     initialized_ = true;
     applyToApplication();
@@ -522,6 +523,7 @@ QStringList TypographyManager::fallbackFamiliesFor(const QString &primaryFamily,
     push(primaryFamily);
     if (monospace) {
         push(QString::fromLatin1(design::typography::defaultConsoleFamily));
+        push(QString::fromLatin1(design::typography::arabicFallbackFamily));
 #ifdef Q_OS_WIN
         push(QStringLiteral("Cascadia Mono"));
         push(QStringLiteral("Consolas"));
@@ -759,6 +761,24 @@ void TypographyManager::applyToApplication()
     if (sig == lastAppliedSignature_)
         return;
     lastAppliedSignature_ = sig;
-    if (qApp)
-        qApp->setFont(effectiveAppFont(prefs_));
+    const QString appFam = resolvedAppFamily(prefs_);
+    const QString conFam = resolvedConsoleFamily(prefs_);
+    auto registerFallback = [](const QString &primary, QStringList list) {
+        list.removeAll(primary);
+        if (list.isEmpty())
+            return;
+        QFont::removeSubstitutions(primary);
+        QFont::insertSubstitutions(primary, list);
+    };
+    registerFallback(appFam, fallbackFamiliesFor(appFam, false));
+    registerFallback(QString::fromLatin1(design::typography::defaultAppFamily),
+                     fallbackFamiliesFor(QString::fromLatin1(design::typography::defaultAppFamily), false));
+    registerFallback(conFam, fallbackFamiliesFor(conFam, true));
+    registerFallback(QString::fromLatin1(design::typography::defaultConsoleFamily),
+                     fallbackFamiliesFor(QString::fromLatin1(design::typography::defaultConsoleFamily), true));
+    if (qApp) {
+        QFont baseFont = effectiveAppFont(prefs_);
+        baseFont.setFamilies(fallbackFamiliesFor(appFam, false));
+        qApp->setFont(baseFont);
+    }
 }
