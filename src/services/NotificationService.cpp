@@ -943,10 +943,22 @@ void NotificationService::dispatchDelivery(AlertRecord &record, bool allowDeskto
     }
 
     if (prefs_.enabled && prefs_.soundEnabled && !prefs_.quietMode) {
-        if (isRecovery) emit soundRequested("server/recovery");
-        else if (record.severity == AlertSeverity::Critical) emit soundRequested("notifications/error");
-        else if (record.severity == AlertSeverity::Warning) emit soundRequested("notifications/warning");
-        else emit soundRequested("notifications/info");
+        if (isRecovery) {
+            emit soundCueRequested(AlertSoundCue::Recovery);
+            emit soundRequested("notifications/recovery");
+        } else if (record.severity == AlertSeverity::Critical) {
+            emit soundCueRequested(AlertSoundCue::Critical);
+            emit soundRequested("notifications/critical");
+        } else if (record.severity == AlertSeverity::Warning) {
+            emit soundCueRequested(AlertSoundCue::Warning);
+            emit soundRequested("notifications/warning");
+        } else if (record.severity == AlertSeverity::Success) {
+            emit soundCueRequested(AlertSoundCue::Success);
+            emit soundRequested("notifications/success");
+        } else {
+            emit soundCueRequested(AlertSoundCue::Info);
+            emit soundRequested("notifications/notice");
+        }
     }
 }
 

@@ -41,6 +41,14 @@ enum class AlertState {
     Resolved
 };
 
+enum class AlertSoundCue {
+    Info,
+    Success,
+    Recovery,
+    Warning,
+    Critical
+};
+
 enum class ConditionType {
     None,
     TpsLow,
@@ -261,6 +269,7 @@ signals:
     void unreadCountChanged(int count);
     void alertRaised(const alerts::AlertRecord &record);
     void toastRequested(const alerts::AlertRecord &record);
+    void soundCueRequested(alerts::AlertSoundCue cue);
     void soundRequested(const char *effect);
     void navigationRequested(alerts::AlertTarget target, const QString &section);
 

@@ -520,7 +520,100 @@ int testSoundSystemPart()
     if (rawMock->stopAllCount() <= stopBefore)
         return failStage7("stopAll() did not forward to backend.");
 
-    std::fprintf(stdout, "[Stage 7] Part B Sound Effects System checks passed (%lld manifest assets verified).\n",
+    // 12. Stage 8 audio priority & severity routing regressions (inspect exact SoundPlayRequest)
+    mgr.resetSettings(false);
+    rawMock->clear();
+    auto checkLast = [&](const QString &label, const char *expectedAsset,
+                         SoundCategory expectedCat, SoundPriority expectedPrio) -> bool {
+        if (rawMock->played().isEmpty()) {
+            failStage7(label + QStringLiteral(": no SoundPlayRequest recorded."));
+            return false;
+        }
+        const auto &req = rawMock->played().last();
+        if (req.assetPath != QLatin1String(expectedAsset)) {
+            failStage7(label + QStringLiteral(": asset mismatch expected=%1 actual=%2").arg(expectedAsset, req.assetPath));
+            return false;
+        }
+        if (req.category != expectedCat) {
+            failStage7(label + QStringLiteral(": category mismatch."));
+            return false;
+        }
+        if (req.priority != expectedPrio) {
+            failStage7(label + QStringLiteral(": priority mismatch expected=%1 actual=%2")
+                .arg(static_cast<int>(expectedPrio)).arg(static_cast<int>(req.priority)));
+            return false;
+        }
+        return true;
+    };
+
+    // Typed CompatScanCritical shares asset "notifications/error" with legacy High,
+    // but MUST preserve Critical priority through playInternal().
+    if (!mgr.playEvent(SoundEvent::CompatScanCritical, false, 10000)
+        || !checkLast("CompatScanCritical", "notifications/error", SoundCategory::WarningsErrors, SoundPriority::Critical))
+        return 1;
+    // Legacy string call still uses filename inference (High)
+    if (!mgr.play("notifications/error", false, 12000)
+        || !checkLast("legacy notifications/error", "notifications/error", SoundCategory::WarningsErrors, SoundPriority::High))
+        return 1;
+    // Repeated critical within cooldown (1000ms) is still suppressed
+    if (mgr.playEvent(SoundEvent::CompatScanCritical, false, 10500))
+        return failStage7("Duplicate CompatScanCritical within cooldown was not suppressed.");
+    if (!mgr.playEvent(SoundEvent::CompatScanWarning, false, 14000)
+        || !checkLast("CompatScanWarning", "content/warning", SoundCategory::WarningsErrors, SoundPriority::High))
+        return 1;
+    if (!mgr.playEvent(SoundEvent::AlertCritical, false, 16000)
+        || !checkLast("AlertCritical", "notifications/critical", SoundCategory::WarningsErrors, SoundPriority::Critical))
+        return 1;
+    if (!mgr.playEvent(SoundEvent::AlertError, false, 18000)
+        || !checkLast("AlertError", "notifications/error", SoundCategory::WarningsErrors, SoundPriority::High))
+        return 1;
+    if (!mgr.playEvent(SoundEvent::AlertWarning, false, 20000)
+        || !checkLast("AlertWarning", "notifications/warning", SoundCategory::WarningsErrors, SoundPriority::High))
+        return 1;
+    if (!mgr.playEvent(SoundEvent::AlertInfo, false, 22000)
+        || !checkLast("AlertInfo", "notifications/notice", SoundCategory::Alerts, SoundPriority::Normal))
+        return 1;
+
+    // Critical preemption at voice cap (4): allowed when non-critical voices active, blocked when all 4 are critical.
+    rawMock->setActiveVoiceCount(4);
+    rawMock->setActiveCriticalVoiceCount(1);
+    if (!mgr.playEvent(SoundEvent::CompatScanCritical, false, 25000))
+        return failStage7("Critical event should preempt non-critical voice at cap 4.");
+    rawMock->setActiveCriticalVoiceCount(4);
+    if (mgr.playEvent(SoundEvent::AlertCritical, false, 27000))
+        return failStage7("Critical event must not overwrite when all 4 active voices are critical.");
+    rawMock->setActiveVoiceCount(0);
+    rawMock->setActiveCriticalVoiceCount(0);
+
+    // Stage 5 NotificationService soundCueRequested preserves Critical severity with single emit.
+    QTemporaryDir tmpAudioNotif;
+    ServerManager audioSrvMgr(tmpAudioNotif.path());
+    MonitoringService audioMon(audioSrvMgr);
+    Maintenance audioMaint(audioSrvMgr, audioMon);
+    auto *audioNotifier = new alerts::MockDesktopNotifier();
+    alerts::NotificationService audioNotifSvc(audioSrvMgr, audioMon, audioMaint,
+                                              tmpAudioNotif.filePath("history.json"), audioNotifier);
+    audioNotifier->setParent(&audioNotifSvc);
+    auto np = audioNotifSvc.preferences();
+    np.enabled = true;
+    np.soundEnabled = true;
+    np.quietMode = false;
+    audioNotifSvc.setPreferences(np, false);
+
+    QList<alerts::AlertSoundCue> emittedCues;
+    QObject::connect(&audioNotifSvc, &alerts::NotificationService::soundCueRequested,
+                     [&](alerts::AlertSoundCue cue) { emittedCues.append(cue); });
+    alerts::AlertEventInput critIn;
+    critIn.dedupKey = QStringLiteral("audio-prio-crit");
+    critIn.category = alerts::AlertCategory::Content;
+    critIn.severity = alerts::AlertSeverity::Critical;
+    critIn.title = QStringLiteral("Critical Audio Test");
+    critIn.description = QStringLiteral("Testing typed cue routing.");
+    audioNotifSvc.ingestEvent(critIn, 30000);
+    if (emittedCues.size() != 1 || emittedCues.first() != alerts::AlertSoundCue::Critical)
+        return failStage7("Stage 5 critical alert did not emit exactly one AlertSoundCue::Critical.");
+
+    std::fprintf(stdout, "[Stage 7] Part B Sound Effects System checks passed (%lld manifest assets verified + priority regressions).\n",
                  static_cast<long long>(assets.size()));
     return 0;
 }

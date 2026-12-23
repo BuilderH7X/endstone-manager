@@ -162,10 +162,12 @@ public:
         lastError_ = fail ? error : QString{};
     }
     void setActiveVoiceCount(int count) { simulatedActiveVoices_ = count; }
+    void setActiveCriticalVoiceCount(int count) { simulatedCriticalVoices_ = count; }
     void setKnownAssets(const QStringList &assets) { knownAssets_ = assets; checkAssets_ = true; }
 
     const QList<SoundPlayRequest> &played() const { return played_; }
     int stopAllCount() const { return stopAllCount_; }
+    int activeCriticalVoiceCount() const { return simulatedCriticalVoices_; }
     const QStringList &preloaded() const { return preloaded_; }
     void clear();
 
@@ -174,6 +176,7 @@ private:
     bool shouldFail_ = false;
     bool checkAssets_ = false;
     int simulatedActiveVoices_ = 0;
+    int simulatedCriticalVoices_ = 0;
     int stopAllCount_ = 0;
     QString lastError_;
     QStringList knownAssets_;
@@ -223,6 +226,13 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    bool playInternal(const QString &assetPath,
+                      SoundCategory category,
+                      SoundPriority priority,
+                      bool preview,
+                      const QString &eventId,
+                      qint64 nowMsOverride);
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

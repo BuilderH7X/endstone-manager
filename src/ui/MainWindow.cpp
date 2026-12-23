@@ -336,8 +336,15 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         else
             showToast(rec.title);
     });
-    connect(&notifications_, &alerts::NotificationService::soundRequested, this, [this](const char *effect) {
-        if (sounds_) sounds_->play(effect);
+    connect(&notifications_, &alerts::NotificationService::soundCueRequested, this, [this](alerts::AlertSoundCue cue) {
+        if (!sounds_) return;
+        switch (cue) {
+        case alerts::AlertSoundCue::Recovery: sounds_->playEvent(SoundEvent::AlertRecovery); break;
+        case alerts::AlertSoundCue::Critical: sounds_->playEvent(SoundEvent::AlertCritical); break;
+        case alerts::AlertSoundCue::Warning:  sounds_->playEvent(SoundEvent::AlertWarning); break;
+        case alerts::AlertSoundCue::Success:  sounds_->playEvent(SoundEvent::AlertSuccess); break;
+        case alerts::AlertSoundCue::Info:     sounds_->playEvent(SoundEvent::AlertInfo); break;
+        }
     });
     connect(&notifications_, &alerts::NotificationService::navigationRequested, this,
             [this](alerts::AlertTarget target, const QString &section) {

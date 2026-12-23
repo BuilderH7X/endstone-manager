@@ -225,7 +225,7 @@ public:
             return false;
         }
         if (voice->effect->isPlaying()) {
-            if (request.priority != SoundPriority::Critical)
+            if (request.priority != SoundPriority::Critical || voice->lastPriority == SoundPriority::Critical)
                 return false;
             voice->effect->stop();
         }
@@ -608,9 +608,15 @@ bool MockSoundBackend::play(const SoundPlayRequest &request)
         lastError_ = QStringLiteral("Missing sound asset: %1").arg(request.assetPath);
         return false;
     }
-    if (simulatedActiveVoices_ >= kMaxSimultaneousVoices && request.priority != SoundPriority::Critical) {
-        lastError_ = QStringLiteral("Simultaneous playback limit reached.");
-        return false;
+    if (simulatedActiveVoices_ >= kMaxSimultaneousVoices) {
+        if (request.priority != SoundPriority::Critical) {
+            lastError_ = QStringLiteral("Simultaneous playback limit reached.");
+            return false;
+        }
+        if (simulatedCriticalVoices_ >= kMaxSimultaneousVoices) {
+            lastError_ = QStringLiteral("All simultaneous voices are critical; not preempting.");
+            return false;
+        }
     }
     played_.append(request);
     lastError_.clear();
@@ -621,6 +627,7 @@ void MockSoundBackend::stopAll()
 {
     ++stopAllCount_;
     simulatedActiveVoices_ = 0;
+    simulatedCriticalVoices_ = 0;
 }
 
 void MockSoundBackend::preload(const QStringList &assetPaths)
@@ -633,6 +640,7 @@ void MockSoundBackend::clear()
     played_.clear();
     lastError_.clear();
     simulatedActiveVoices_ = 0;
+    simulatedCriticalVoices_ = 0;
 }
 
 struct SoundManager::Impl {
@@ -775,12 +783,36 @@ void SoundManager::feedbackEvent(QWidget *widget, SoundEvent event)
 bool SoundManager::playEvent(SoundEvent event, bool preview, qint64 nowMsOverride)
 {
     if (event == SoundEvent::Count) return false;
-    return play(soundEventAssetPath(event), preview, nowMsOverride);
+    const QString assetPath = QString::fromLatin1(soundEventAssetPath(event));
+    return playInternal(assetPath,
+                        soundEventCategory(event),
+                        soundEventPriority(event),
+                        preview,
+                        soundEventId(event),
+                        nowMsOverride);
 }
 
 bool SoundManager::play(const char *effect, bool preview, qint64 nowMsOverride)
 {
-    if (!effect || !*effect || !impl_->backend)
+    if (!effect || !*effect)
+        return false;
+    const QString path = QString::fromLatin1(effect);
+    return playInternal(path,
+                        legacyPrefixCategory(path),
+                        legacyPriority(path),
+                        preview,
+                        path,
+                        nowMsOverride);
+}
+
+bool SoundManager::playInternal(const QString &assetPath,
+                                SoundCategory category,
+                                SoundPriority priority,
+                                bool preview,
+                                const QString &eventId,
+                                qint64 nowMsOverride)
+{
+    if (assetPath.isEmpty() || !impl_->backend)
         return false;
 
     const auto &s = impl_->settings;
@@ -799,9 +831,7 @@ bool SoundManager::play(const char *effect, bool preview, qint64 nowMsOverride)
         if (inWindow) return false;
     }
 
-    QString path = QString::fromLatin1(effect);
-    const SoundCategory category = legacyPrefixCategory(path);
-    const SoundPriority priority = legacyPriority(path);
+    QString path = assetPath;
     const auto catIdx = static_cast<size_t>(category);
 
     if (!preview && !s.categoryEnabled[catIdx])
@@ -847,7 +877,7 @@ bool SoundManager::play(const char *effect, bool preview, qint64 nowMsOverride)
     req.priority = priority;
     req.preview = preview;
     req.category = category;
-    req.eventId = QString::fromLatin1(effect);
+    req.eventId = eventId;
 
     if (!impl_->backend->play(req)) {
         impl_->lastError = impl_->backend->lastError();
