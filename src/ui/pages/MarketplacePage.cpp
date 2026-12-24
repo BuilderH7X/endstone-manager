@@ -109,15 +109,23 @@ MarketplacePage::MarketplacePage(ServerManager &manager,
     searchDebounce_.setInterval(260);
     connect(&searchDebounce_, &QTimer::timeout, this, [this] {
         currentPage_ = 0;
+        const QString trimmed = searchEdit_->text().trimmed();
+        for (auto it = quickTagPills_.cbegin(); it != quickTagPills_.cend(); ++it)
+            it.value()->setPrimary(trimmed.compare(it.key(), Qt::CaseInsensitive) == 0);
         applyFiltersAndRender();
         const QString prov = providerFilter_->currentData().toString();
         const auto cfg = service_.loadConfig();
-        if (cfg.offlineMode || searchEdit_->text().trimmed().isEmpty())
+        if (cfg.offlineMode)
             return;
-        if (prov == QStringLiteral("mcpedl")
-            || (prov == QStringLiteral("curseforge") && !cfg.curseForgeApiKey.trimmed().isEmpty())
-            || (prov == QStringLiteral("marketplace") && !cfg.playFabEntityToken.trimmed().isEmpty())
-            || prov.isEmpty()) {
+        if (trimmed.isEmpty()) {
+            if (hadRemoteSearch_ && shouldTriggerRemoteQuery(prov)) {
+                hadRemoteSearch_ = false;
+                refresh(true);
+            }
+            return;
+        }
+        if (shouldTriggerRemoteQuery(prov)) {
+            hadRemoteSearch_ = true;
             refresh(true);
         }
     });
@@ -138,7 +146,12 @@ MarketplacePage::MarketplacePage(ServerManager &manager,
 
     connect(&service_, &MarketplaceService::searchFinished, this, [this](quint64) {
         searching_ = false;
+        loadingMore_ = false;
         refreshBtn_->setEnabled(true);
+        if (loadMoreBtn_) {
+            loadMoreBtn_->setLoading(false);
+            loadMoreBtn_->setText(tr("Load More"));
+        }
         lastRenderSignature_.clear();
         refreshInstalledSnapshot(true);
         applyFiltersAndRender();
@@ -247,9 +260,11 @@ QWidget *MarketplacePage::buildCatalogView()
     sortCombo_->setObjectName("marketplaceSortCombo");
     sortCombo_->setAccessibleName(tr("Sort order"));
     sortCombo_->addItem(tr("Sort: Relevance"), static_cast<int>(SortOrder::Relevance));
-    sortCombo_->addItem(tr("Sort: Name"), static_cast<int>(SortOrder::Name));
     sortCombo_->addItem(tr("Sort: Recently updated"), static_cast<int>(SortOrder::Updated));
     sortCombo_->addItem(tr("Sort: Downloads"), static_cast<int>(SortOrder::Downloads));
+    sortCombo_->addItem(tr("Sort: Trending (this week)"), static_cast<int>(SortOrder::PopularWeek));
+    sortCombo_->addItem(tr("Sort: Top (this month)"), static_cast<int>(SortOrder::PopularMonth));
+    sortCombo_->addItem(tr("Sort: Name"), static_cast<int>(SortOrder::Name));
 
     compatibleOnly_ = new QCheckBox(tr("Compatible only"), page);
     compatibleOnly_->setObjectName("marketplaceCompatibleOnly");
@@ -291,6 +306,48 @@ QWidget *MarketplacePage::buildCatalogView()
     }
     catStripLayout->addStretch();
     layout->addWidget(categoryStripWidget_);
+
+    quickTagsWidget_ = new QWidget(page);
+    quickTagsWidget_->setObjectName("marketplaceQuickTags");
+    auto *tagsLayout = new QHBoxLayout(quickTagsWidget_);
+    tagsLayout->setContentsMargins(0, 0, 0, 0);
+    tagsLayout->setSpacing(6);
+    tagsLayout->addWidget(label(tr("Popular:"), "muted", quickTagsWidget_));
+    const QList<QPair<QString, QString>> quickTags{
+        {tr("Furniture"), QStringLiteral("furniture")},
+        {tr("Backpacks"), QStringLiteral("backpack")},
+        {tr("Weapons"), QStringLiteral("weapon")},
+        {tr("Guns"), QStringLiteral("guns")},
+        {tr("Zombies"), QStringLiteral("zombie")},
+        {tr("Shaders"), QStringLiteral("shader")},
+        {tr("Vehicles"), QStringLiteral("vehicle")},
+        {tr("SkyBlock"), QStringLiteral("skyblock")}
+    };
+    for (const auto &tag : quickTags) {
+        auto *chip = new ActionButton(tag.first, {}, false);
+        chip->setObjectName(QStringLiteral("quickTag_%1").arg(tag.second));
+        connect(chip, &QPushButton::clicked, this, [this, qVal = tag.second] {
+            searchDebounce_.stop();
+            const bool active = searchEdit_->text().trimmed().compare(qVal, Qt::CaseInsensitive) == 0;
+            {
+                const QSignalBlocker block(searchEdit_);
+                searchEdit_->setText(active ? QString{} : qVal);
+            }
+            for (auto it = quickTagPills_.cbegin(); it != quickTagPills_.cend(); ++it)
+                it.value()->setPrimary(!active && it.key() == qVal);
+            currentPage_ = 0;
+            applyFiltersAndRender();
+            const QString prov = providerFilter_->currentData().toString();
+            if (!service_.loadConfig().offlineMode && shouldTriggerRemoteQuery(prov)) {
+                hadRemoteSearch_ = !active;
+                refresh(true);
+            }
+        });
+        tagsLayout->addWidget(chip);
+        quickTagPills_.insert(tag.second, chip);
+    }
+    tagsLayout->addStretch();
+    layout->addWidget(quickTagsWidget_);
 
     curseForgeSetupPanel_ = panel("card", page);
     curseForgeSetupPanel_->setObjectName("curseForgeSetupPanel");
@@ -483,9 +540,13 @@ QWidget *MarketplacePage::buildCatalogView()
     prevPageBtn_->setObjectName("marketplacePrevPage");
     nextPageBtn_ = new QPushButton(tr("Next"));
     nextPageBtn_->setObjectName("marketplaceNextPage");
+    loadMoreBtn_ = new ActionButton(tr("Load More"), "download", false);
+    loadMoreBtn_->setObjectName("marketplaceLoadMoreBtn");
+    loadMoreBtn_->hide();
     pageLabel_ = label({}, "caption");
     pager->addWidget(pageLabel_);
     pager->addStretch();
+    pager->addWidget(loadMoreBtn_);
     pager->addWidget(prevPageBtn_);
     pager->addWidget(nextPageBtn_);
     layout->addLayout(pager);
@@ -496,24 +557,43 @@ QWidget *MarketplacePage::buildCatalogView()
         const QString selKey = providerFilter_->currentData().toString();
         for (auto it = providerPills_.cbegin(); it != providerPills_.cend(); ++it)
             it.value()->setPrimary(it.key() == selKey);
-        applyFiltersAndRender();
+        updateQuickTagsVisibility();
         updateProviderBanner();
+        applyFiltersAndRender();
     });
-    connect(kindFilter_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(kindFilter_, &QComboBox::currentIndexChanged, this, [this] {
+        currentPage_ = 0;
+        applyFiltersAndRender();
+        const QString prov = providerFilter_->currentData().toString();
+        if (!service_.loadConfig().offlineMode && prov == QStringLiteral("curseforge") && shouldTriggerRemoteQuery(prov))
+            refresh(true);
+    });
     connect(categoryFilter_, &QComboBox::currentIndexChanged, this, [this] {
         currentPage_ = 0;
         const int selCat = categoryFilter_->currentData().toInt();
         for (auto it = categoryPills_.cbegin(); it != categoryPills_.cend(); ++it)
             it.value()->setPrimary(it.key() == selCat);
         applyFiltersAndRender();
+        const QString prov = providerFilter_->currentData().toString();
+        if (!service_.loadConfig().offlineMode && prov == QStringLiteral("curseforge")
+            && kindFilter_->currentData().toInt() == static_cast<int>(ContentKind::Unknown)
+            && shouldTriggerRemoteQuery(prov))
+            refresh(true);
     });
-    connect(sortCombo_, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    connect(sortCombo_, &QComboBox::currentIndexChanged, this, [this] {
+        currentPage_ = 0;
+        applyFiltersAndRender();
+        const QString prov = providerFilter_->currentData().toString();
+        if (!service_.loadConfig().offlineMode && shouldTriggerRemoteQuery(prov))
+            refresh(true);
+    });
     connect(compatibleOnly_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
     connect(installedOnly_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
     connect(refreshBtn_, &QPushButton::clicked, this, [this] { refresh(true); });
     connect(addRepoBtn_, &QPushButton::clicked, this, &MarketplacePage::promptAddGitHubRepo);
     connect(downloadsBtn_, &QPushButton::clicked, this, [this] { showDownloadQueue(window()); });
     connect(settingsBtn_, &QPushButton::clicked, this, &MarketplacePage::openSettingsDialog);
+    connect(loadMoreBtn_, &QPushButton::clicked, this, &MarketplacePage::loadMoreRemote);
     connect(prevPageBtn_, &QPushButton::clicked, this, [this] {
         if (currentPage_ > 0) {
             --currentPage_;
@@ -716,7 +796,12 @@ void MarketplacePage::refresh(bool forceRemote)
 {
     if (searching_ && !forceRemote) return;
     searching_ = true;
+    loadingMore_ = false;
     refreshBtn_->setEnabled(false);
+    if (loadMoreBtn_) {
+        loadMoreBtn_->setLoading(false);
+        loadMoreBtn_->setText(tr("Load More"));
+    }
     refreshInstalledSnapshot(true);
     const auto q = currentQuery();
     const auto *server = manager_.active();
@@ -825,21 +910,81 @@ void MarketplacePage::selectProvider(const QString &providerKey)
     }
 }
 
+void MarketplacePage::updateQuickTagsVisibility()
+{
+    if (!quickTagsWidget_ || !providerFilter_) return;
+    const QString sel = providerFilter_->currentData().toString();
+    const bool waitingForAuth = (curseForgeSetupPanel_ && !curseForgeSetupPanel_->isHidden())
+        || (playFabSetupPanel_ && !playFabSetupPanel_->isHidden());
+    const bool show = !waitingForAuth
+        && (sel.isEmpty() || sel == QStringLiteral("mcpedl")
+            || sel == QStringLiteral("curseforge") || sel == QStringLiteral("marketplace"));
+    quickTagsWidget_->setVisible(show);
+}
+
+bool MarketplacePage::shouldTriggerRemoteQuery(const QString &providerKey) const
+{
+    const auto cfg = service_.loadConfig();
+    if (providerKey == QStringLiteral("mcpedl"))
+        return service_.isProviderEnabled(ProviderId::Mcpedl);
+    if (providerKey == QStringLiteral("curseforge"))
+        return service_.isProviderEnabled(ProviderId::CurseForge)
+            && (!cfg.curseForgeApiKey.trimmed().isEmpty()
+                || !qEnvironmentVariable("ENDSTONE_CURSEFORGE_API_KEY").trimmed().isEmpty());
+    if (providerKey == QStringLiteral("marketplace")) {
+        const bool isDefaultPf = cfg.playFabEndpoint.trimmed().isEmpty()
+            || cfg.playFabEndpoint.contains(QStringLiteral("playfabapi.com"), Qt::CaseInsensitive);
+        return service_.isProviderEnabled(ProviderId::OfficialMarketplace)
+            && (!cfg.playFabEntityToken.trimmed().isEmpty()
+                || !qEnvironmentVariable("ENDSTONE_PLAYFAB_TOKEN").trimmed().isEmpty()
+                || !isDefaultPf);
+    }
+    return providerKey.isEmpty();
+}
+
+void MarketplacePage::loadMoreRemote()
+{
+    if (searching_ || loadingMore_) return;
+    const QString prov = providerFilter_->currentData().toString();
+    if (prov.isEmpty() || service_.loadConfig().offlineMode) return;
+    const auto st = service_.providerState(providerFromKey(prov));
+    if (!st.hasMorePages) return;
+
+    auto q = currentQuery();
+    q.page = st.currentPage + 1;
+    q.appendPage = true;
+    loadingMore_ = true;
+    searching_ = true;
+    refreshBtn_->setEnabled(false);
+    if (loadMoreBtn_) {
+        loadMoreBtn_->setLoading(true);
+        loadMoreBtn_->setText(tr("Loading more…"));
+    }
+    const auto *server = manager_.active();
+    service_.search(q, server ? &server->definition() : nullptr,
+                    installedPackageIds_, pluginVersions_, packVersions_, lipVersions_);
+}
+
 void MarketplacePage::updateGuidedPanels()
 {
     const QString selProvider = providerFilter_ ? providerFilter_->currentData().toString() : QString{};
     const auto cfg = service_.loadConfig();
     if (curseForgeSetupPanel_) {
-        const bool showCf = selProvider == QStringLiteral("curseforge") && cfg.curseForgeApiKey.trimmed().isEmpty();
+        const bool showCf = selProvider == QStringLiteral("curseforge")
+            && cfg.curseForgeApiKey.trimmed().isEmpty()
+            && qEnvironmentVariable("ENDSTONE_CURSEFORGE_API_KEY").trimmed().isEmpty();
         curseForgeSetupPanel_->setVisible(showCf);
     }
     if (playFabSetupPanel_) {
         const bool isDefaultPf = cfg.playFabEndpoint.trimmed().isEmpty()
             || cfg.playFabEndpoint.contains(QStringLiteral("playfabapi.com"), Qt::CaseInsensitive);
         const bool showPf = selProvider == QStringLiteral("marketplace")
-            && cfg.playFabEntityToken.trimmed().isEmpty() && isDefaultPf;
+            && cfg.playFabEntityToken.trimmed().isEmpty()
+            && qEnvironmentVariable("ENDSTONE_PLAYFAB_TOKEN").trimmed().isEmpty()
+            && isDefaultPf;
         playFabSetupPanel_->setVisible(showPf);
     }
+    updateQuickTagsVisibility();
 }
 
 void MarketplacePage::updateProviderBanner()
@@ -849,10 +994,19 @@ void MarketplacePage::updateProviderBanner()
     QStringList alerts;
     NoticeTone worst = NoticeTone::Info;
 
+    const bool cfPanelOpen = curseForgeSetupPanel_ && !curseForgeSetupPanel_->isHidden();
+    const bool pfPanelOpen = playFabSetupPanel_ && !playFabSetupPanel_->isHidden();
+
     for (const auto &st : service_.providerStates()) {
         if (!selProvider.isEmpty() && st.key != selProvider)
             continue;
-        if (st.status == ProviderStatus::AuthRequired || st.status == ProviderStatus::InvalidAuth) {
+        if (st.status == ProviderStatus::AuthRequired) {
+            if ((st.id == ProviderId::CurseForge && cfPanelOpen)
+                || (st.id == ProviderId::OfficialMarketplace && pfPanelOpen))
+                continue; // Inline setup panel already explains authentication cleanly
+            alerts << tr("%1: %2").arg(st.displayName, st.message);
+            worst = NoticeTone::Warning;
+        } else if (st.status == ProviderStatus::InvalidAuth) {
             alerts << tr("%1: %2").arg(st.displayName, st.message);
             worst = NoticeTone::Warning;
         } else if (st.status == ProviderStatus::RateLimited || st.status == ProviderStatus::NetworkUnavailable
@@ -902,6 +1056,11 @@ void MarketplacePage::rebuildCards()
     const int targetCols = responsiveColumns();
     const bool offline = service_.loadConfig().offlineMode;
 
+    const QString selProvider = providerFilter_->currentData().toString();
+    const ProviderStateInfo selState = selProvider.isEmpty() ? ProviderStateInfo{} : service_.providerState(providerFromKey(selProvider));
+    const bool waitingForAuth = (curseForgeSetupPanel_ && !curseForgeSetupPanel_->isHidden())
+        || (playFabSetupPanel_ && !playFabSetupPanel_->isHidden());
+
     const QString renderSig = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10")
         .arg(def ? def->id : QString{})
         .arg(installedSnapshotGen_)
@@ -913,14 +1072,16 @@ void MarketplacePage::rebuildCards()
         .arg(theme_.background.rgb(), 0, 16)
         .arg(theme_.accent.rgb(), 0, 16)
         .arg(animated_ ? 1 : 0)
-        + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7")
+        + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7|%8|%9")
             .arg(searchEdit_->text())
             .arg(providerFilter_->currentIndex())
             .arg(kindFilter_->currentIndex())
             .arg(categoryFilter_->currentIndex())
             .arg(sortCombo_->currentIndex())
             .arg(compatibleOnly_->isChecked() ? 1 : 0)
-            .arg(installedOnly_->isChecked() ? 1 : 0);
+            .arg(installedOnly_->isChecked() ? 1 : 0)
+            .arg(loadingMore_ ? 1 : 0)
+            .arg(selState.hasMorePages ? 1 : 0);
     if (!renderSig.isEmpty() && renderSig == lastRenderSignature_)
         return;
     lastRenderSignature_ = renderSig;
@@ -940,17 +1101,28 @@ void MarketplacePage::rebuildCards()
     const int start = currentPage_ * 24;
     const int end = qMin(total, start + 24);
 
-    summaryLabel_->setText(searching_
-        ? tr("Searching enabled providers…")
-        : tr("Showing %1–%2 of %3 listings (%4 total across enabled providers).")
+    if (searching_ && !loadingMore_ && !waitingForAuth) {
+        summaryLabel_->setText(tr("Searching enabled providers…"));
+    } else if (!selProvider.isEmpty() && selState.upstreamTotalCount > 0) {
+        summaryLabel_->setText(tr("Showing %1–%2 of %3 loaded (%4 available upstream).")
+            .arg(total == 0 ? 0 : start + 1).arg(end).arg(total).arg(selState.upstreamTotalCount));
+    } else {
+        summaryLabel_->setText(tr("Showing %1–%2 of %3 listings (%4 total across enabled providers).")
             .arg(total == 0 ? 0 : start + 1).arg(end).arg(total).arg(service_.totalUnfilteredListings()));
+    }
 
     pageLabel_->setText(tr("Page %1 of %2").arg(currentPage_ + 1).arg(totalPages));
     prevPageBtn_->setEnabled(currentPage_ > 0);
     nextPageBtn_->setEnabled(end < total);
+    if (loadMoreBtn_) {
+        const bool canShowMore = !selProvider.isEmpty() && !offline && !waitingForAuth
+            && (selState.hasMorePages || loadingMore_);
+        loadMoreBtn_->setVisible(canShowMore);
+        loadMoreBtn_->setEnabled(canShowMore && !loadingMore_ && !searching_);
+    }
 
-    const bool showSkeleton = searching_ && total == 0;
-    emptyState_->setVisible(total == 0 && !showSkeleton);
+    const bool showSkeleton = searching_ && !loadingMore_ && total == 0 && !waitingForAuth;
+    emptyState_->setVisible(total == 0 && !showSkeleton && !waitingForAuth);
     columns_ = targetCols;
 
     if (showSkeleton) {
@@ -1046,6 +1218,11 @@ void MarketplacePage::rebuildCards()
         compatBadge->setAppearance(theme_);
         badgeRow->addWidget(kindBadge);
         badgeRow->addWidget(compatBadge);
+        if (item.rating >= 0.0) {
+            auto *ratingBadge = new StatusBadge(QStringLiteral("★ %1").arg(item.rating, 0, 'f', 1), NoticeTone::Info, card);
+            ratingBadge->setAppearance(theme_);
+            badgeRow->addWidget(ratingBadge);
+        }
         if (inst.installed) {
             auto *instBadge = new StatusBadge(inst.updateAvailable ? tr("Update %1").arg(inst.availableVersion)
                                                                    : tr("Installed"),
@@ -1058,11 +1235,16 @@ void MarketplacePage::rebuildCards()
 
         QStringList stats;
         if (firstRel && !firstRel->version.isEmpty()) stats << firstRel->version;
+        if (item.releases.size() > 1) stats << tr("%1 files").arg(item.releases.size());
         if (!item.supportedBedrockVersions.isEmpty()) stats << tr("Bedrock %1").arg(item.supportedBedrockVersions.first());
         if (item.downloadCount >= 0) stats << tr("%1 downloads").arg(formatDownloads(item.downloadCount));
         if (firstRel && firstRel->fileSizeBytes > 0) stats << formatBytes(quint64(firstRel->fileSizeBytes));
-        if (!stats.isEmpty())
-            cardLayout->addWidget(label(stats.join(QStringLiteral(" · ")), "muted", card));
+        if (item.updatedAt.isValid()) stats << item.updatedAt.toString(QStringLiteral("yyyy-MM-dd"));
+        if (!stats.isEmpty()) {
+            auto *statsLbl = label(stats.join(QStringLiteral(" · ")), "muted", card);
+            statsLbl->setWordWrap(true);
+            cardLayout->addWidget(statsLbl);
+        }
 
         auto *actions = new QHBoxLayout;
         actions->setSpacing(6);
@@ -1123,7 +1305,8 @@ void MarketplacePage::openDetails(const MarketplaceListing &listing)
     stack_->setCurrentWidget(detailView_);
     renderDetails(true);
     if (listing.provider == ProviderId::LeviMc || listing.provider == ProviderId::Bedrinth
-        || listing.provider == ProviderId::CurseForge || listing.provider == ProviderId::OfficialMarketplace) {
+        || listing.provider == ProviderId::CurseForge || listing.provider == ProviderId::OfficialMarketplace
+        || listing.provider == ProviderId::Mcpedl) {
         service_.loadDetails(listing);
     }
 }
@@ -1139,7 +1322,9 @@ void MarketplacePage::renderDetails(bool selectBestRelease)
     if (!l.author.isEmpty()) metaParts << tr("By %1").arg(l.author);
     metaParts << providerDisplayName(l.provider);
     if (!l.license.isEmpty()) metaParts << tr("License: %1").arg(l.license);
+    if (l.rating >= 0.0) metaParts << QStringLiteral("★ %1").arg(l.rating, 0, 'f', 1);
     if (l.downloadCount >= 0) metaParts << tr("%1 downloads").arg(formatDownloads(l.downloadCount));
+    if (l.releases.size() > 1) metaParts << tr("%1 available files").arg(l.releases.size());
     detailMeta_->setText(metaParts.join(QStringLiteral("  ·  ")));
 
     const QPixmap fallback = interfaceIcon("plugins", theme_.accent).pixmap(QSize(56, 56), devicePixelRatioF());
@@ -1553,7 +1738,7 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
     theme_ = theme;
     animated_ = animated;
     lastRenderSignature_.clear();
-    for (auto *btn : {refreshBtn_, addRepoBtn_, downloadsBtn_, settingsBtn_, backBtn_,
+    for (auto *btn : {refreshBtn_, addRepoBtn_, downloadsBtn_, settingsBtn_, backBtn_, loadMoreBtn_,
                       primaryInstallBtn_, openProviderBtn_, importFallbackBtn_,
                       cfTestKeyBtn_, cfSaveKeyBtn_, cfGetKeyBtn_,
                       playFabTestBtn_, playFabSaveBtn_, playFabOpenBtn_, playFabImportBtn_}) {
@@ -1564,6 +1749,9 @@ void MarketplacePage::setAppearance(const Theme &theme, bool animated)
     }
     for (auto *pill : categoryPills_) {
         if (pill) pill->setAppearance(theme, animated);
+    }
+    for (auto *chip : quickTagPills_) {
+        if (chip) chip->setAppearance(theme, animated);
     }
     if (providerNotice_) providerNotice_->setAppearance(theme, animated);
     if (detailNotice_) detailNotice_->setAppearance(theme, animated);
@@ -1590,7 +1778,12 @@ void MarketplacePage::hideEvent(QHideEvent *event)
 {
     service_.cancelAll();
     searching_ = false;
+    loadingMore_ = false;
     if (refreshBtn_) refreshBtn_->setEnabled(true);
+    if (loadMoreBtn_) {
+        loadMoreBtn_->setLoading(false);
+        loadMoreBtn_->setText(tr("Load More"));
+    }
     QWidget::hideEvent(event);
 }
 

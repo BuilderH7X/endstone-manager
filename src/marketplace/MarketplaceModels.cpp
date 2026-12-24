@@ -285,7 +285,8 @@ QJsonObject listingToJson(const MarketplaceListing &l)
         {"minBedrockVersion", l.minBedrockVersion},
         {"maxBedrockVersion", l.maxBedrockVersion},
         {"manifestUuid", l.manifestUuid},
-        {"lipPackageId", l.lipPackageId}
+        {"lipPackageId", l.lipPackageId},
+        {"rating", l.rating}
     };
 }
 
@@ -331,6 +332,7 @@ MarketplaceListing listingFromJson(const QJsonObject &obj)
     l.maxBedrockVersion = obj.value("maxBedrockVersion").toString();
     l.manifestUuid = obj.value("manifestUuid").toString();
     l.lipPackageId = obj.value("lipPackageId").toString();
+    l.rating = obj.value("rating").toDouble(-1.0);
     return l;
 }
 

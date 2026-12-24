@@ -85,8 +85,10 @@ QList<MarketplaceListing> parseGitHubReleasesJson(
     QString &error);
 
 QList<MarketplaceListing> parseCurseForgeSearchJson(const QByteArray &json, QString &error);
+int parseCurseForgePaginationTotal(const QByteArray &json);
 QList<MarketplaceRelease> parseCurseForgeFilesJson(const QByteArray &json, const QUrl &projectUrl, QString &error);
 QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QString &error);
+int parseMcpedlSubmissionsTotal(const QByteArray &json);
 QList<MarketplaceListing> parsePlayFabCatalogJson(const QByteArray &json, QString &error);
 QList<MarketplaceListing> parseBedrinthRegistryJson(const QByteArray &json, QString &error);
 QList<MarketplaceRelease> parseLeviModReleasesJson(const QString &modId, const QByteArray &json, QString &error);

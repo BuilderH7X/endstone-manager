@@ -13,6 +13,7 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QSet>
 #include <QSettings>
 #include <QUrlQuery>
 #include <algorithm>
@@ -83,6 +84,80 @@ bool isSourceOrUnsupportedAsset(const QString &fileName)
     if (lower.contains("source") && (lower.endsWith(".zip") || lower.endsWith(".tar.gz")))
         return true;
     return false;
+}
+
+QString stripHtmlAndEntities(QString text)
+{
+    static const QRegularExpression htmlTagRe(QStringLiteral("<[^>]*>"));
+    static const QRegularExpression numericDecRe(QStringLiteral("&#(\\d+);"));
+    static const QRegularExpression numericHexRe(QStringLiteral("&#[xX]([0-9a-fA-F]+);"));
+
+    text.replace(htmlTagRe, QStringLiteral(" "));
+    text.replace(QStringLiteral("&nbsp;"), QStringLiteral(" "), Qt::CaseInsensitive);
+    text.replace(QStringLiteral("&quot;"), QStringLiteral("\""), Qt::CaseInsensitive);
+    text.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
+    text.replace(QStringLiteral("&apos;"), QStringLiteral("'"), Qt::CaseInsensitive);
+    text.replace(QStringLiteral("&lt;"), QStringLiteral("<"), Qt::CaseInsensitive);
+    text.replace(QStringLiteral("&gt;"), QStringLiteral(">"), Qt::CaseInsensitive);
+
+    QString out;
+    out.reserve(text.size());
+    qsizetype last = 0;
+    auto decIt = numericDecRe.globalMatch(text);
+    while (decIt.hasNext()) {
+        const auto m = decIt.next();
+        out.append(QStringView(text).mid(last, m.capturedStart() - last));
+        bool ok = false;
+        const uint code = m.captured(1).toUInt(&ok);
+        if (ok && code > 0 && code <= 0x10FFFF)
+            out.append(QString::fromUcs4(reinterpret_cast<const char32_t *>(&code), 1));
+        else
+            out.append(m.captured(0));
+        last = m.capturedEnd();
+    }
+    out.append(QStringView(text).mid(last));
+    text = std::move(out);
+
+    out.clear();
+    last = 0;
+    auto hexIt = numericHexRe.globalMatch(text);
+    while (hexIt.hasNext()) {
+        const auto m = hexIt.next();
+        out.append(QStringView(text).mid(last, m.capturedStart() - last));
+        bool ok = false;
+        const uint code = m.captured(1).toUInt(&ok, 16);
+        if (ok && code > 0 && code <= 0x10FFFF)
+            out.append(QString::fromUcs4(reinterpret_cast<const char32_t *>(&code), 1));
+        else
+            out.append(m.captured(0));
+        last = m.capturedEnd();
+    }
+    out.append(QStringView(text).mid(last));
+    out.replace(QStringLiteral("&amp;"), QStringLiteral("&"), Qt::CaseInsensitive);
+    return out.simplified();
+}
+
+QUrl normalizeMcpedlCdnUrl(const QString &rawUrl)
+{
+    QUrl url(rawUrl.trimmed());
+    if (url.isValid() && url.host().compare(QStringLiteral("edge.mcpedl.com"), Qt::CaseInsensitive) == 0)
+        url.setHost(QStringLiteral("edge.forgecdn.net"));
+    return url;
+}
+
+double parseNormalizedRating(const QJsonValue &val)
+{
+    double r = -1.0;
+    if (val.isDouble()) {
+        r = val.toDouble(-1.0);
+    } else if (val.isString()) {
+        bool ok = false;
+        const double parsed = val.toString().trimmed().toDouble(&ok);
+        if (ok) r = parsed;
+    }
+    if (r <= 0.0 || r > 5.0)
+        return -1.0;
+    return r;
 }
 
 QByteArray parseSha256Field(const QString &digest)
@@ -371,9 +446,12 @@ QList<MarketplaceListing> parseCurseForgeSearchJson(const QByteArray &json, QStr
         for (const auto &f : obj.value("latestFiles").toArray()) {
             if (!f.isObject()) continue;
             const auto fObj = f.toObject();
+            const QString fileName = fObj.value("fileName").toString().left(160);
+            if (fileName.endsWith(QStringLiteral(".jar"), Qt::CaseInsensitive))
+                continue; // Exclude Java Edition .jar mods from Bedrock listings
             MarketplaceRelease mr;
             mr.id = QString::number(fObj.value("id").toInteger());
-            mr.fileName = fObj.value("fileName").toString().left(160);
+            mr.fileName = fileName;
             mr.version = mr.fileName;
             mr.title = fObj.value("displayName").toString().left(120);
             mr.fileSizeBytes = static_cast<qint64>(fObj.value("fileLength").toDouble(-1));
@@ -415,6 +493,16 @@ QList<MarketplaceListing> parseCurseForgeSearchJson(const QByteArray &json, QStr
     return results;
 }
 
+int parseCurseForgePaginationTotal(const QByteArray &json)
+{
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(json, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return -1;
+    const int total = doc.object().value("pagination").toObject().value("totalCount").toInt(-1);
+    return total >= 0 ? total : -1;
+}
+
 QList<MarketplaceRelease> parseCurseForgeFilesJson(const QByteArray &json, const QUrl &projectUrl, QString &error)
 {
     QJsonParseError err{};
@@ -427,9 +515,12 @@ QList<MarketplaceRelease> parseCurseForgeFilesJson(const QByteArray &json, const
     for (const auto &f : doc.object().value("data").toArray()) {
         if (!f.isObject() || releases.size() >= 32) continue;
         const auto fObj = f.toObject();
+        const QString fileName = fObj.value("fileName").toString().left(160);
+        if (fileName.endsWith(QStringLiteral(".jar"), Qt::CaseInsensitive))
+            continue; // Exclude Java Edition .jar files
         MarketplaceRelease mr;
         mr.id = QString::number(fObj.value("id").toInteger());
-        mr.fileName = fObj.value("fileName").toString().left(160);
+        mr.fileName = fileName;
         mr.version = mr.fileName.isEmpty() ? mr.id : mr.fileName;
         mr.title = fObj.value("displayName").toString().left(120);
         mr.fileSizeBytes = static_cast<qint64>(fObj.value("fileLength").toDouble(-1));
@@ -463,6 +554,16 @@ QList<MarketplaceRelease> parseCurseForgeFilesJson(const QByteArray &json, const
     return releases;
 }
 
+int parseMcpedlSubmissionsTotal(const QByteArray &json)
+{
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(json, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return -1;
+    const int total = doc.object().value("meta").toObject().value("total").toInt(-1);
+    return total >= 0 ? total : -1;
+}
+
 QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QString &error)
 {
     QJsonParseError err{};
@@ -476,7 +577,8 @@ QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QSt
     for (const auto &entry : doc.object().value("data").toArray()) {
         if (!entry.isObject() || results.size() >= 100) continue;
         const auto obj = entry.toObject();
-        if (obj.value("type_id").toInt() == 5) continue; // Skip pure skin packs
+        const int typeId = obj.value("type_id").toInt();
+        if (typeId == 5) continue; // Skip pure skin packs
 
         const QString slug = obj.value("slug").toString().trimmed();
         const QString rawId = obj.value("id").isString()
@@ -489,21 +591,22 @@ QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QSt
         l.provider = ProviderId::Mcpedl;
         l.id = !slug.isEmpty() ? slug : rawId;
         l.canonicalSlug = slug;
-        l.title = obj.value("title").toString().left(140).trimmed();
+        l.title = stripHtmlAndEntities(obj.value("title").toString()).left(140);
         if (l.title.isEmpty()) continue;
 
-        l.summary = obj.value("short_description").toString().trimmed();
+        l.summary = stripHtmlAndEntities(obj.value("short_description").toString());
         if (l.summary.isEmpty())
-            l.summary = obj.value("summary").toString().trimmed();
+            l.summary = stripHtmlAndEntities(obj.value("summary").toString());
         l.summary = l.summary.left(800);
-        l.fullDescription = obj.value("summary").toString().trimmed();
+        l.fullDescription = stripHtmlAndEntities(obj.value("summary").toString());
         if (l.fullDescription.isEmpty())
             l.fullDescription = l.summary;
 
-        QString author = obj.value("display_name").toString().trimmed();
+        QString author = stripHtmlAndEntities(obj.value("display_name").toString());
         if (author.isEmpty()) author = obj.value("username").toString().trimmed();
         if (author.isEmpty()) author = QStringLiteral("MCPEDL Creator");
         l.author = author;
+        l.rating = parseNormalizedRating(obj.value("average_rating"));
 
         l.downloadCount = static_cast<qint64>(obj.value("downloadCount").toDouble(-1));
         if (l.downloadCount < 0)
@@ -545,15 +648,15 @@ QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QSt
         QStringList tagNames;
         QStringList catNames;
         for (const auto &c : obj.value("categories").toArray()) {
-            const QString cn = c.toObject().value("name").toString().replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+            const QString cn = stripHtmlAndEntities(c.toObject().value("name").toString());
             if (!cn.isEmpty()) catNames.append(cn);
         }
         for (const auto &t : obj.value("cf_tags").toArray()) {
-            const QString tn = t.toObject().value("name").toString();
+            const QString tn = stripHtmlAndEntities(t.toObject().value("name").toString());
             if (!tn.isEmpty()) tagNames.append(tn);
         }
         for (const auto &t : obj.value("tags").toArray()) {
-            const QString tn = t.toObject().value("name").toString().trimmed();
+            const QString tn = stripHtmlAndEntities(t.toObject().value("name").toString());
             if (tn.isEmpty()) continue;
             tagNames.append(tn);
             if (!content::engineVersion(tn).isNull())
@@ -562,7 +665,9 @@ QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QSt
         l.tags = tagNames;
 
         const QString hay = (catNames.join(' ') + ' ' + tagNames.join(' ') + ' ' + l.title).toLower();
-        if (hay.contains("world") || hay.contains("map")) l.kind = ContentKind::World;
+        if (typeId == 3) l.kind = ContentKind::ResourcePack;
+        else if (typeId == 2 || typeId == 4) l.kind = ContentKind::World;
+        else if (hay.contains("world") || hay.contains("map")) l.kind = ContentKind::World;
         else if (hay.contains("texture") || hay.contains("resource") || hay.contains("shader")) l.kind = ContentKind::ResourcePack;
         else l.kind = ContentKind::Addon;
 
@@ -575,7 +680,7 @@ QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QSt
             const auto dObj = d.toObject();
             MarketplaceRelease rel;
             const QString rawFn = dObj.value("filename").toString().trimmed();
-            const QString rawName = dObj.value("name").toString().trimmed();
+            const QString rawName = stripHtmlAndEntities(dObj.value("name").toString());
             rel.fileName = (!rawFn.isEmpty() ? rawFn : rawName).left(160);
             rel.title = !rawName.isEmpty() ? rawName.left(120) : rel.fileName;
             rel.version = !rel.fileName.isEmpty() ? rel.fileName : QStringLiteral("latest");
@@ -584,7 +689,7 @@ QList<MarketplaceListing> parseMcpedlSubmissionsJson(const QByteArray &json, QSt
             rel.publishedAt = QDateTime::fromString(dObj.value("fileDate").toString(), Qt::ISODate);
             rel.bedrockVersions = l.supportedBedrockVersions;
 
-            const QUrl dlUrl(dObj.value("downloadUrl").toString().trimmed());
+            const QUrl dlUrl = normalizeMcpedlCdnUrl(dObj.value("downloadUrl").toString());
             const QString lowerFn = rel.fileName.toLower();
             const bool supportedArchive = lowerFn.endsWith(".mcaddon") || lowerFn.endsWith(".mcpack")
                 || lowerFn.endsWith(".mcworld") || lowerFn.endsWith(".mctemplate") || lowerFn.endsWith(".zip");
@@ -687,6 +792,7 @@ QList<MarketplaceListing> parsePlayFabCatalogJson(const QByteArray &json, QStrin
         l.requiresManualVisit = true;
         l.updatedAt = QDateTime::fromString(obj.value("LastModifiedDate").toString(), Qt::ISODate);
         l.projectUrl = QUrl(QStringLiteral("https://www.minecraft.net/en-us/marketplace/pdp?id=%1").arg(id));
+        l.rating = parseNormalizedRating(obj.value("Rating").toObject().value("Average"));
 
         for (const auto &t : obj.value("Tags").toArray())
             l.tags.append(t.toString());
@@ -1118,8 +1224,16 @@ public:
             q.addQueryItem(QStringLiteral("classId"), QStringLiteral("6913")); // Verified live Maps/Worlds classId
         else if (query.kindFilter == ContentKind::UtilityTool)
             q.addQueryItem(QStringLiteral("classId"), QStringLiteral("6940")); // Verified live Scripts classId
-        q.addQueryItem(QStringLiteral("pageSize"), QString::number(qBound(10, query.pageSize, 50)));
-        q.addQueryItem(QStringLiteral("index"), QString::number(qMax(0, query.page * query.pageSize)));
+        else if (query.category == ContentCategory::Addons || query.category == ContentCategory::BehaviorPacks)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("4984"));
+        else if (query.category == ContentCategory::ResourcePacks)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("6929"));
+        else if (query.category == ContentCategory::Worlds || query.category == ContentCategory::WorldTemplates)
+            q.addQueryItem(QStringLiteral("classId"), QStringLiteral("6913"));
+        const int pageSize = qBound(10, query.pageSize, 50);
+        const int pageIdx = qMax(0, query.page);
+        q.addQueryItem(QStringLiteral("pageSize"), QString::number(pageSize));
+        q.addQueryItem(QStringLiteral("index"), QString::number(pageIdx * pageSize));
         if (!query.searchText.trimmed().isEmpty())
             q.addQueryItem(QStringLiteral("searchFilter"), query.searchText.trimmed());
         if (query.sort == SortOrder::Updated)
@@ -1136,7 +1250,7 @@ public:
         req.headers.append({QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json")});
         req.headers.append({QByteArrayLiteral("x-api-key"), apiKey.toUtf8()});
 
-        transport(req, owner, [this, &cache, cached, done = std::move(done)](const HttpResponse &resp) mutable {
+        transport(req, owner, [this, &cache, cached, query, pageIdx, pageSize, done = std::move(done)](const HttpResponse &resp) mutable {
             ProviderFetchOutcome outcome;
             outcome.state.id = id();
             outcome.state.key = providerKey(id());
@@ -1146,11 +1260,18 @@ public:
                 QString parseErr;
                 auto parsed = parseCurseForgeSearchJson(resp.body, parseErr);
                 if (parseErr.isEmpty()) {
-                    cache.save(id(), parsed);
+                    const int upstreamTotal = parseCurseForgePaginationTotal(resp.body);
+                    if (query.searchText.trimmed().isEmpty() && pageIdx == 0 && !query.appendPage)
+                        cache.save(id(), parsed);
                     outcome.listings = std::move(parsed);
                     outcome.state.status = ProviderStatus::Ready;
                     outcome.state.lastRefresh = QDateTime::currentDateTimeUtc();
                     outcome.state.totalCount = outcome.listings.size();
+                    outcome.state.upstreamTotalCount = upstreamTotal;
+                    outcome.state.currentPage = pageIdx;
+                    outcome.state.hasMorePages = upstreamTotal >= 0
+                        ? ((pageIdx + 1) * pageSize < upstreamTotal && !outcome.listings.isEmpty())
+                        : (outcome.listings.size() >= pageSize);
                     done(std::move(outcome));
                     return;
                 }
@@ -1163,7 +1284,7 @@ public:
                     : redactCredentials(resp.error);
             }
 
-            if (cached.hit) {
+            if (cached.hit && !query.appendPage) {
                 outcome.listings = cached.listings;
                 outcome.state.fromCache = true;
                 outcome.state.staleCache = cached.expired;
@@ -1258,13 +1379,21 @@ public:
             return;
         }
 
+        const int pageIdx = qMax(0, query.page);
+        const int perPage = qBound(12, query.pageSize, 48);
         QUrl url(QStringLiteral("https://api.mcpedl.com/api/submissions"));
         QUrlQuery q;
-        q.addQueryItem(QStringLiteral("page"), QString::number(qMax(1, query.page + 1)));
-        q.addQueryItem(QStringLiteral("per_page"), QString::number(qBound(12, query.pageSize, 48)));
+        q.addQueryItem(QStringLiteral("page"), QString::number(pageIdx + 1));
+        q.addQueryItem(QStringLiteral("per_page"), QString::number(perPage));
         if (!query.searchText.trimmed().isEmpty())
             q.addQueryItem(QStringLiteral("s"), query.searchText.trimmed());
-        if (query.sort != SortOrder::Updated)
+        if (query.sort == SortOrder::Updated)
+            q.addQueryItem(QStringLiteral("sort"), QStringLiteral("latest"));
+        else if (query.sort == SortOrder::PopularWeek)
+            q.addQueryItem(QStringLiteral("sort"), QStringLiteral("popular-week"));
+        else if (query.sort == SortOrder::PopularMonth)
+            q.addQueryItem(QStringLiteral("sort"), QStringLiteral("popular-month"));
+        else
             q.addQueryItem(QStringLiteral("sort"), QStringLiteral("popular"));
         url.setQuery(q);
 
@@ -1277,7 +1406,7 @@ public:
             {QByteArrayLiteral("Referer"), QByteArrayLiteral("https://mcpedl.com/")}
         };
 
-        auto finishMcpedl = [this, &cache, cached, query, done](const HttpResponse &resp) mutable {
+        auto finishMcpedl = [this, &cache, cached, query, pageIdx, perPage, done](const HttpResponse &resp) mutable {
             ProviderFetchOutcome outcome;
             outcome.state.id = id();
             outcome.state.key = providerKey(id());
@@ -1287,12 +1416,19 @@ public:
                 QString parseErr;
                 auto parsed = parseMcpedlSubmissionsJson(resp.body, parseErr);
                 if (parseErr.isEmpty()) {
-                    if (query.searchText.trimmed().isEmpty() && query.page == 0)
+                    const int upstreamTotal = parseMcpedlSubmissionsTotal(resp.body);
+                    if (query.searchText.trimmed().isEmpty() && pageIdx == 0 && !query.appendPage
+                        && (query.sort == SortOrder::Relevance || query.sort == SortOrder::Downloads))
                         cache.save(id(), parsed, resp.etag, resp.lastModified);
                     outcome.listings = std::move(parsed);
                     outcome.state.status = ProviderStatus::Ready;
                     outcome.state.lastRefresh = QDateTime::currentDateTimeUtc();
                     outcome.state.totalCount = outcome.listings.size();
+                    outcome.state.upstreamTotalCount = upstreamTotal;
+                    outcome.state.currentPage = pageIdx;
+                    outcome.state.hasMorePages = upstreamTotal >= 0
+                        ? ((pageIdx + 1) * perPage < upstreamTotal && !outcome.listings.isEmpty())
+                        : (outcome.listings.size() >= qMax(8, perPage / 2));
                     done(std::move(outcome));
                     return;
                 }
@@ -1303,7 +1439,7 @@ public:
                 outcome.state.message = resp.error.isEmpty() ? providerStatusLabel(outcome.state.status) : redactCredentials(resp.error);
             }
 
-            if (cached.hit) {
+            if (cached.hit && !query.appendPage) {
                 outcome.listings = cached.listings;
                 outcome.state.fromCache = true;
                 outcome.state.staleCache = cached.expired;
@@ -1322,6 +1458,65 @@ public:
                 return;
             }
             finishMcpedl(resp);
+        });
+    }
+
+    void fetchListingDetails(
+        const MarketplaceListing &listing,
+        const ProviderConfig &,
+        const AsyncHttpTransport &transport,
+        QObject *owner,
+        std::function<void(MarketplaceListing, QString error)> done) override
+    {
+        const QString slug = listing.canonicalSlug.isEmpty() ? listing.id : listing.canonicalSlug;
+        if (slug.trimmed().isEmpty()) {
+            done(listing, {});
+            return;
+        }
+        QUrl url(QStringLiteral("https://api.mcpedl.com/api/submissions"));
+        QUrlQuery q;
+        q.addQueryItem(QStringLiteral("s"), slug);
+        q.addQueryItem(QStringLiteral("per_page"), QStringLiteral("5"));
+        url.setQuery(q);
+
+        HttpRequest req;
+        req.url = url;
+        req.timeoutMs = 15000;
+        req.headers = {
+            {QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json, text/plain, */*")},
+            {QByteArrayLiteral("Origin"), QByteArrayLiteral("https://mcpedl.com")},
+            {QByteArrayLiteral("Referer"), QByteArrayLiteral("https://mcpedl.com/")}
+        };
+
+        transport(req, owner, [listing, slug, done = std::move(done)](const HttpResponse &resp) mutable {
+            if (resp.statusCode < 200 || resp.statusCode >= 300 || resp.body.isEmpty()) {
+                done(listing, resp.error.isEmpty() ? trP("Could not refresh MCPEDL package files.") : redactCredentials(resp.error));
+                return;
+            }
+            QString parseErr;
+            const auto items = parseMcpedlSubmissionsJson(resp.body, parseErr);
+            if (!parseErr.isEmpty() || items.isEmpty()) {
+                done(listing, parseErr);
+                return;
+            }
+            for (const auto &cand : items) {
+                if (cand.canonicalSlug.compare(slug, Qt::CaseInsensitive) == 0
+                    || cand.id.compare(listing.id, Qt::CaseInsensitive) == 0) {
+                    MarketplaceListing updated = listing;
+                    if (!cand.releases.isEmpty()) {
+                        updated.releases = cand.releases;
+                        updated.requiresManualVisit = cand.requiresManualVisit;
+                    }
+                    if (!cand.fullDescription.isEmpty()) updated.fullDescription = cand.fullDescription;
+                    if (!cand.screenshotUrls.isEmpty()) updated.screenshotUrls = cand.screenshotUrls;
+                    if (cand.thumbnailUrl.isValid()) updated.thumbnailUrl = cand.thumbnailUrl;
+                    if (cand.rating >= 0.0) updated.rating = cand.rating;
+                    if (cand.downloadCount >= 0) updated.downloadCount = cand.downloadCount;
+                    done(updated, {});
+                    return;
+                }
+            }
+            done(listing, {});
         });
     }
 };
@@ -1404,8 +1599,11 @@ public:
             return;
         }
 
+        const int pageSize = qBound(10, query.pageSize, 50);
+        const int pageIdx = qMax(0, query.page);
         QJsonObject payload{
-            {"Count", qBound(10, query.pageSize, 50)},
+            {"Count", pageSize},
+            {"Skip", pageIdx * pageSize},
             {"Filter", QStringLiteral("contentType eq 'MarketplaceDurableCatalog_V1.2'")},
             {"OrderBy", query.sort == SortOrder::Updated ? QStringLiteral("lastModifiedDate desc") : QStringLiteral("rating/totalcount desc")},
             {"Language", QStringLiteral("en-US")}
@@ -1422,7 +1620,7 @@ public:
             req.headers.append({QByteArrayLiteral("X-EntityToken"), token.toUtf8()});
         req.body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
 
-        transport(req, owner, [this, &cache, cached, query, done = std::move(done)](const HttpResponse &resp) mutable {
+        transport(req, owner, [this, &cache, cached, query, pageIdx, pageSize, done = std::move(done)](const HttpResponse &resp) mutable {
             ProviderFetchOutcome outcome;
             outcome.state.id = id();
             outcome.state.key = providerKey(id());
@@ -1432,12 +1630,19 @@ public:
                 QString parseErr;
                 auto parsed = parsePlayFabCatalogJson(resp.body, parseErr);
                 if (parseErr.isEmpty()) {
-                    if (query.searchText.trimmed().isEmpty() && query.page == 0)
+                    const auto docObj = QJsonDocument::fromJson(resp.body).object().value("data").toObject();
+                    const int upstreamTotal = docObj.contains("Count") ? docObj.value("Count").toInt(-1) : -1;
+                    if (query.searchText.trimmed().isEmpty() && pageIdx == 0 && !query.appendPage)
                         cache.save(id(), parsed, resp.etag, resp.lastModified);
                     outcome.listings = std::move(parsed);
                     outcome.state.status = ProviderStatus::Ready;
                     outcome.state.lastRefresh = QDateTime::currentDateTimeUtc();
                     outcome.state.totalCount = outcome.listings.size();
+                    outcome.state.upstreamTotalCount = upstreamTotal;
+                    outcome.state.currentPage = pageIdx;
+                    outcome.state.hasMorePages = upstreamTotal >= 0
+                        ? ((pageIdx + 1) * pageSize < upstreamTotal && !outcome.listings.isEmpty())
+                        : (outcome.listings.size() >= pageSize);
                     done(std::move(outcome));
                     return;
                 }
@@ -1450,7 +1655,7 @@ public:
                     : redactCredentials(resp.error);
             }
 
-            if (cached.hit) {
+            if (cached.hit && !query.appendPage) {
                 outcome.listings = cached.listings;
                 outcome.state.fromCache = true;
                 outcome.state.staleCache = cached.expired;
@@ -1725,13 +1930,40 @@ void MarketplaceService::search(
         return;
     }
 
+    const bool appendMode = query.appendPage && !query.providerKey.isEmpty();
     for (const auto &p : activeProviders) {
         p->fetchListings(query, cfg, metadataCache_, transport, this,
-            [this, gen, pid = p->id()](ProviderFetchOutcome outcome) {
+            [this, gen, pid = p->id(), appendMode](ProviderFetchOutcome outcome) {
                 if (gen != generation_)
                     return; // Stale request dropped cleanly
-                states_.insert(pid, outcome.state);
-                listingsByProvider_.insert(pid, std::move(outcome.listings));
+                if (appendMode) {
+                    auto merged = listingsByProvider_.value(pid);
+                    QSet<QString> seen;
+                    seen.reserve(merged.size() + outcome.listings.size());
+                    for (const auto &existing : std::as_const(merged))
+                        seen.insert(existing.id.toCaseFolded());
+                    int addedCount = 0;
+                    for (auto &incoming : outcome.listings) {
+                        const QString key = incoming.id.toCaseFolded();
+                        if (seen.contains(key))
+                            continue;
+                        seen.insert(key);
+                        merged.append(std::move(incoming));
+                        ++addedCount;
+                    }
+                    if (outcome.state.status != ProviderStatus::Ready && !merged.isEmpty()) {
+                        // Preserve already loaded pages when loading more fails transiently
+                        outcome.state.hasMorePages = false;
+                    } else if (addedCount == 0 && outcome.state.status == ProviderStatus::Ready) {
+                        outcome.state.hasMorePages = false;
+                    }
+                    outcome.state.totalCount = merged.size();
+                    states_.insert(pid, outcome.state);
+                    listingsByProvider_.insert(pid, std::move(merged));
+                } else {
+                    states_.insert(pid, outcome.state);
+                    listingsByProvider_.insert(pid, std::move(outcome.listings));
+                }
                 if (--pendingProviders_ <= 0) {
                     pendingProviders_ = 0;
                     emit searchFinished(gen);
@@ -1834,6 +2066,8 @@ QList<MarketplaceListing> MarketplaceService::filterAndSort(
             if (a.updatedAt != b.updatedAt) return a.updatedAt > b.updatedAt;
             return QString::localeAwareCompare(a.title, b.title) < 0;
         case SortOrder::Downloads:
+        case SortOrder::PopularWeek:
+        case SortOrder::PopularMonth:
             // Only compare downloads within providers that actually supply valid counts; never compare unknown (-1) above real data
             if (a.provider == b.provider && a.downloadCount != b.downloadCount)
                 return a.downloadCount > b.downloadCount;

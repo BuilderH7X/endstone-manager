@@ -69,6 +69,9 @@ private:
     void rebuildCards();
     void updateProviderBanner();
     void updateGuidedPanels();
+    void updateQuickTagsVisibility();
+    bool shouldTriggerRemoteQuery(const QString &providerKey) const;
+    void loadMoreRemote();
     void openDetails(const marketplace::MarketplaceListing &listing);
     void renderDetails(bool selectBestRelease = false);
     void installSelectedRelease();
@@ -84,6 +87,8 @@ private:
     bool animated_ = true;
     bool initialLoaded_ = false;
     bool searching_ = false;
+    bool loadingMore_ = false;
+    bool hadRemoteSearch_ = false;
     int activeDownloads_ = 0;
     int currentPage_ = 0;
     int columns_ = 2;
@@ -113,6 +118,8 @@ private:
     QHash<QString, ActionButton *> providerPills_;
     QWidget *categoryStripWidget_ = nullptr;
     QHash<int, ActionButton *> categoryPills_;
+    QWidget *quickTagsWidget_ = nullptr;
+    QHash<QString, ActionButton *> quickTagPills_;
     QFrame *curseForgeSetupPanel_ = nullptr;
     QLineEdit *cfInlineKeyEdit_ = nullptr;
     ActionButton *cfSaveKeyBtn_ = nullptr;
@@ -134,6 +141,7 @@ private:
     EmptyState *emptyState_ = nullptr;
     QPushButton *prevPageBtn_ = nullptr;
     QPushButton *nextPageBtn_ = nullptr;
+    ActionButton *loadMoreBtn_ = nullptr;
     QLabel *pageLabel_ = nullptr;
 
     // Detail controls

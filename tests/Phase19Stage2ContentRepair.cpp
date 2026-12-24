@@ -37,6 +37,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QUrlQuery>
 #include <QUuid>
 #include <cstdio>
 #include <miniz.h>
@@ -672,6 +673,136 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
             return failStage2("Case 24: testPlayFabToken leaked token or succeeded on 403");
     }
 
+    // 25. Enhanced MCPEDL/CurseForge/PlayFab parity: ratings, HTML cleanup, CDN host normalization, .jar exclusion, totals, appendPage & details
+    {
+        QString err;
+        const QByteArray richMcpedl = R"({
+            "meta":{"total":10000,"current_page":1,"per_page":24},
+            "data":[
+                {"id":1,"slug":"cool-furniture","title":"<b>Cool</b> &amp; Modern Furniture","short_description":"<p>Over 500 &quot;custom&quot; blocks &#39;today&#39;</p>","display_name":"Maker","type_id":1,"average_rating":4.25,"downloads28d":42000,"update_date":"2026-12-15 10:00:00","categories":[{"name":"Mods &amp; Addons"}],"downloads":[
+                    {"name":"Pack [B]","filename":"cool-B.mcpack","downloadUrl":"https://edge.mcpedl.com/files/1/2/cool-B.mcpack","fileLength":1024},
+                    {"name":"Pack [R]","filename":"cool-R.mcpack","downloadUrl":"https://edge.forgecdn.net/files/1/3/cool-R.mcpack","fileLength":2048}
+                ]},
+                {"id":2,"slug":"clean-tex","title":"Clean Textures","type_id":3,"average_rating":"4.8","downloads":[{"name":"Tex","filename":"tex.mcpack","downloadUrl":"https://edge.forgecdn.net/files/2/3/tex.mcpack"}]},
+                {"id":3,"slug":"sky-map","title":"Sky Island","type_id":2,"downloads":[{"name":"World","filename":"sky.mcworld","downloadUrl":"https://edge.forgecdn.net/files/3/4/sky.mcworld"}]}
+            ]
+        })";
+        const auto mpItems = parseMcpedlSubmissionsJson(richMcpedl, err);
+        if (!err.isEmpty() || mpItems.size() != 3)
+            return failStage2("Case 25: rich MCPEDL parse failed: " + err);
+        if (mpItems[0].title != QStringLiteral("Cool & Modern Furniture")
+            || mpItems[0].summary != QStringLiteral("Over 500 \"custom\" blocks 'today'")
+            || qAbs(mpItems[0].rating - 4.25) > 0.001
+            || mpItems[0].releases.first().downloadUrl.host() != QStringLiteral("edge.forgecdn.net")
+            || mpItems[0].releases.size() != 2)
+            return failStage2("Case 25: MCPEDL HTML/rating/CDN normalization mismatch");
+        if (mpItems[1].kind != ContentKind::ResourcePack || qAbs(mpItems[1].rating - 4.8) > 0.001)
+            return failStage2("Case 25: MCPEDL type_id=3 / string rating failed");
+        if (mpItems[2].kind != ContentKind::World)
+            return failStage2("Case 25: MCPEDL type_id=2 World detection failed");
+        if (parseMcpedlSubmissionsTotal(richMcpedl) != 10000)
+            return failStage2("Case 25: parseMcpedlSubmissionsTotal failed");
+
+        const QByteArray cfWithJar = R"({
+            "pagination":{"totalCount":456},
+            "data":[{"id":701,"gameId":78022,"classId":4984,"slug":"mixed-files","name":"Mixed","summary":"Test",
+                "links":{"websiteUrl":"https://www.curseforge.com/minecraft-bedrock/addons/mixed-files"},
+                "latestFiles":[
+                    {"id":1,"fileName":"java-only.jar","downloadUrl":"https://edge.forgecdn.net/files/1/1/java-only.jar"},
+                    {"id":2,"fileName":"bedrock.mcaddon","downloadUrl":"https://edge.forgecdn.net/files/1/2/bedrock.mcaddon"}
+                ]}]
+        })";
+        const auto cfItems = parseCurseForgeSearchJson(cfWithJar, err);
+        if (!err.isEmpty() || cfItems.size() != 1 || cfItems.first().releases.size() != 1
+            || cfItems.first().releases.first().fileName != QStringLiteral("bedrock.mcaddon")
+            || parseCurseForgePaginationTotal(cfWithJar) != 456)
+            return failStage2("Case 25: CurseForge .jar filtering or pagination total failed");
+
+        const QByteArray cfFilesJar = R"({"data":[
+            {"id":1,"fileName":"bad.jar","downloadUrl":"https://edge.forgecdn.net/files/1/1/bad.jar"},
+            {"id":2,"fileName":"good.mcpack","downloadUrl":"https://edge.forgecdn.net/files/1/2/good.mcpack"}
+        ]})";
+        const auto cfFiles = parseCurseForgeFilesJson(cfFilesJar, cfItems.first().projectUrl, err);
+        if (!err.isEmpty() || cfFiles.size() != 1 || cfFiles.first().fileName != QStringLiteral("good.mcpack"))
+            return failStage2("Case 25: parseCurseForgeFilesJson did not exclude .jar");
+
+        const QByteArray pfRated = R"({"data":{"Count":120,"Items":[
+            {"Id":"pf-1","Title":{"NEUTRAL":"Rated Pack"},"Rating":{"Average":4.6},"DisplayProperties":{"creatorName":"Studio","packIdentity":[{"type":"addon","uuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}]}}
+        ]}})";
+        const auto pfItems = parsePlayFabCatalogJson(pfRated, err);
+        if (!err.isEmpty() || pfItems.size() != 1 || qAbs(pfItems.first().rating - 4.6) > 0.001)
+            return failStage2("Case 25: parsePlayFabCatalogJson rating parse failed");
+
+        // Verify sort=popular-week, appendPage deduplication, upstreamTotalCount & fetchListingDetails
+        MarketplaceService mpSvc(temp.filePath("mp-append-cache"));
+        mpSvc.setProviderEnabled(ProviderId::Mcpedl, true);
+        mpSvc.setProviderEnabled(ProviderId::LeviMc, false);
+        mpSvc.setProviderEnabled(ProviderId::GitHubReleases, false);
+        mpSvc.setProviderEnabled(ProviderId::CurseForge, false);
+        mpSvc.setProviderEnabled(ProviderId::OfficialMarketplace, false);
+        mpSvc.setProviderEnabled(ProviderId::Bedrinth, false);
+
+        QString lastUrl;
+        mpSvc.setTransportForTesting([&](const HttpRequest &req, QObject *, HttpCallback done) {
+            lastUrl = req.url.toString();
+            HttpResponse r;
+            r.statusCode = 200;
+            const QUrlQuery rq(req.url);
+            if (rq.queryItemValue(QStringLiteral("page")) == QStringLiteral("2")) {
+                r.body = R"({"meta":{"total":50},"data":[
+                    {"id":10,"slug":"cool-furniture","title":"Cool Furniture","type_id":1,"downloads":[{"name":"f1","filename":"f1.mcaddon","downloadUrl":"https://edge.forgecdn.net/files/1/1/f1.mcaddon"}]},
+                    {"id":11,"slug":"page2-addon","title":"Page Two Addon","type_id":1,"downloads":[{"name":"f2","filename":"f2.mcaddon","downloadUrl":"https://edge.forgecdn.net/files/1/2/f2.mcaddon"}]}
+                ]})";
+            } else if (lastUrl.contains(QStringLiteral("s=page2-addon"))) {
+                r.body = R"({"data":[{"id":11,"slug":"page2-addon","title":"Page Two Addon","average_rating":4.9,"summary":"Updated full desc","downloads":[{"name":"v2","filename":"f2-v2.mcaddon","downloadUrl":"https://edge.forgecdn.net/files/2/2/f2-v2.mcaddon"}]}]})";
+            } else {
+                r.body = R"({"meta":{"total":50},"data":[
+                    {"id":10,"slug":"cool-furniture","title":"Cool Furniture","type_id":1,"downloads":[{"name":"f1","filename":"f1.mcaddon","downloadUrl":"https://edge.forgecdn.net/files/1/1/f1.mcaddon"}]}
+                ]})";
+            }
+            done(r);
+        });
+
+        int doneCount = 0;
+        QObject::connect(&mpSvc, &MarketplaceService::searchFinished, &mpSvc, [&](quint64) { ++doneCount; });
+        MarketplaceQuery q1;
+        q1.providerKey = QStringLiteral("mcpedl");
+        q1.sort = SortOrder::PopularWeek;
+        q1.pageSize = 12;
+        mpSvc.search(q1, nullptr, {}, {}, {}, {});
+        if (!waitUntilS2([&] { return doneCount == 1; }, 3000) || !lastUrl.contains(QStringLiteral("sort=popular-week")))
+            return failStage2("Case 25: MCPEDL PopularWeek query param mismatch: " + lastUrl);
+
+        MarketplaceQuery q2 = q1;
+        q2.page = 1;
+        q2.appendPage = true;
+        mpSvc.search(q2, nullptr, {}, {}, {}, {});
+        if (!waitUntilS2([&] { return doneCount == 2; }, 3000))
+            return failStage2("Case 25: appendPage search timed out");
+        const auto merged = mpSvc.filterAndSort(q1, nullptr, {}, {}, {}, {}, {});
+        if (merged.size() != 2)
+            return failStage2(QString("Case 25: expected 2 deduplicated merged items, got %1").arg(merged.size()));
+        const auto mpState = mpSvc.providerState(ProviderId::Mcpedl);
+        if (mpState.upstreamTotalCount != 50 || mpState.currentPage != 1)
+            return failStage2("Case 25: MCPEDL upstreamTotalCount/currentPage state mismatch");
+
+        MarketplaceListing updatedDetail;
+        QString detailErr;
+        bool detailDone = false;
+        QObject::connect(&mpSvc, &MarketplaceService::detailsLoaded, &mpSvc, [&](const MarketplaceListing &l, const QString &e) {
+            updatedDetail = l;
+            detailErr = e;
+            detailDone = true;
+        });
+        mpSvc.loadDetails(merged.last().id == QStringLiteral("page2-addon") ? merged.last() : merged.first());
+        if (!waitUntilS2([&] { return detailDone; }, 3000) || !detailErr.isEmpty()
+            || qAbs(updatedDetail.rating - 4.9) > 0.001 || updatedDetail.fullDescription != QStringLiteral("Updated full desc"))
+            return failStage2("Case 25: MCPEDL fetchListingDetails failed");
+
+        // Restore default provider enable flags so Part 2 sees a clean startup QSettings state
+        QSettings().remove(QStringLiteral("marketplace/providers"));
+    }
+
     // --- PART 2: ExtensionRegistry & UI Storefront + Screenshots + HWND Guard ---
     {
         using namespace extensions;
@@ -818,6 +949,8 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
     QApplication::processEvents();
     if (!cfStatus->isVisibleTo(&window) || !cfStatus->text().contains(QStringLiteral("Connected")))
         return failStage2("CurseForge inline Test Connection did not report success");
+    if (auto *provNotice = window.findChild<QWidget *>("marketplaceProviderNotice"); provNotice && provNotice->isVisibleTo(&window))
+        return failStage2("Duplicate provider notice should stay hidden while CurseForge inline setup panel is visible");
     saveShot(QStringLiteral("stage2-marketplace-curseforge.png"));
 
     cfSaveBtn->click();
@@ -916,15 +1049,15 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
     // Native MCPEDL Storefront cards (parsed via real submissions schema)
     {
         QString err;
-        const QByteArray mcpedlJson = R"({"status":"success","data":[
-            {"id":26481,"slug":"furnicraft-furniture","title":"FURNICRAFT ~ Furniture","short_description":"500+ interactive decorative blocks & custom seats.","display_name":"ROBERTGAMER69","type_id":1,"downloads28d":40877,"update_date":"2026-12-15 13:19:51","tags":[{"name":"26.30"}],"categories":[{"name":"Addons"}],"downloads":[{"name":"FURNICRAFT [B].mcpack","filename":"v28.2-FURNICRAFT-B.mcpack","downloadUrl":"https://edge.forgecdn.net/files/10325/731/v28.2-FURNICRAFT-B.mcpack","fileLength":2663937}]},
-            {"id":31002,"slug":"vein-miner-bedrock","title":"Vein Miner & Tree Capitator","short_description":"Mine whole ore veins while sneaking.","display_name":"BedrockScripts","type_id":1,"downloads28d":19400,"update_date":"2026-12-14 09:00:00","tags":[{"name":"26.10"}],"categories":[{"name":"Scripts"}],"downloads":[{"name":"VeinMiner.mcpack","filename":"VeinMiner.mcpack","downloadUrl":"https://edge.forgecdn.net/files/8998/305/Vein_Miner_Capitator.mcpack","fileLength":524288}]}
+        const QByteArray mcpedlJson = R"({"status":"success","meta":{"total":10000},"data":[
+            {"id":26481,"slug":"furnicraft-furniture","title":"FURNICRAFT ~ Furniture","short_description":"500+ interactive decorative blocks &amp; custom seats.","display_name":"ROBERTGAMER69","type_id":1,"average_rating":4.3,"downloads28d":40877,"update_date":"2026-12-15 13:19:51","tags":[{"name":"26.30"}],"categories":[{"name":"Addons"}],"downloads":[{"name":"FURNICRAFT [B].mcpack","filename":"v28.2-FURNICRAFT-B.mcpack","downloadUrl":"https://edge.forgecdn.net/files/10325/731/v28.2-FURNICRAFT-B.mcpack","fileLength":2663937},{"name":"FURNICRAFT [R].mcpack","filename":"v28.2-FURNICRAFT-R.mcpack","downloadUrl":"https://edge.forgecdn.net/files/10325/736/v28.2-FURNICRAFT-R.mcpack","fileLength":27686222}]},
+            {"id":31002,"slug":"vein-miner-bedrock","title":"Vein Miner &amp; Tree Capitator","short_description":"Mine whole ore veins while sneaking.","display_name":"BedrockScripts","type_id":1,"average_rating":4.7,"downloads28d":19400,"update_date":"2026-12-14 09:00:00","tags":[{"name":"26.10"}],"categories":[{"name":"Scripts"}],"downloads":[{"name":"VeinMiner.mcpack","filename":"VeinMiner.mcpack","downloadUrl":"https://edge.forgecdn.net/files/8998/305/Vein_Miner_Capitator.mcpack","fileLength":524288}]}
         ]})";
         const auto mcpedlItems = parseMcpedlSubmissionsJson(mcpedlJson, err);
         if (!err.isEmpty() || mcpedlItems.size() != 2)
             return failStage2("Could not seed MCPEDL catalog: " + err);
         mpPage->service().setListingsForTesting(ProviderId::Mcpedl, mcpedlItems,
-            {ProviderId::Mcpedl, "mcpedl", "MCPEDL", ProviderStatus::Ready, {}, QDateTime::currentDateTimeUtc(), false, false, static_cast<int>(mcpedlItems.size())});
+            {ProviderId::Mcpedl, "mcpedl", "MCPEDL", ProviderStatus::Ready, {}, QDateTime::currentDateTimeUtc(), false, false, static_cast<int>(mcpedlItems.size()), parseMcpedlSubmissionsTotal(mcpedlJson), 0, true});
     }
 
     auto *mcpedlPill = window.findChild<QPushButton *>("providerPill_mcpedl");
@@ -934,7 +1067,64 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
     QApplication::processEvents();
     if (mpPage->visibleCardCount() < 2)
         return failStage2("MCPEDL pill did not render native MCPEDL Storefront cards");
+    auto *loadMoreBtn = window.findChild<QPushButton *>("marketplaceLoadMoreBtn");
+    auto *quickTagFurniture = window.findChild<QPushButton *>("quickTag_furniture");
+    if (!loadMoreBtn || !loadMoreBtn->isVisibleTo(&window))
+        return failStage2("Load More button not visible when MCPEDL hasMorePages is true");
+    if (!quickTagFurniture || !quickTagFurniture->isVisibleTo(&window))
+        return failStage2("Quick search tag chip 'Furniture' not visible on MCPEDL");
     saveShot(QStringLiteral("stage2-marketplace-mcpedl.png"));
+
+    // Install MCPEDL mock transport before testing quick tag chips & Load More
+    mpPage->service().setTransportForTesting([](const HttpRequest &req, QObject *, HttpCallback done) {
+        HttpResponse r;
+        r.statusCode = 200;
+        const QString u = req.url.toString();
+        if (u.contains(QStringLiteral("api.mcpedl.com"))) {
+            const QString pageVal = QUrlQuery(req.url).queryItemValue(QStringLiteral("page"));
+            if (pageVal == QStringLiteral("2")) {
+                r.body = R"({"status":"success","meta":{"total":10000},"data":[
+                    {"id":31003,"slug":"backpacks-plus","title":"Backpacks Plus","short_description":"Craftable backpacks.","display_name":"Packer","type_id":1,"average_rating":4.5,"downloads28d":9100,"downloads":[{"name":"BP.mcaddon","filename":"backpacks.mcaddon","downloadUrl":"https://edge.forgecdn.net/files/9/9/backpacks.mcaddon","fileLength":102400}]}
+                ]})";
+            } else {
+                r.body = R"({"status":"success","meta":{"total":10000},"data":[
+                    {"id":26481,"slug":"furnicraft-furniture","title":"FURNICRAFT ~ Furniture","short_description":"500+ interactive decorative blocks &amp; custom seats.","display_name":"ROBERTGAMER69","type_id":1,"average_rating":4.3,"downloads28d":40877,"update_date":"2026-12-15 13:19:51","tags":[{"name":"26.30"}],"categories":[{"name":"Addons"}],"downloads":[{"name":"FURNICRAFT [B].mcpack","filename":"v28.2-FURNICRAFT-B.mcpack","downloadUrl":"https://edge.forgecdn.net/files/10325/731/v28.2-FURNICRAFT-B.mcpack","fileLength":2663937},{"name":"FURNICRAFT [R].mcpack","filename":"v28.2-FURNICRAFT-R.mcpack","downloadUrl":"https://edge.forgecdn.net/files/10325/736/v28.2-FURNICRAFT-R.mcpack","fileLength":27686222}]},
+                    {"id":31002,"slug":"vein-miner-bedrock","title":"Vein Miner &amp; Tree Capitator","short_description":"Mine whole ore veins while sneaking.","display_name":"BedrockScripts","type_id":1,"average_rating":4.7,"downloads28d":19400,"update_date":"2026-12-14 09:00:00","tags":[{"name":"26.10"}],"categories":[{"name":"Scripts"}],"downloads":[{"name":"VeinMiner.mcpack","filename":"VeinMiner.mcpack","downloadUrl":"https://edge.forgecdn.net/files/8998/305/Vein_Miner_Capitator.mcpack","fileLength":524288}]}
+                ]})";
+            }
+        } else {
+            r.body = R"({"data":[]})";
+        }
+        done(r);
+    });
+
+    // Click quick tag chip -> verify search text updates & toggles off cleanly
+    quickTagFurniture->click();
+    QApplication::processEvents();
+    auto *mpSearchEdit = window.findChild<QLineEdit *>("marketplaceSearchEdit");
+    if (!mpSearchEdit || mpSearchEdit->text() != QStringLiteral("furniture"))
+        return failStage2("Clicking quickTag_furniture did not populate search bar");
+    quickTagFurniture->click();
+    QApplication::processEvents();
+    if (!mpSearchEdit->text().isEmpty())
+        return failStage2("Clicking active quickTag_furniture did not clear search bar");
+
+    // Verify Load More appends page 2 cleanly via mock transport
+    if (!waitUntilS2([&] { return mpPage->visibleCardCount() >= 2; }, 3000)) {
+        const auto st = mpPage->service().providerState(ProviderId::Mcpedl);
+        return failStage2(QString("Default MCPEDL catalog did not reload after clearing quickTag_furniture (visible=%1 filtered=%2 search='%3' state=%4 total=%5 upstream=%6 msg='%7' busy=%8)")
+            .arg(mpPage->visibleCardCount())
+            .arg(mpPage->filteredListings().size())
+            .arg(mpSearchEdit->text())
+            .arg(static_cast<int>(st.status))
+            .arg(st.totalCount)
+            .arg(st.upstreamTotalCount)
+            .arg(st.message)
+            .arg(mpPage->busy() ? 1 : 0));
+    }
+    loadMoreBtn->click();
+    if (!waitUntilS2([&] { return mpPage->visibleCardCount() >= 3; }, 3000))
+        return failStage2(QString("Load More did not append MCPEDL page 2 card (visible=%1)").arg(mpPage->visibleCardCount()));
 
     // PlayFab Minecraft Marketplace setup panel -> Test Connection -> Save Token -> Import Center handoff
     auto *pfPill = window.findChild<QPushButton *>("providerPill_marketplace");
@@ -957,6 +1147,8 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
     QApplication::processEvents();
     if (!pfStatus->isVisibleTo(&window) || !pfStatus->text().contains(QStringLiteral("Connected")))
         return failStage2("PlayFab Test Connection did not report Connected");
+    if (auto *provNotice = window.findChild<QWidget *>("marketplaceProviderNotice"); provNotice && provNotice->isVisibleTo(&window))
+        return failStage2("Duplicate provider notice should stay hidden while PlayFab inline setup panel is visible");
     saveShot(QStringLiteral("stage2-marketplace-playfab.png"));
 
     pfImportBtn->click();

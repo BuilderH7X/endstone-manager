@@ -85,7 +85,9 @@ enum class SortOrder {
     Relevance,
     Name,
     Updated,
-    Downloads
+    Downloads,
+    PopularWeek,
+    PopularMonth
 };
 
 struct ProviderCapabilities {
@@ -167,6 +169,7 @@ struct MarketplaceListing {
     QString maxBedrockVersion;
     QString manifestUuid;
     QString lipPackageId;
+    double rating = -1.0; // -1 when provider does not supply a genuine rating (0.0..5.0)
 };
 
 struct CompatibilityResult {
@@ -191,6 +194,7 @@ struct MarketplaceQuery {
     int page = 0;
     int pageSize = 24;
     bool offlineMode = false;
+    bool appendPage = false;
 };
 
 struct ProviderStateInfo {
@@ -203,6 +207,9 @@ struct ProviderStateInfo {
     bool fromCache = false;
     bool staleCache = false;
     int totalCount = 0;
+    int upstreamTotalCount = -1;
+    int currentPage = 0;
+    bool hasMorePages = false;
 };
 
 struct ProvenanceReceipt {
