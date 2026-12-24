@@ -17,15 +17,9 @@
 
 ![Endstone Manager v1.2.0 simplified workspace](docs/showcase/screenshots/simplicity-dashboard.png)
 
-## Modernization Program (Stages 1–10) *(Branch: `codex/modernization-stage10-finalization`)*
+## 1.4.0 — Modernization Release *(Current Release)*
 
-Endstone Manager has completed its 10-stage native C++20 / Qt 6 Widgets modernization:
-
-- **Design System & Motion:** Centralized semantic tokens, bundled SIL OFL fonts (`Inter`, `Manrope`, `Outfit`, `Noto Sans`, `Noto Sans Arabic`, `JetBrains Mono`), shared `AnimationEngine` / `MotionController` with reduced-motion support, and consistent Dark/Light theming.
-- **Dashboard & Live Monitoring:** Interactive KPI cards, reconciled online player roster, TPS/MSPT/CPU/RAM graphs, Backup Readiness badge (mtime-cached, clickable to Worlds & Backups), and unified **Server Health Report** with sanitized JSON/Markdown export.
-- **Fast Console & Navigation:** Lazy keyboard-first **Command Palette** (`Ctrl+K`), bounded LRU ANSI/Bedrock style cache in `ConsoleDelegate` (**-20.5%** paint/sizeHint vs Stage 8), and marker fast-paths in `parseLog` (**-12.0%**).
-- **Compatibility Intelligence & Audio:** Static manifest/plugin/dependency/conflict scanner with 512-entry LRU manifest parse cache (**2.05×–2.37×** warm speedup) and typed, priority-aware application-wide sound effects. Static compatibility checks cannot guarantee live runtime gameplay behavior.
-- **Clean Content Boundary:** Legacy Marketplace, LeviCatalogue, CurseForge, MCPEDL, and PlayFab providers remain removed; future contributors can extend via the provider-independent boundary documented in [docs/contributing/content-provider-integration.md](docs/contributing/content-provider-integration.md).
+Endstone Manager v1.4.0 delivers the completed 10-stage native C++20 / Qt 6 Widgets modernization: redesigned Dashboard & Backup Readiness, **Server Health Report** with sanitized export, lazy **`Ctrl+K` Command Palette**, **2.05×–2.37× faster** repeat compatibility scans, **20.5% faster** console rendering, typed Sound Effects, clean contributor extension boundary (legacy Marketplace removed), and an optional recommendation for the independent **EndKeep v0.7.0** plugin. [Download v1.4.0](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.4.0) · [Release notes](docs/release-notes.md) · [Stage 10 report](docs/modernization/stage10-report.md)
 
 ## Optional Backup Plugin: EndKeep v0.7.0
 
@@ -36,7 +30,7 @@ Endstone Manager's **Worlds & Backups → Backups** tab offers an optional recom
 - **Compatibility:** Endstone `>=0.11,<0.12`, server Python `>=3.12,<3.16`, Windows or Linux `x86_64` (Linux requires `glibc >= 2.34`).
 - **Safety & Separation:** Installation is strictly opt-in, requires a stopped server, verifies downloaded wheels against both official `SHA256SUMS` and pinned SHA-256 digests, installs only into the server's dedicated Python interpreter, and rolls back newly installed failures. Keep EndKeep's repository separate from Endstone Manager's backup directory. EndKeep primarily backs up the active world; storage savings vary by server and temporary repository data applies. In v0.7.0, restore-on-restart is documented for native Endstone only, and config key `commands.confirm_delete` migrated to `commands.require_confirmation`.
 
-## 1.3.1 — Quality of Life Update *(Current Public Stable)*
+## 1.3.1 — Quality of Life Update
 
 The patch separates keyboard focus from workspace selection, shows animated download progress and verifies packages in Settings → Updates, and adds a separate Companion for Endstone 0.11.18 / Bedrock 1.26.71.1. [Download v1.3.1](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.3.1) · [Release notes](docs/v1.3.1-release-notes.md) · [Validation results](docs/v1.3.1-validation.md)
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 — Modernization Release
+
+- **Design System, Typography & Animations (Stages 1, 3, 4, 6):** Unified semantic design tokens, Dark/Light theme synchronization, bundled SIL OFL fonts (`Inter`, `Manrope`, `Outfit`, `Noto Sans`, `Noto Sans Arabic`, `JetBrains Mono`), shared `AnimationEngine`/`MotionController` with reduced-motion support, and smooth sidebar/tab/control/dialog transitions.
+- **Dashboard, Monitoring & Health Report (Stages 2, 9):** Redesigned KPI cards and player roster with reconciled online player tracking and staleness guards, mtime-cached **Backup Readiness** hero badge, and **Server Health Report** with 0–100 health score and credential-redacted JSON/Markdown export (`net::redactCredentials` hardened for key-value secrets).
+- **Performance & Navigation (Stage 9):** Added a 512-entry LRU manifest parse cache and $O(1)$ hash indexes in `CompatibilityEngine` (**2.05×–2.37×** warm speedup), bounded LRU ANSI/Bedrock style cache and fast-paths in `ConsoleDelegate`/`LogEntry` (**-20.5%** paint/sizeHint, **-12.0%** parse), and lazy **`Ctrl+K` Command Palette**.
+- **Dialogs, Alerts, Compatibility & Audio (Stages 5, 7, 8):** Centralized `NotificationService`/`NotificationCenter` with desktop notifications, static **Compatibility Intelligence Engine**, typed priority/severity-preserving **Sound Effects System**, and Stage 8 removal of legacy Marketplace/LeviCatalogue/CurseForge providers in favor of a clean contributor boundary.
+- **Stage 10 Integration & Optional EndKeep v0.7.0:** Fixed Dark/Light theme propagation from `WorldsWorkspace` to `MaintenancePage` (Backups & Scheduler) and added an optional, opt-in recommendation card for **EndKeep v0.7.0** (independent third-party Endstone plugin, **Created and maintained by ReallocAll**, MIT License, https://github.com/ReallocAll/endkeep · https://github.com/ReallocAll/endkeep/releases/tag/v0.7.0) with strict HTTPS origin, dual SHA-256 verification, server-only Python detection, running-server guard, rollback on fresh-install failure, and recursive backup repository separation.
+
+[v1.4.0 Release Notes](docs/release-notes.md) · [Stage 10 Report](docs/modernization/stage10-report.md) · [Stage 9 Benchmarks](docs/modernization/stage9-benchmark-results.md)
+
 ## 1.3.1 — Quality of Life Update
 
 - Keep the sidebar highlight aligned with the selected destination on startup and after layout changes. Preserve distinct focus and hover visuals, and reject invalid subsection routes before switching content.

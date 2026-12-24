@@ -152,19 +152,19 @@ QString verifyUpdateTransfer(const QString &folder)
     if (!QDir().mkpath(folder))
         return QStringLiteral("Could not prepare update fixture folder");
     ManagerReleaseInfo release;
-    release.version = "1.3.2";
-    release.tagName = "v1.3.2";
-    const QString base = QStringLiteral("https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.2/");
+    release.version = "9.9.9";
+    release.tagName = "v9.9.9";
+    const QString base = QStringLiteral("https://github.com/BuilderH7X/endstone-manager/releases/download/v9.9.9/");
     release.sha256SumsUrl = QUrl(base + "SHA256SUMS");
 #ifdef Q_OS_WIN
     const auto mode = InstallMode::WindowsPortable;
     auto &asset = release.windowsPortable;
-    asset.name = "EndstoneManager-1.3.2-Windows-x64-Portable.zip";
+    asset.name = "EndstoneManager-9.9.9-Windows-x64-Portable.zip";
     const auto bin = QStringLiteral("EndstoneManager.exe");
 #else
     const auto mode = InstallMode::LinuxPortable;
     auto &asset = release.linuxTarball;
-    asset.name = "EndstoneManager-1.3.2-Linux-x86_64.tar.gz";
+    asset.name = "EndstoneManager-9.9.9-Linux-x86_64.tar.gz";
     const auto bin = QStringLiteral("EndstoneManager");
 #endif
     QByteArray payload(128 * 1024, Qt::Uninitialized);
@@ -751,17 +751,17 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     UpdateFixtureNetwork uiNetwork;
     const QDir updateFixture(temp.filePath("transfer-fixture"));
 #ifdef Q_OS_WIN
-    const QString uiAssetName = "EndstoneManager-1.3.2-Windows-x64-Portable.zip";
+    const QString uiAssetName = "EndstoneManager-9.9.9-Windows-x64-Portable.zip";
 #else
-    const QString uiAssetName = "EndstoneManager-1.3.2-Linux-x86_64.tar.gz";
+    const QString uiAssetName = "EndstoneManager-9.9.9-Linux-x86_64.tar.gz";
 #endif
     const auto uiArchive = updateFixture.filePath(uiAssetName);
     const auto uiDigest = content::sha256File(uiArchive);
     uiNetwork.package = content::boundedRead(uiArchive, 1024 * 1024);
     uiNetwork.manifest = uiDigest + "  " + uiAssetName.toUtf8() + '\n';
-    const QString uiBase = "https://github.com/BuilderH7X/endstone-manager/releases/download/v1.3.2/";
+    const QString uiBase = "https://github.com/BuilderH7X/endstone-manager/releases/download/v9.9.9/";
     const QJsonObject uiRelease{
-        {"tag_name", "v1.3.2"}, {"name", "Controlled update fixture"}, {"prerelease", false}, {"draft", false},
+        {"tag_name", "v9.9.9"}, {"name", "Controlled update fixture"}, {"prerelease", false}, {"draft", false},
         {"published_at", "2026-12-20T12:00:00Z"}, {"body", "## Updates\n- A controlled newer-version package."},
         {"assets", QJsonArray{
             QJsonObject{{"name", "SHA256SUMS"}, {"browser_download_url", uiBase + "SHA256SUMS"}},
