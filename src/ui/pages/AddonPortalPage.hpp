@@ -59,6 +59,7 @@ public:
     void triggerQuickTagForTesting(const QString &query);
 
     std::function<void(const QString &)> notify;
+    std::function<void(const QString &title)> installSucceeded;
 
 protected:
     void showEvent(QShowEvent *event) override;

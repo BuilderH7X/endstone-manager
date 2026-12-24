@@ -14,6 +14,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStyle>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace {
@@ -219,6 +220,50 @@ void PageHeader::setAppearance(const Theme &theme)
     badge_->setAppearance(theme);
 }
 
+class TabActivePill final : public QWidget {
+public:
+    explicit TabActivePill(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+    void setAppearance(const Theme &theme)
+    {
+        theme_ = theme;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        QColor fill = theme_.light ? theme_.card : AnimationEngine::lerpColor(theme_.card, theme_.accent, 0.14);
+        if (theme_.gradients) {
+            QLinearGradient grad(bounds.topLeft(), bounds.bottomLeft());
+            grad.setColorAt(0.0, fill.lighter(theme_.light ? 102 : 112));
+            grad.setColorAt(1.0, fill);
+            p.setBrush(grad);
+        } else {
+            p.setBrush(fill);
+        }
+        QColor border = AnimationEngine::lerpColor(theme_.border, theme_.accent, theme_.light ? 0.35 : 0.48);
+        border.setAlpha(theme_.light ? 190 : 210);
+        p.setPen(QPen(border, 1.0));
+        p.drawRoundedRect(bounds, design::radius::md, design::radius::md);
+
+        // Subtle top-edge inner sheen (Impeccable / Fluent elevation cue).
+        QColor sheen(255, 255, 255, theme_.light ? 140 : 24);
+        p.setPen(QPen(sheen, 1.0));
+        p.drawLine(QPointF(bounds.left() + 8.0, bounds.top() + 1.0),
+                   QPointF(bounds.right() - 8.0, bounds.top() + 1.0));
+    }
+
+private:
+    Theme theme_ = Theme::make(false);
+};
+
 class TabIndicatorBar final : public QWidget {
 public:
     explicit TabIndicatorBar(QWidget *parent = nullptr) : QWidget(parent)
@@ -240,8 +285,9 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(Qt::NoPen);
-        p.setBrush(color_.isValid() ? color_ : QColor(139, 92, 246));
-        p.drawRoundedRect(QRectF(rect()), 1.5, 1.5);
+        const QColor c = color_.isValid() ? color_ : QColor(139, 92, 246);
+        p.setBrush(c);
+        p.drawRoundedRect(QRectF(rect()), design::radius::indicator, design::radius::indicator);
     }
 
 private:
@@ -252,10 +298,15 @@ SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent)
 {
     setObjectName("sectionTabsBar");
     setFocusPolicy(Qt::StrongFocus);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     layout_ = new QHBoxLayout(this);
-    layout_->setContentsMargins(0, 0, 0, 5);
-    layout_->setSpacing(6);
+    layout_->setContentsMargins(4, 4, 4, 4);
+    layout_->setSpacing(4);
     layout_->addStretch();
+
+    pill_ = new TabActivePill(this);
+    pill_->hide();
+    pill_->lower();
 
     indicator_ = new TabIndicatorBar(this);
     indicator_->hide();
@@ -276,6 +327,8 @@ int SectionTabs::addTab(const QString &id, const QString &title, const QString &
     const int insertAt = tabs_.size();
     layout_->insertWidget(insertAt, button);
     tabs_.append({id, icon, button});
+    if (pill_) pill_->lower();
+    if (indicator_) indicator_->raise();
     connect(button, &QPushButton::clicked, this, [this, id] { setCurrentId(id, true); });
     return insertAt;
 }
@@ -309,7 +362,7 @@ QString SectionTabs::currentId() const { return currentId_; }
 
 void SectionTabs::updateIndicator(bool animate)
 {
-    if (!indicator_)
+    if (!indicator_ || !pill_)
         return;
     QPushButton *activeBtn = nullptr;
     for (const auto &tab : tabs_) {
@@ -319,37 +372,77 @@ void SectionTabs::updateIndicator(bool animate)
         }
     }
     if (!activeBtn || activeBtn->width() <= 0) {
+        pill_->hide();
         indicator_->hide();
         return;
     }
+    if (layout_)
+        layout_->activate();
+    static_cast<TabActivePill *>(pill_)->setAppearance(theme_);
     static_cast<TabIndicatorBar *>(indicator_)->setColor(theme_.accent);
     const QRect btnRect = activeBtn->geometry();
-    const QRect target(btnRect.left() + 8, btnRect.bottom() + 2, qMax(12, btnRect.width() - 16), 3);
+    const QRect pillTarget = btnRect;
+    const int barW = qBound(16, btnRect.width() - 28, 42);
+    const QRect barTarget(btnRect.center().x() - barW / 2, btnRect.bottom() - 3, barW, 3);
+    pill_->show();
+    pill_->lower();
     indicator_->show();
     indicator_->raise();
+
     auto &engine = AnimationEngine::instance();
     auto &motion = MotionController::instance();
     const int dur = motion.effectiveDuration(design::motion::tabIndicator().durationMs, MotionController::Scope::TabIndicator);
     if (animate && indicatorPlaced_ && dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::TabIndicator)) {
-        const QRect start = indicator_->geometry();
-        if (start != target) {
+        const QRect pillStart = pill_->geometry();
+        const QRect barStart = indicator_->geometry();
+        const QEasingCurve curve = design::motion::fluentEntranceCurve(0.45);
+        if (pillStart != pillTarget || barStart != barTarget) {
             engine.animateScalar(
                 indicator_, QStringLiteral("tabIndicatorGeo"), 0.0, 1.0,
                 MotionController::Scope::TabIndicator, dur,
-                [this, start, target](double t) {
+                [this, pillStart, pillTarget, barStart, barTarget, curve](double rawT) {
+                    const double t = curve.valueForProgress(rawT);
+                    pill_->setGeometry(
+                        qRound(pillStart.x() + (pillTarget.x() - pillStart.x()) * t),
+                        qRound(pillStart.y() + (pillTarget.y() - pillStart.y()) * t),
+                        qRound(pillStart.width() + (pillTarget.width() - pillStart.width()) * t),
+                        qRound(pillStart.height() + (pillTarget.height() - pillStart.height()) * t));
                     indicator_->setGeometry(
-                        qRound(start.x() + (target.x() - start.x()) * t),
-                        qRound(start.y() + (target.y() - start.y()) * t),
-                        qRound(start.width() + (target.width() - start.width()) * t),
-                        qRound(start.height() + (target.height() - start.height()) * t));
+                        qRound(barStart.x() + (barTarget.x() - barStart.x()) * t),
+                        qRound(barStart.y() + (barTarget.y() - barStart.y()) * t),
+                        qRound(barStart.width() + (barTarget.width() - barStart.width()) * t),
+                        qRound(barStart.height() + (barTarget.height() - barStart.height()) * t));
                 },
-                [this, target] { indicator_->setGeometry(target); });
+                [this, pillTarget, barTarget] {
+                    pill_->setGeometry(pillTarget);
+                    indicator_->setGeometry(barTarget);
+                });
         }
     } else {
         engine.cancel(indicator_, QStringLiteral("tabIndicatorGeo"));
-        indicator_->setGeometry(target);
+        pill_->setGeometry(pillTarget);
+        indicator_->setGeometry(barTarget);
     }
     indicatorPlaced_ = true;
+}
+
+void SectionTabs::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    QColor track = theme_.inset;
+    track.setAlpha(theme_.light ? 235 : 220);
+    p.setBrush(track);
+    p.setPen(QPen(theme_.border, 1.0));
+    p.drawRoundedRect(bounds, design::radius::lg, design::radius::lg);
+}
+
+void SectionTabs::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    updateIndicator(false);
+    QTimer::singleShot(0, this, [this] { updateIndicator(false); });
 }
 
 void SectionTabs::resizeEvent(QResizeEvent *event)
@@ -551,6 +644,12 @@ void ContentCard::paintEvent(QPaintEvent *)
     painter.setBrush(currentBg_.isValid() ? currentBg_ : theme_.card);
     painter.setPen(QPen(currentBorder_.isValid() ? currentBorder_ : theme_.border, 1.0));
     painter.drawRoundedRect(bounds, design::radius::lg, design::radius::lg);
+
+    // Subtle Fluent top-edge elevation sheen (no hitbox movement on hover).
+    QColor sheen(255, 255, 255, theme_.light ? 130 : 18);
+    painter.setPen(QPen(sheen, 1.0));
+    painter.drawLine(QPointF(bounds.left() + design::radius::lg, bounds.top() + 1.0),
+                     QPointF(bounds.right() - design::radius::lg, bounds.top() + 1.0));
 }
 
 EmptyState::EmptyState(const QString &icon, const QString &title, const QString &description, QWidget *parent)

@@ -563,12 +563,14 @@ void ContentWorkspace::ensureSection(const QString &id)
         mcpedl_ = new AddonPortalPage(AddonPortalPage::PortalKind::Mcpedl, manager_, &inventory_, stack_);
         mcpedl_->setAppearance(theme_, animated_);
         mcpedl_->notify = [this](const QString &text) { if (notify) notify(text); };
+        mcpedl_->installSucceeded = [this](const QString &title) { if (addonInstalled) addonInstalled(title); };
         content::provider::ContentProviderRegistry::instance().registerProvider(mcpedl_->providerObject());
         stack_->addWidget(mcpedl_);
     } else if (id == "curseforge" && extensions::ExtensionRegistry::isEnabled(extensions::ExtensionId::CurseForge) && !curseforge_) {
         curseforge_ = new AddonPortalPage(AddonPortalPage::PortalKind::CurseForge, manager_, &inventory_, stack_);
         curseforge_->setAppearance(theme_, animated_);
         curseforge_->notify = [this](const QString &text) { if (notify) notify(text); };
+        curseforge_->installSucceeded = [this](const QString &title) { if (addonInstalled) addonInstalled(title); };
         content::provider::ContentProviderRegistry::instance().registerProvider(curseforge_->providerObject());
         stack_->addWidget(curseforge_);
     } else if (id == "compatibility" && !compatibility_) {

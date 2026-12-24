@@ -242,23 +242,23 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, content::ContentInv
     // -------------------------------------------------------------------------
     catalogView_ = new QWidget(pageStack_);
     auto *layout = new QVBoxLayout(catalogView_);
-    layout->setContentsMargins(20, 12, 20, 14);
+    layout->setContentsMargins(4, 6, 4, 10);
     layout->setSpacing(8);
 
+    // Compact inline header row (avoids duplicating the outer Content heading + tab label).
     auto *headerRow = new QHBoxLayout;
-    heading_ = label(packs ? tr("Add-ons") : tr("Plugins & Mods"), "heading", catalogView_);
+    headerRow->setSpacing(10);
+    heading_ = label(packs ? tr("Add-ons") : tr("Plugins & Mods"), "section", catalogView_);
+    status_ = label({}, "caption", catalogView_);
+    status_->setWordWrap(true);
     headerRow->addWidget(heading_);
-    headerRow->addStretch();
+    headerRow->addWidget(status_, 1);
     viewModeBtn_ = new QPushButton(tr("Compact table"), catalogView_);
     viewModeBtn_->setObjectName(packs ? "addonsViewModeButton" : "pluginsViewModeButton");
     viewModeBtn_->setCheckable(true);
     connect(viewModeBtn_, &QPushButton::toggled, this, &ContentPage::setCompactTableMode);
     headerRow->addWidget(viewModeBtn_);
     layout->addLayout(headerRow);
-
-    status_ = label({}, "caption", catalogView_);
-    status_->setWordWrap(true);
-    layout->addWidget(status_);
 
     countsSummary_ = label({}, "caption", catalogView_);
     countsSummary_->setWordWrap(true);
@@ -1268,7 +1268,7 @@ void ContentPage::rebuildCards()
             const QString typeStr = (g.hasBehavior && g.hasResource)
                 ? tr("Combined Behavior + Resource (%1 packs)").arg(g.components.size())
                 : g.hasBehavior ? tr("Behavior pack") : g.hasResource ? tr("Resource pack") : tr("Unsupported pack");
-            metaCol->addWidget(label(QStringLiteral("%1 · v%2").arg(typeStr, g.version.isEmpty() ? tr("unknown") : g.version), "caption", card));
+            metaCol->addWidget(label(g.version.isEmpty() ? typeStr : QStringLiteral("%1 · v%2").arg(typeStr, g.version), "caption", card));
             head->addLayout(metaCol, 1);
             cl->addLayout(head);
 
@@ -1368,7 +1368,7 @@ void ContentPage::rebuildCards()
             titleLbl->setWordWrap(true);
             metaCol->addWidget(titleLbl);
             const QString auth = p.author.isEmpty() ? p.type : QStringLiteral("%1 · %2").arg(p.author, p.type);
-            metaCol->addWidget(label(QStringLiteral("%1 · v%2").arg(auth, p.version.isEmpty() ? tr("unknown") : p.version), "caption", card));
+            metaCol->addWidget(label(p.version.isEmpty() ? auth : QStringLiteral("%1 · v%2").arg(auth, p.version), "caption", card));
             head->addLayout(metaCol, 1);
             cl->addLayout(head);
 

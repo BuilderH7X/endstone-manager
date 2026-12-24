@@ -91,14 +91,20 @@ protected:
         painter.setPen(QPen(border, 1.0));
         painter.drawRoundedRect(bounds, design::radius::md, design::radius::md);
 
-        // Crisp 3 px accent edge bar on the leading edge (respecting RTL).
+        // Crisp 3 px Fluent accent capsule on the leading edge with subtle soft glow (RTL-aware).
         const bool rtl = layoutDirection() == Qt::RightToLeft;
-        const qreal barX = rtl ? (bounds.right() - 4.0) : (bounds.left() + 1.5);
-        const qreal barH = qMax(10.0, bounds.height() - 14.0);
+        const qreal barX = rtl ? (bounds.right() - 4.5) : (bounds.left() + 1.5);
+        const qreal barH = qMax(12.0, bounds.height() - 12.0);
         const qreal barY = bounds.top() + (bounds.height() - barH) / 2.0;
         painter.setPen(Qt::NoPen);
+        if (theme_.gradients) {
+            QColor glow = theme_.accent;
+            glow.setAlpha(theme_.light ? 42 : 70);
+            painter.setBrush(glow);
+            painter.drawRoundedRect(QRectF(barX - 1.5, barY - 1.5, 6.0, barH + 3.0), 3.0, 3.0);
+        }
         painter.setBrush(theme_.accent);
-        painter.drawRoundedRect(QRectF(barX, barY, 3.0, barH), 1.5, 1.5);
+        painter.drawRoundedRect(QRectF(barX, barY, 3.0, barH), design::radius::indicator, design::radius::indicator);
     }
 
 private:

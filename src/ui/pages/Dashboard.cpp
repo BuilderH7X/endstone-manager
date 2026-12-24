@@ -1479,8 +1479,8 @@ void Dashboard::relayoutResponsive(int viewportWidth)
                 perfHeadLayout_->addWidget(perfControlsWrap_, 1, 0, 1, 2, Qt::AlignLeft | Qt::AlignVCenter);
             }
         }
-        // Quick Actions wrapping: 6 cols wide, 3 cols medium, 2 cols narrow
-        const int btnCols = tier == 2 ? 6 : (tier == 1 ? 3 : 2);
+        // Quick Actions wrapping: 3 cols standard (prevents 6-button row from widening left column past 1090px), 6 only on wide viewports
+        const int btnCols = viewportWidth >= 1480 ? 6 : (tier >= 1 ? 3 : 2);
         if (quickGrid_) {
             for (int i = 0; i < barQuickButtons_.size(); ++i) {
                 quickGrid_->removeWidget(barQuickButtons_[i]);

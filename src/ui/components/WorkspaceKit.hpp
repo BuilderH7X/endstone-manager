@@ -70,8 +70,10 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
 
 private:
     void updateIndicator(bool animate);
@@ -81,6 +83,7 @@ private:
     };
 
     QHBoxLayout *layout_;
+    QWidget *pill_ = nullptr;
     QWidget *indicator_ = nullptr;
     bool indicatorPlaced_ = false;
     QList<TabItem> tabs_;

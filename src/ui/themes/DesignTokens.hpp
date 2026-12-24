@@ -29,6 +29,7 @@ inline constexpr int md = 8;
 inline constexpr int lg = 12;
 inline constexpr int xl = 14;
 inline constexpr int pill = 999;
+inline constexpr double indicator = 1.5; // Fluent-Qt 3px capsule indicator
 } // namespace radius
 
 namespace icons {
@@ -80,14 +81,20 @@ inline constexpr int elevationAlphaLight = 28;
 } // namespace components
 
 namespace motion {
+// Fluent-Qt calibrated durations (adapted under MIT License)
+inline constexpr int fastMs = 150;
+inline constexpr int normalMs = 250;
+inline constexpr int slowMs = 400;
+inline constexpr int verySlowMs = 700;
+
 inline constexpr int hoverMs = 130;
 inline constexpr int pressMs = 90;
 inline constexpr int rippleMs = 280;
 inline constexpr int toggleMs = 160;
-inline constexpr int tabIndicatorMs = 190;
-inline constexpr int pageTransitionMs = 210;
+inline constexpr int tabIndicatorMs = 220;
+inline constexpr int pageTransitionMs = 220;
 inline constexpr int sidebarWidthMs = 220;
-inline constexpr int sidebarIndicatorMs = 180;
+inline constexpr int sidebarIndicatorMs = 190;
 inline constexpr int expandableMs = 200;
 inline constexpr int dialogOpenMs = 180;
 inline constexpr int toastMs = 220;
@@ -102,7 +109,31 @@ inline constexpr int maxCardEntranceStaggerItems = 8;
 
 inline constexpr QEasingCurve::Type standardEase = QEasingCurve::OutCubic;
 inline constexpr QEasingCurve::Type emphasisEase = QEasingCurve::OutQuint;
-inline constexpr QEasingCurve::Type exitEase = QEasingCurve::InCubic;
+inline constexpr QEasingCurve::Type exitEase = QEasingCurve::InQuint;
+
+inline QEasingCurve fluentEntranceCurve(double amplitude = 0.5)
+{
+    QEasingCurve curve(QEasingCurve::OutBack);
+    curve.setOvershoot(amplitude);
+    return curve;
+}
+
+struct ShadowParams {
+    double offsetY = 2.0;
+    double blurRadius = 8.0;
+    int alpha = 36;
+};
+
+inline constexpr ShadowParams elevationShadow(int level, bool light)
+{
+    switch (level) {
+    case 0: return {0.0, 0.0, 0};
+    case 1: return {1.0, 4.0, light ? 16 : 38};
+    case 2: return {2.0, 8.0, light ? 22 : 52};
+    case 3: return {4.0, 14.0, light ? 28 : 68};
+    default: return {6.0, 22.0, light ? 36 : 86};
+    }
+}
 
 struct Profile {
     int durationMs = 150;

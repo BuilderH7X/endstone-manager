@@ -4,6 +4,7 @@
 #include "content/PackageArchive.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "services/CompatibilityBridge.hpp"
+#include "services/OptimizerIntegration.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -384,6 +385,25 @@ QList<PluginInfo> installedPlugins(const ServerDefinition &server, const QJsonAr
             item.source = record.value("source").toString();
             item.disabled = folder != "plugins";
             item.status = item.disabled ? "Disabled on disk" : "Installed";
+            if (!item.disabled && item.error.isEmpty()) {
+                const QString fname = file.fileName().toLower();
+                if (fname == QString::fromLatin1(companionFileName).toLower()) {
+                    const auto compState = inspectCompanion(server);
+                    if (compState == CompanionInstallation::Verified) {
+                        item.status = QStringLiteral("Installed & verified");
+                        item.compatibility = QStringLiteral("Verified · %1").arg(server.endstone);
+                        if (item.description.isEmpty())
+                            item.description = QStringLiteral("Official SHA-256 verified companion bridge for Endstone %1.").arg(server.endstone);
+                    } else if (compState == CompanionInstallation::Untrusted && companionSdkSupported(server.endstone)) {
+                        item.compatibility = QStringLiteral("ABI OK · %1").arg(server.endstone);
+                    }
+                } else if (fname.startsWith(QLatin1String("endstone_optimizer.")) && optimizerRuntimeSupported(server)) {
+                    item.status = QStringLiteral("Installed & compatible");
+                    item.compatibility = QStringLiteral("Compatible · %1").arg(server.endstone);
+                    if (item.description.isEmpty())
+                        item.description = QStringLiteral("Official Endstone Optimizer for Endstone %1 / BDS %2.").arg(server.endstone, server.minecraft);
+                }
+            }
             const auto identity = normalized(item.name);
             if (!item.disabled) {
                 ++enabled[identity];

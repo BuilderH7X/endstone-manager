@@ -92,19 +92,11 @@ bool editCompanionSettings(QWidget *parent)
 
 QString downloadOfficialCompanion(ServerProcess &server, QWidget *parent)
 {
-    const QString base = QCoreApplication::applicationDirPath() + "/companion";
-    const auto sdk = server.definition().endstone;
-    const QDir bundled(sdk == QLatin1String(companionSdk) ? base : base + "/" + sdk);
-    const auto library = bundled.filePath(companionFileName);
-    const auto hashes = bundled.filePath("SHA256SUMS");
-    if (QFileInfo::exists(library) || QFileInfo::exists(hashes)) {
-        static const QRegularExpression checksum(QStringLiteral(R"(^([a-f0-9]{64})  endstone_manager_bridge\.(?:dll|so)\s*$)"));
-        const auto expected = checksum.match(QString::fromLatin1(content::boundedRead(hashes, 256)));
-        if (!expected.hasMatch() || QFileInfo(library).isSymLink() || QFileInfo(hashes).isSymLink())
-            return tr("The packaged companion or its verification manifest is incomplete.");
-        return installCompanion(server, library, expected.captured(1).toLatin1());
-    }
     Q_UNUSED(parent);
+    QString library;
+    QByteArray expectedHash;
+    if (bundledCompanionPackage(server.definition(), &library, &expectedHash))
+        return installCompanion(server, library, expectedHash);
     return tr("Place the verified companion package (%1 and SHA256SUMS) under companion/ or use the official bundle.").arg(QLatin1String(companionFileName));
 }
 

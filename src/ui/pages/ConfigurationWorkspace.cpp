@@ -228,6 +228,18 @@ ConfigurationWorkspace::ConfigurationWorkspace(ServerManager &manager, QWidget *
     header_->addAction(historyButton_);
     layout->addWidget(header_);
 
+    // Consistent workspace reading order (Impeccable layout/operate): header → tabs → search → contextual banners → content.
+    tabs_ = new SectionTabs;
+    tabs_->setObjectName("configurationSectionTabs");
+    tabs_->addTab("general", tr("General"), "configuration", tr("Server identity, active world, difficulty and player capacity"));
+    tabs_->addTab("gameplay", tr("Gameplay"), "worlds", tr("Cheats, simulation distances and player mechanics"));
+    tabs_->addTab("network", tr("Network"), "servers", tr("UDP ports, Xbox Live auth, LAN and NetherNet settings"));
+    tabs_->addTab("performance", tr("Performance"), "performance", tr("Presets, worker threads, packet compression and logs"));
+    tabs_->addTab("gamerules", tr("Game Rules"), "gamerules", tr("Live Bedrock Edition game rules for running Endstone servers"));
+    tabs_->addTab("advanced", tr("Advanced"), "files", tr("Synchronized raw server.properties editor and plugin configs"));
+    tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
+    layout->addWidget(tabs_);
+
     // Search row
     searchInput_ = new QLineEdit;
     searchInput_->setObjectName("configSearchInput");
@@ -291,17 +303,6 @@ ConfigurationWorkspace::ConfigurationWorkspace(ServerManager &manager, QWidget *
     externalNotice_->setObjectName("configExternalNotice");
     externalNotice_->hide();
     layout->addWidget(externalNotice_);
-
-    tabs_ = new SectionTabs;
-    tabs_->setObjectName("configurationSectionTabs");
-    tabs_->addTab("general", tr("General"), "configuration", tr("Server identity, active world, difficulty and player capacity"));
-    tabs_->addTab("gameplay", tr("Gameplay"), "worlds", tr("Cheats, simulation distances and player mechanics"));
-    tabs_->addTab("network", tr("Network"), "servers", tr("UDP ports, Xbox Live auth, LAN and NetherNet settings"));
-    tabs_->addTab("performance", tr("Performance"), "performance", tr("Presets, worker threads, packet compression and logs"));
-    tabs_->addTab("gamerules", tr("Game Rules"), "gamerules", tr("Live Bedrock Edition game rules for running Endstone servers"));
-    tabs_->addTab("advanced", tr("Advanced"), "files", tr("Synchronized raw server.properties editor and plugin configs"));
-    tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
-    layout->addWidget(tabs_);
 
     stack_ = new QStackedWidget;
     stack_->setObjectName("configurationWorkspaceStack");

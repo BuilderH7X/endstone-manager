@@ -220,6 +220,7 @@ ServerWizard::ServerWizard(ServerManager &manager, Mode mode, ServerDefinition d
         info->addRow(quickOptimizer_);
 #ifdef Q_OS_WIN
         quickCompanion_ = new QCheckBox(tr("Also install bundled Windows Companion for live TPS/MSPT telemetry handshake"));
+        quickCompanion_->setChecked(true);
         quickCompanion_->setToolTip(tr("Installs endstone_manager_bridge.dll and enables authenticated pipe handshake after startup."));
         info->addRow(quickCompanion_);
 

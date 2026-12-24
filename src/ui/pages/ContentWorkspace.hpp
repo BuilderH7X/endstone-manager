@@ -48,6 +48,7 @@ public:
     std::function<void()> retryCompanion;
     std::function<void()> editPluginConfig;
     std::function<void(const QString &)> notify;
+    std::function<void(const QString &title)> addonInstalled;
 
 protected:
     void showEvent(QShowEvent *event) override;

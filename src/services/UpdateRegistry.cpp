@@ -166,14 +166,16 @@ QList<UpdateEntry> inspectServerUpdates(
     if (server.leviLamina.isEmpty()) {
         const auto comp = inspectCompanion(server);
         const bool compVerified = (comp == CompanionInstallation::Verified);
+        const QString compTargetSdk = companionSdkSupported(server.endstone)
+            ? server.endstone : QString::fromLatin1(companionSdk);
         UpdateEntry e;
         e.category = UpdateCategory::CompanionPackage;
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = QStringLiteral("Endstone Manager Companion");
         e.installedVersion = compVerified
-            ? QStringLiteral("0.7.0 (%1)").arg(QString::fromLatin1(companionSdk))
+            ? QStringLiteral("0.7.0 (%1)").arg(compTargetSdk)
             : companionInstallationStatus(comp);
-        e.latestVerifiedVersion = QStringLiteral("0.7.0 (%1)").arg(QString::fromLatin1(companionSdk));
+        e.latestVerifiedVersion = QStringLiteral("0.7.0 (%1)").arg(compTargetSdk);
         e.latestCompatibleVersion = e.latestVerifiedVersion;
         e.availableVersion = e.latestVerifiedVersion;
         e.updateAvailable = !compVerified;
@@ -193,12 +195,13 @@ QList<UpdateEntry> inspectServerUpdates(
         opt.categoryLabel = updateCategoryLabel(opt.category);
         opt.itemName = QStringLiteral("Endstone Optimizer");
         const bool present = optimizerBinaryPresent(server);
-        opt.installedVersion = present ? trU("Installed") : trU("Not installed");
+        const bool optCompat = optimizerRuntimeSupported(server);
+        opt.installedVersion = present ? (optCompat ? QStringLiteral("1.0.0") : trU("Installed")) : trU("Not installed");
         opt.latestVerifiedVersion = QStringLiteral("1.0.0");
-        opt.latestCompatibleVersion = optimizerRuntimeSupported(server) ? QStringLiteral("1.0.0") : QString{};
+        opt.latestCompatibleVersion = optCompat ? QStringLiteral("1.0.0") : QString{};
         opt.availableVersion = QStringLiteral("v1.0.0");
-        opt.updateAvailable = !present && optimizerRuntimeSupported(server);
-        opt.status = present ? UpdateStatus::VersionUnknown : UpdateStatus::NotInstalled;
+        opt.updateAvailable = !present && optCompat;
+        opt.status = present ? (optCompat ? UpdateStatus::UpToDate : UpdateStatus::VersionUnknown) : UpdateStatus::NotInstalled;
         opt.compatibility = optimizerRuntimeSupported(server)
             ? trU("Compatible with Endstone 0.11.17 / BDS 26.70")
             : trU("Requires Endstone 0.11.17 / BDS 26.70");

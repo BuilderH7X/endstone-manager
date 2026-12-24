@@ -7,6 +7,7 @@
 #include "ui/themes/DesignTokens.hpp"
 
 #include <QComboBox>
+#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -493,6 +494,10 @@ void NotificationCenter::setOpen(bool open, bool animated)
         return;
     open_ = open;
     if (open_) {
+        AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterClose"));
+        setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        if (qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect()))
+            setGraphicsEffect(nullptr);
         rebuildList(false);
         initialLoaded_ = true;
         if (parentWidget())
@@ -507,14 +512,12 @@ void NotificationCenter::setOpen(bool open, bool animated)
         setFocus();
     } else {
         AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterOpen"));
-        if (animated && isVisible() && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::Dialog)) {
-            AnimationEngine::instance().fade(this, 1.0, 0.0, MotionController::Scope::Dialog, 140,
-                                             QStringLiteral("notifCenterClose"), [this] {
-                                                 if (!open_) hide();
-                                             });
-        } else {
-            hide();
-        }
+        AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterClose"));
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        if (qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect()))
+            setGraphicsEffect(nullptr);
+        hide();
+        setAttribute(Qt::WA_TransparentForMouseEvents, false);
     }
 }
 
@@ -589,6 +592,9 @@ void NotificationCenter::hideEvent(QHideEvent *event)
 {
     AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterOpen"));
     AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterClose"));
+    setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    if (qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect()))
+        setGraphicsEffect(nullptr);
     QFrame::hideEvent(event);
 }
 

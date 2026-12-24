@@ -17,7 +17,11 @@
 
 ![Endstone Manager v1.2.0 simplified workspace](docs/showcase/screenshots/simplicity-dashboard.png)
 
-## 1.5.0 — Community Add-On Portals *(Current Release)*
+## 1.6.0 — Fluent Motion, 25 VFX & Reliability *(Current Release)*
+
+Endstone Manager v1.6.0 upgrades tab geometry and transitions with MIT-licensed **Fluent-Qt** design tokens (sliding active pill + 3 px bottom accent capsule) and theme-preserving **Impeccable** layout polish, adds **25 click-safe pooled visual effects** with a live preview stage in **Settings → Motion & Effects**, checks for updates on startup with a sanitized **Update Available** popup dialog, installs and SHA-256 auto-trusts bundled **Companion** bridges by default, caps infinite reconnect loops, fixes stale `Endstone_Manager_Bridge`/`Optimizer` runtime status labels, and resolves interrupted-fade button freeze and Dashboard clipping bugs. [Download v1.6.0](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.6.0) · [Release notes](docs/release-notes.md)
+
+## 1.5.0 — Community Add-On Portals
 
 Endstone Manager v1.5.0 adds original Apache-2.0 **MCPEDL Add-Ons Portal** and **CurseForge Bedrock** (BYO personal API key) portals plus a redesigned **Extension Manager & Store** under **Content**, with live search, sorting, quick tags, category filters, cached thumbnails, multi-file pickers, remote pagination, static compatibility scanning, and transactional imports with provenance receipts. Protected Minecraft Marketplace bundles and DRM decryption remain excluded. [Download v1.5.0](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.5.0) · [Release notes](docs/release-notes.md)
 

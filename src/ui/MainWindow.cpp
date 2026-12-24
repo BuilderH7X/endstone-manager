@@ -1,5 +1,6 @@
 #include "ui/MainWindow.hpp"
 #include "ipc/CompanionConnection.hpp"
+#include "services/ReleaseNotesSanitizer.hpp"
 #include "services/SelfUpdater.hpp"
 #include "services/ServerHealthSnapshot.hpp"
 #include "services/UpdateEngine.hpp"
@@ -8,6 +9,7 @@
 #include "ui/animations/FeedbackParticles.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/animations/PageTransition.hpp"
+#include "ui/animations/VisualEffects.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/themes/TypographyManager.hpp"
 #include "ui/components/Artwork.hpp"
@@ -43,9 +45,13 @@
 #include "ui/pages/WhatsNewDialog.hpp"
 #include "ui/pages/WorldsWorkspace.hpp"
 
+#include <QAbstractButton>
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -61,6 +67,7 @@
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStackedWidget>
+#include <QTextBrowser>
 #include <QThreadPool>
 #include <QToolButton>
 #include <QUrl>
@@ -197,6 +204,15 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     shell_->installEventFilter(this);
     setCentralWidget(shell_);
     particles_ = new FeedbackParticles(shell_);
+    vfx_ = new VfxOverlay(shell_);
+    qApp->installEventFilter(this);
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] {
+        if (!isActiveWindow() || !isVisible() || isMinimized() || !shell_)
+            return;
+        const QPoint local = shell_->mapFromGlobal(QCursor::pos());
+        const QPoint anchor = shell_->rect().contains(local) ? local : shell_->rect().center();
+        triggerVfx(VfxKind::CopyFlash, anchor, theme_.accent);
+    });
     auto *shellLayout = new QVBoxLayout(shell_);
     shellLayout->setContentsMargins(resizeGrip, resizeGrip, resizeGrip, resizeGrip);
     shellLayout->setSpacing(0);
@@ -316,16 +332,24 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         const bool backup = action == "backup" || action == "restore" || action == "verify";
         if (started) sounds_->play(backup ? "backups/start" : "backups/task");
         else if (!succeeded) sounds_->play("backups/failed");
-        else if (action == "restore") sounds_->play("backups/restore");
-        else if (action == "verify") sounds_->play("backups/verified");
-        else sounds_->play("backups/completed");
+        else if (action == "restore") {
+            sounds_->play("backups/restore");
+            triggerVfx(VfxKind::BackupRestoreWave, stack_->mapTo(shell_, QPoint(stack_->width() / 2, stack_->height() / 2)), theme_.info);
+        } else if (action == "verify") {
+            sounds_->play("backups/verified");
+            triggerVfx(VfxKind::BackupVerifyCheck, stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91)), theme_.success);
+        } else {
+            sounds_->play("backups/completed");
+            if (action == "backup")
+                triggerVfx(VfxKind::BackupConfetti, stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91)), theme_.accent);
+        }
     });
     connect(&maintenance_, &Maintenance::databaseProgressChanged, this, [this](const QString &id, int percent) {
         if (!manager_.active() || id != manager_.active()->definition().id || percent != 100) return;
-        if (animationsEnabled() && particleCount_ > 0) {
-            const auto anchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
+        const auto anchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
+        if (animationsEnabled() && particleCount_ > 0)
             particles_->burst(anchor, theme_.accent, particleCount_, false);
-        }
+        triggerVfx(VfxKind::BackupConfetti, anchor, theme_.accent);
     });
     connect(&maintenance_, &Maintenance::event, this, [this](const QString &id, const QString &text) {
         if (manager_.active() && manager_.active()->definition().id == id) {
@@ -358,9 +382,10 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
         syncDashboardAlerts();
     });
     connect(&notifications_, &alerts::NotificationService::toastRequested, this, [this](const alerts::AlertRecord &rec) {
-        if (rec.severity == alerts::AlertSeverity::Critical)
+        if (rec.severity == alerts::AlertSeverity::Critical) {
             showDiagnosticToast(rec.title, theme_.error);
-        else if (rec.severity == alerts::AlertSeverity::Warning)
+            triggerVfx(VfxKind::AlertCriticalPing, QPoint(shell_->width() - 56, 36), theme_.error);
+        } else if (rec.severity == alerts::AlertSeverity::Warning)
             showDiagnosticToast(rec.title, theme_.warning);
         else
             showToast(rec.title);
@@ -458,6 +483,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
 
 MainWindow::~MainWindow()
 {
+    qApp->removeEventFilter(this);
     disconnect(&manager_, nullptr, this, nullptr);
     const auto dialogs = findChildren<QDialog *>(QString{}, Qt::FindDirectChildrenOnly);
     for (auto *dialog : dialogs) {
@@ -571,6 +597,7 @@ QWidget *MainWindow::makePage(Page page)
             if (!editCompanionSettings(this)) return;
             monitoring_.reload();
             showToast(tr("Companion settings saved"));
+            triggerVfx(VfxKind::SaveShimmer, shell_->rect().center(), theme_.accent);
         };
         dashboard_->networkDoctorRequested = [this] {
             auto *srv = manager_.active();
@@ -626,13 +653,19 @@ QWidget *MainWindow::makePage(Page page)
             if (configWorkspace_) configWorkspace_->openPluginFile();
         };
         contentWorkspace_->notify = [this](const QString &text) { showToast(text); };
+        contentWorkspace_->addonInstalled = [this](const QString &) {
+            triggerVfx(VfxKind::AddonInstallPop, stack_->mapTo(shell_, QPoint(stack_->width() / 2, 120)), theme_.success);
+        };
         connect(&contentWorkspace_->compatibilityService(), &content::compat::CompatibilityService::scanStarted,
                 this, [this] {
                     if (sounds_) sounds_->playEvent(SoundEvent::CompatScanStart);
+                    triggerVfx(VfxKind::CompatScanRadar, stack_->mapTo(shell_, QPoint(stack_->width() / 2, stack_->height() / 2)), theme_.info);
                 });
         connect(&contentWorkspace_->compatibilityService(), &content::compat::CompatibilityService::scanFinished,
                 this, [this](const content::compat::CompatibilityReport &report) {
                     notifications_.syncCompatibilityReport(report);
+                    if (report.criticalIssueCount() == 0 && report.errorIssueCount() == 0 && report.warningIssueCount() == 0)
+                        triggerVfx(VfxKind::CompatCleanShield, stack_->mapTo(shell_, QPoint(stack_->width() / 2, 140)), theme_.success);
                     if (sounds_) {
                         if (report.criticalIssueCount() > 0 || report.errorIssueCount() > 0)
                             sounds_->playEvent(SoundEvent::CompatScanCritical);
@@ -651,7 +684,11 @@ QWidget *MainWindow::makePage(Page page)
         configWorkspace_->openWorlds = [this] { navigate(Page::Worlds, QStringLiteral("worlds")); };
         configWorkspace_->openPlayers = [this] { navigate(Page::Players); };
         configWorkspace_->openOptimization = [this] { navigate(Page::Performance, QStringLiteral("optimization")); };
-        configWorkspace_->notify = [this](const QString &text) { showToast(text); };
+        configWorkspace_->notify = [this](const QString &text) {
+            showToast(text);
+            if (text.contains(QLatin1String("saved"), Qt::CaseInsensitive))
+                triggerVfx(VfxKind::SaveShimmer, stack_->mapTo(shell_, QPoint(stack_->width() / 2, 92)), theme_.accent);
+        };
         return configWorkspace_;
     }
     if (page == Page::Worlds) {
@@ -697,6 +734,7 @@ void MainWindow::navigate(Page page, const QString &section)
         stack_->setCurrentWidget(selected);
         sidebar_->select(page);
         transition_->play(outgoing, direction);
+        triggerVfx(VfxKind::PageArrivalGlow, stack_->mapTo(shell_, QPoint(stack_->width() / 2, 0)), theme_.accent);
     }
 
     if (!section.isEmpty()) {
@@ -834,6 +872,10 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
         settings_.setValue("appearance/animations", animated_);
         applyAppearance();
     };
+    motionWidget->onPreviewVfx = [this](VfxKind kind) {
+        if (shell_)
+            triggerVfx(kind, shell_->rect().center(), theme_.accent);
+    };
     stack->addWidget(motionWidget);
 
     auto *notifWidget = new NotificationSettingsPage(notifications_, theme_, stack);
@@ -891,6 +933,91 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     dialog->show();
 }
 
+void MainWindow::showUpdateAvailableDialog(const updates::ManagerReleaseInfo &release)
+{
+    const QString installed = QCoreApplication::applicationVersion();
+    if (updateDialog_) {
+        updateDialog_->raise();
+        updateDialog_->activateWindow();
+        return;
+    }
+
+    const QString tag = release.tagName.isEmpty() ? (QStringLiteral("v") + release.version) : release.tagName;
+    auto *dlg = new QDialog(this);
+    updateDialog_ = dlg;
+    dlg->setObjectName(QStringLiteral("updateAvailableDialog"));
+    dialogs::DialogTransition::attach(dlg, dialogs::Profile::Utility);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(tr("Update Available — Endstone Manager %1").arg(tag));
+    dlg->resize(640, 500);
+
+    auto *root = new QVBoxLayout(dlg);
+    root->setContentsMargins(18, 16, 18, 16);
+    root->setSpacing(12);
+
+    auto *header = new PageHeader(
+        tr("A new version of Endstone Manager is available"),
+        tr("Installed v%1 → Available %2").arg(installed, tag),
+        dlg);
+    header->setContextBadge(release.prerelease ? tr("Preview") : tr("Update Available"),
+                            release.prerelease ? NoticeTone::Warning : NoticeTone::Accent);
+    header->setAppearance(theme_);
+    root->addWidget(header);
+
+    auto *notesBrowser = updates::createSafeReleaseNotesBrowser(dlg);
+    notesBrowser->setObjectName(QStringLiteral("updateAvailableNotes"));
+    const QString fallbackNotes = release.rawNotes.isEmpty()
+        ? tr("Open Settings → Updates to review release files, SHA-256 verification, and install the update safely.")
+        : release.rawNotes;
+    updates::setSafeReleaseMarkdown(notesBrowser, fallbackNotes);
+    root->addWidget(notesBrowser, 1);
+
+    auto *footer = new QHBoxLayout;
+    footer->setSpacing(8);
+
+    auto *skipBtn = new ActionButton(tr("Skip This Version"));
+    skipBtn->setObjectName(QStringLiteral("updateSkipVersionButton"));
+    skipBtn->setAppearance(theme_, animationsEnabled());
+    connect(skipBtn, &QPushButton::clicked, dlg, [dlg, ver = release.version] {
+        auto p = updates::UpdatePreferences::load();
+        p.dismissedVersion = ver;
+        p.save();
+        dlg->reject();
+    });
+    footer->addWidget(skipBtn);
+    footer->addStretch();
+
+    auto *laterBtn = new ActionButton(tr("Remind Me Later"));
+    laterBtn->setObjectName(QStringLiteral("updateRemindLaterButton"));
+    laterBtn->setAppearance(theme_, animationsEnabled());
+    connect(laterBtn, &QPushButton::clicked, dlg, &QDialog::reject);
+    footer->addWidget(laterBtn);
+
+    auto *updateBtn = new ActionButton(tr("Update Now"), QStringLiteral("updates"), true);
+    updateBtn->setObjectName(QStringLiteral("updateNowButton"));
+    updateBtn->setAppearance(theme_, animationsEnabled());
+    connect(updateBtn, &QPushButton::clicked, dlg, [this, dlg] {
+        dlg->accept();
+        openApplicationSettings(QStringLiteral("updates"));
+        if (updatesPage_)
+            updatesPage_->checkAllUpdates(true);
+    });
+    footer->addWidget(updateBtn);
+    root->addLayout(footer);
+
+    theme_.apply(dlg);
+    triggerVfx(VfxKind::UpdateReadySparkles, QPoint(shell_->width() / 2, 110), theme_.accent);
+    dlg->open();
+}
+
+void MainWindow::triggerVfx(VfxKind kind, const QPoint &anchorInShell, const QColor &color, const QString &labelText)
+{
+    if (!vfx_ || !shell_ || !animationsEnabled() || isMinimized() || !isVisible())
+        return;
+    const QPoint pt = anchorInShell.isNull() ? shell_->rect().center() : anchorInShell;
+    vfx_->trigger(kind, pt, color.isValid() ? color : theme_.accent, labelText);
+}
+
 void MainWindow::runStartupUpdateFlow()
 {
     if (Diagnostics::safeMode() || qEnvironmentVariableIsSet("ENDSTONE_SKIP_STARTUP_UPDATES"))
@@ -933,11 +1060,19 @@ void MainWindow::runStartupUpdateFlow()
 
     if (!prefs.autoCheck)
         return;
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-    if (prefs.lastCheckUtc.isValid() && prefs.lastCheckUtc.secsTo(now) < prefs.intervalHours * 3600LL)
-        return;
 
-    connect(startupUpdates_, &updates::UpdateEngine::checkFinished, this, [this, installed](bool ok) {
+    // Surface an already-cached newer release immediately so the popup doesn't wait on network latency.
+    if (const auto *cached = updates::selectTargetManagerRelease(
+            startupUpdates_->snapshot().managerReleases, installed, prefs.channel);
+        cached && cached->version != prefs.dismissedVersion && prefs.notifications
+        && startupCheckBannerVersion_ != cached->version) {
+        startupCheckBannerVersion_ = cached->version;
+        showUpdateAvailableDialog(*cached);
+    }
+
+    // Always perform a fresh check on startup (never skip due to intervalHours).
+    disconnect(startupUpdateConn_);
+    startupUpdateConn_ = connect(startupUpdates_, &updates::UpdateEngine::checkFinished, this, [this, installed](bool ok) {
         if (!ok || !startupUpdates_)
             return;
         const auto curPrefs = updates::UpdatePreferences::load();
@@ -945,9 +1080,10 @@ void MainWindow::runStartupUpdateFlow()
             startupUpdates_->snapshot().managerReleases, installed, curPrefs.channel);
         if (!target || target->version == curPrefs.dismissedVersion || !curPrefs.notifications)
             return;
+        if (startupCheckBannerVersion_ == target->version)
+            return;
         startupCheckBannerVersion_ = target->version;
-        showToast(tr("Update available: Endstone Manager %1 — open Settings → Updates to review.")
-            .arg(target->tagName));
+        showUpdateAvailableDialog(*target);
     }, Qt::SingleShotConnection);
     startupUpdates_->checkAll(true, prefs.channel);
 }
@@ -1022,12 +1158,22 @@ void MainWindow::applyAppearance()
         updateStatus();
         return;
     }
+    const QString accentKey = accentPreset + QLatin1Char('|') + customAccent.name();
+    const bool themeFlipped = hasAppliedAppearance_ && (light_ != lastLight_);
+    const bool accentFlipped = hasAppliedAppearance_ && !themeFlipped && (accentKey != lastAccentKey_);
+    hasAppliedAppearance_ = true;
+    lastLight_ = light_;
+    lastAccentKey_ = accentKey;
     lastAppearanceKey_ = appearanceKey;
 
     theme_ = Theme::make(light_, accentPreset, customAccent);
     theme_.gradients = useGradients;
     theme_.artwork = useArtwork;
     theme_.apply(this);
+    if (themeFlipped)
+        triggerVfx(VfxKind::ThemeCrossfade, shell_->rect().center(), theme_.accent);
+    else if (accentFlipped)
+        triggerVfx(VfxKind::AccentBloom, shell_->rect().center(), theme_.accent);
     if (settingsDialog_) {
         theme_.apply(settingsDialog_);
         if (settingsTabs_)
@@ -1063,8 +1209,10 @@ void MainWindow::applyAppearance()
 
 void MainWindow::resourceSettings(const QString &serverId)
 {
-    if (editMonitoringSettings(monitoring_, manager_, serverId, this))
+    if (editMonitoringSettings(monitoring_, manager_, serverId, this)) {
         showToast(tr("Resource monitoring settings saved"));
+        triggerVfx(VfxKind::SaveShimmer, shell_->rect().center(), theme_.accent);
+    }
 }
 
 void MainWindow::consoleSettings()
@@ -1077,6 +1225,7 @@ void MainWindow::consoleSettings()
     if (console_)
         console_->reloadPreferences();
     showToast(tr("Console settings saved"));
+    triggerVfx(VfxKind::SaveShimmer, shell_->rect().center(), theme_.accent);
 }
 
 void MainWindow::toggleConsoleFullScreen()
@@ -1143,6 +1292,28 @@ void MainWindow::lifecycleFeedback(ServerProcess::State state)
         const auto anchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
         particles_->burst(anchor, serverStatusColor(state, theme_), particleCount_, inward);
     }
+    const auto vfxAnchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
+    switch (state) {
+    case State::Starting:
+        triggerVfx(VfxKind::ServerLaunchBurst, vfxAnchor, serverStatusColor(state, theme_));
+        break;
+    case State::Online:
+        triggerVfx(VfxKind::ServerOnlineHalo, vfxAnchor, theme_.success);
+        break;
+    case State::Restarting:
+        triggerVfx(VfxKind::ServerRestartArc, vfxAnchor, theme_.warning);
+        break;
+    case State::Stopping:
+    case State::Offline:
+        triggerVfx(VfxKind::ServerStopImplosion, vfxAnchor, theme_.muted);
+        break;
+    case State::Crashed:
+    case State::Error:
+        triggerVfx(VfxKind::ServerCrashShockwave, vfxAnchor, theme_.error);
+        break;
+    case State::Installing:
+        break;
+    }
 }
 
 void MainWindow::openDiagnostics()
@@ -1174,15 +1345,28 @@ void MainWindow::observeCompanion()
     if (!server) return;
     auto *companion = &server->companion();
     companionState_ = connect(companion, &CompanionConnection::stateChanged, this, [this, companion] {
-        if (companion->state() == CompanionConnection::State::Connected) sounds_->play("server/connected");
-        else if (companion->state() == CompanionConnection::State::Reconnecting && !companion->snapshot().isEmpty())
+        const QPoint statusAnchor(110, shell_->height() - 18);
+        if (companion->state() == CompanionConnection::State::Connected) {
+            sounds_->play("server/connected");
+            triggerVfx(VfxKind::CompanionLinkBeam, statusAnchor, theme_.success);
+        } else if (companion->state() == CompanionConnection::State::Reconnecting && !companion->snapshot().isEmpty()) {
             sounds_->play("server/disconnected");
+            triggerVfx(VfxKind::CompanionDropPulse, statusAnchor, theme_.warning);
+        }
     });
     companionPlayer_ = connect(companion, &CompanionConnection::playerEvent, this, [this](const QJsonObject &event) {
         const auto kind = event.value("event").toString();
-        if (kind == "join") sounds_->play("players/join");
-        else if (kind == "quit") sounds_->play("players/leave");
-        else if (kind == "kick") sounds_->play("players/moderation");
+        const QPoint playerAnchor(180, shell_->height() - 18);
+        if (kind == "join") {
+            sounds_->play("players/join");
+            triggerVfx(VfxKind::PlayerJoinSpark, playerAnchor, theme_.success);
+        } else if (kind == "quit") {
+            sounds_->play("players/leave");
+            triggerVfx(VfxKind::PlayerLeaveFade, playerAnchor, theme_.muted);
+        } else if (kind == "kick") {
+            sounds_->play("players/moderation");
+            triggerVfx(VfxKind::PlayerLeaveFade, playerAnchor, theme_.warning);
+        }
     });
     companionAction_ = connect(companion, &CompanionConnection::actionResult, this,
         [this](quint64, const QString &action, const QString &, bool success, const QString &) {
@@ -1364,6 +1548,21 @@ Qt::Edges MainWindow::resizeEdges(const QPoint &point) const
 
 bool MainWindow::eventFilter(QObject *object, QEvent *event)
 {
+    if (event->type() == QEvent::MouseButtonRelease && shell_ && isVisible() && !isMinimized()) {
+        if (auto *btn = qobject_cast<QAbstractButton *>(object); btn && btn->window() == this && btn->isEnabled()) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            const QPoint localPt = mouse->position().toPoint();
+            if (mouse->button() == Qt::LeftButton && btn->rect().contains(localPt)) {
+                const QPoint posInShell = btn->mapTo(shell_, localPt);
+                if (btn->objectName() == QLatin1String("sectionTab")) {
+                    if (!btn->property("activeTab").toBool())
+                        triggerVfx(VfxKind::TabSwitchSweep, btn->mapTo(shell_, btn->rect().center()), theme_.accent);
+                } else {
+                    triggerVfx(VfxKind::ClickRipple, posInShell, theme_.accent);
+                }
+            }
+        }
+    }
     if (object == dragArea_ && event->type() == QEvent::MouseButtonDblClick) {
         if (static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
             maximize_->click();
@@ -1404,6 +1603,7 @@ void MainWindow::changeEvent(QEvent *event)
         if (isMinimized()) {
             transition_->finish();
             particles_->stop();
+            if (vfx_) vfx_->clearAll();
             toastAnimation_.stop();
             AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
         }
@@ -1587,4 +1787,5 @@ void MainWindow::openCommandPalette()
 
     commandPalette_->setCommands(std::move(cmds));
     commandPalette_->openCentered();
+    triggerVfx(VfxKind::CommandPaletteAura, shell_->rect().center(), theme_.accent);
 }

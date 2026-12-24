@@ -1,5 +1,6 @@
 #include "server/ServerManager.hpp"
 #include "content/ContentTransaction.hpp"
+#include "services/CompanionInstaller.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -63,6 +64,10 @@ ServerManager::ServerManager(QString dataDirectory, QObject *parent) : QObject(p
     activeId_ = root.value("activeServer").toString();
     if (!find(activeId_) && !servers_.isEmpty())
         activeId_ = servers_.constBegin().key();
+    for (auto *server : servers_) {
+        if (server)
+            installBundledCompanionByDefault(*server);
+    }
 }
 
 void ServerManager::select(const QString &id)
@@ -128,6 +133,11 @@ QString ServerManager::store(ServerDefinition definition, QString *savedId)
             return error;
         }
         if (savedId) *savedId = id;
+        if (auto *created = find(id)) {
+            const QString err = installBundledCompanionByDefault(*created);
+            if (err.isEmpty() && companionInstalled(created->definition()))
+                created->record("MANAGER", tr("Bundled companion bridge installed and SHA-256 verified by default."));
+        }
         emit activeChanged();
     }
     emit changed();

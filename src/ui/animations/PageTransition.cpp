@@ -4,7 +4,9 @@
 
 #include <QEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QStackedWidget>
+#include <QTimer>
 
 PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
 {
@@ -45,6 +47,12 @@ void PageTransition::play(const QPixmap &outgoing, int direction, MotionControll
     show();
     motion.trackAnimation(&animation_);
     animation_.start();
+    // Failsafe: never leave a transition overlay visible if an animation stalls.
+    QPointer<PageTransition> self(this);
+    QTimer::singleShot(duration + 180, this, [self] {
+        if (self && self->isVisible() && self->animation_.state() != QAbstractAnimation::Running)
+            self->finish();
+    });
 }
 
 void PageTransition::transitionTo(QStackedWidget *stack, QWidget *target, bool animated,

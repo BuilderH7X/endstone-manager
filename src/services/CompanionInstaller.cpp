@@ -1,4 +1,5 @@
 #include "services/CompanionInstaller.hpp"
+#include "content/ContentTransaction.hpp"
 #include "server/ServerManager.hpp"
 
 #include <QCoreApplication>
@@ -6,6 +7,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QLockFile>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QtEndian>
@@ -72,6 +74,33 @@ QString companionPath(const ServerDefinition &server)
     return QDir(server.directory).filePath(QStringLiteral("plugins/") + companionFileName);
 }
 
+bool bundledCompanionPackage(const ServerDefinition &server, QString *libraryPath, QByteArray *expectedSha256)
+{
+    if (!server.leviLamina.isEmpty() || !companionSdkSupported(server.endstone))
+        return false;
+    const QString base = QCoreApplication::applicationDirPath() + QStringLiteral("/companion");
+    const QDir bundled(server.endstone == QLatin1String(companionSdk)
+        ? base : (base + QLatin1Char('/') + server.endstone));
+    const QString library = bundled.filePath(QLatin1String(companionFileName));
+    const QString hashes = bundled.filePath(QStringLiteral("SHA256SUMS"));
+    if (!QFileInfo::exists(library) || !QFileInfo::exists(hashes)
+        || QFileInfo(library).isSymLink() || QFileInfo(hashes).isSymLink()) {
+        return false;
+    }
+    static const QRegularExpression checksumRe(
+        QStringLiteral(R"(^([a-fA-F0-9]{64})  endstone_manager_bridge\.(?:dll|so)\s*$)"));
+    const auto lines = content::boundedRead(hashes, 512).split('\n');
+    for (const auto &line : lines) {
+        const auto m = checksumRe.match(QString::fromLatin1(line.trimmed()));
+        if (!m.hasMatch())
+            continue;
+        if (libraryPath) *libraryPath = library;
+        if (expectedSha256) *expectedSha256 = m.captured(1).toLower().toLatin1();
+        return true;
+    }
+    return false;
+}
+
 CompanionInstallation inspectCompanion(const ServerDefinition &server)
 {
     using Installation = CompanionInstallation;
@@ -82,9 +111,20 @@ CompanionInstallation inspectCompanion(const ServerDefinition &server)
     if (!QFileInfo::exists(file)) return Installation::Missing;
     const auto bytes = readDll(file);
     if (!compatibleBinary(bytes, server.endstone)) return Installation::Damaged;
-    const auto expected = QSettings().value(key(server)).toByteArray();
-    if (expected.size() != 64) return Installation::Untrusted;
-    return checksum(bytes) == expected ? Installation::Verified : Installation::Damaged;
+    const auto actual = checksum(bytes);
+    const auto expected = QSettings().value(key(server)).toByteArray().toLower();
+    if (expected.size() == 64)
+        return actual == expected ? Installation::Verified : Installation::Damaged;
+    // Auto-trust an existing plugins/ binary when it matches the official bundled SHA256SUMS byte-for-byte.
+    QString bundledLib;
+    QByteArray bundledHash;
+    if (bundledCompanionPackage(server, &bundledLib, &bundledHash) && actual == bundledHash) {
+        QSettings settings;
+        settings.setValue(key(server), actual);
+        settings.sync();
+        return Installation::Verified;
+    }
+    return Installation::Untrusted;
 }
 
 QString companionInstallationStatus(CompanionInstallation installation)
@@ -146,6 +186,22 @@ QString installCompanion(ServerProcess &server, const QString &source, const QBy
     settings.setValue(key(def), digest);
     settings.sync();
     return settings.status() == QSettings::NoError ? QString{} : translate("Could not save the trusted installation record.");
+}
+
+QString installBundledCompanionByDefault(ServerProcess &server)
+{
+    const auto &def = server.definition();
+    if (!def.leviLamina.isEmpty() || !companionSdkSupported(def.endstone))
+        return {};
+    if (!companionEnabled(def) || server.busy() || ServerManager::directoryInUse(def.directory))
+        return {};
+    if (inspectCompanion(def) == CompanionInstallation::Verified)
+        return {};
+    QString libPath;
+    QByteArray expectedHash;
+    if (!bundledCompanionPackage(def, &libPath, &expectedHash))
+        return {};
+    return installCompanion(server, libPath, expectedHash);
 }
 
 QString removeCompanion(ServerProcess &server)

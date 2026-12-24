@@ -1,6 +1,7 @@
 #include "ui/pages/MotionSettingsPage.hpp"
 
 #include "ui/animations/AnimationEngine.hpp"
+#include "ui/animations/VisualEffects.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 
@@ -159,6 +160,50 @@ MotionSettingsPage::MotionSettingsPage(const Theme &theme, QWidget *parent)
     previewSkeleton_ = new SkeletonCard(72, previewCard);
     previewLayout->addWidget(previewSkeleton_);
     layout->addWidget(previewCard);
+
+    // 25 VFX Catalog & Live Preview card
+    auto *vfxCard = panel("card", host);
+    auto *vfxLayout = new QVBoxLayout(vfxCard);
+    vfxLayout->setContentsMargins(16, 14, 16, 14);
+    vfxLayout->setSpacing(10);
+    auto *vfxHeaderRow = new QHBoxLayout;
+    vfxHeaderRow->addWidget(label(tr("Visual Effects Library (25 VFX)"), "section", vfxCard));
+    vfxHeaderRow->addStretch();
+    vfxCountLabel_ = label(tr("%1 effects registered").arg(VfxOverlay::allKinds().size()), "caption", vfxCard);
+    vfxHeaderRow->addWidget(vfxCountLabel_);
+    vfxLayout->addLayout(vfxHeaderRow);
+    auto *vfxDesc = label(
+        tr("All effects run on a single click-safe pooled overlay (zero idle CPU, capped at 8 simultaneous effects, respects Reduced Motion)."),
+        "caption", vfxCard);
+    vfxDesc->setWordWrap(true);
+    vfxLayout->addWidget(vfxDesc);
+
+    auto *vfxRow = new QHBoxLayout;
+    vfxRow->setSpacing(10);
+    vfxCombo_ = new QComboBox(vfxCard);
+    vfxCombo_->setObjectName(QStringLiteral("vfxPresetCombo"));
+    vfxCombo_->setAccessibleName(tr("Select visual effect to preview"));
+    for (VfxKind kind : VfxOverlay::allKinds())
+        vfxCombo_->addItem(vfxKindLabel(kind), static_cast<int>(kind));
+    vfxPreviewBtn_ = new ActionButton(tr("Preview Effect"), QStringLiteral("play"), true);
+    vfxPreviewBtn_->setObjectName(QStringLiteral("vfxPreviewButton"));
+    vfxRow->addWidget(vfxCombo_, 1);
+    vfxRow->addWidget(vfxPreviewBtn_);
+    vfxLayout->addLayout(vfxRow);
+
+    auto *vfxStage = panel("serverCard", vfxCard);
+    vfxStage->setObjectName(QStringLiteral("vfxPreviewStage"));
+    vfxStage->setFixedHeight(124);
+    auto *stageLay = new QVBoxLayout(vfxStage);
+    stageLay->setContentsMargins(12, 8, 12, 8);
+    stageLay->addStretch();
+    auto *stageHint = label(tr("Click Preview Effect to trigger the selected animation here."), "caption", vfxStage);
+    stageHint->setAlignment(Qt::AlignBottom | Qt::AlignHCenter);
+    stageLay->addWidget(stageHint);
+    vfxPreviewOverlay_ = new VfxOverlay(vfxStage);
+    vfxLayout->addWidget(vfxStage);
+    layout->addWidget(vfxCard);
+
     layout->addStretch();
 
     setAppearance(theme_);
@@ -168,6 +213,10 @@ MotionSettingsPage::MotionSettingsPage(const Theme &theme, QWidget *parent)
     auto onChange = [this] {
         if (!loading_) applyFromControls();
     };
+    connect(vfxPreviewBtn_, &QPushButton::clicked, this, [this] {
+        const auto kind = static_cast<VfxKind>(vfxCombo_->currentData().toInt());
+        previewVfxForTesting(kind);
+    });
     connect(enabled_, &QAbstractButton::toggled, this, onChange);
     connect(quality_, &QComboBox::currentIndexChanged, this, onChange);
     connect(speedSlider_, &QSlider::valueChanged, this, [this](int val) {
@@ -199,9 +248,25 @@ void MotionSettingsPage::setAppearance(const Theme &theme)
     }
     if (resetBtn_) resetBtn_->setAppearance(theme, true);
     if (previewBtn_) previewBtn_->setAppearance(theme, true);
+    if (vfxPreviewBtn_) vfxPreviewBtn_->setAppearance(theme, true);
     if (previewExpand_) previewExpand_->setAppearance(theme);
     if (previewSkeleton_) previewSkeleton_->setAppearance(theme);
     if (previewDot_) previewDot_->setStatus(theme.accent, true);
+}
+
+void MotionSettingsPage::previewVfxForTesting(VfxKind kind)
+{
+    if (vfxCombo_) {
+        const int idx = vfxCombo_->findData(static_cast<int>(kind));
+        if (idx >= 0) vfxCombo_->setCurrentIndex(idx);
+    }
+    if (vfxPreviewOverlay_) {
+        const QPoint center = vfxPreviewOverlay_->parentWidget()
+            ? vfxPreviewOverlay_->parentWidget()->rect().center() : QPoint(120, 55);
+        vfxPreviewOverlay_->trigger(kind, center, theme_.accent);
+    }
+    if (onPreviewVfx)
+        onPreviewVfx(kind);
 }
 
 void MotionSettingsPage::loadFromController()

@@ -58,3 +58,12 @@ Artwork, sound, fonts and branding
   Bundled variable fonts (Inter, Manrope, Outfit, Noto Sans, Noto Sans Arabic,
   and JetBrains Mono) are licensed under the SIL Open Font License 1.1; see
   licenses/Fonts-SIL-OFL-1.1.txt for the full text and copyright notices.
+
+UI design tokens & polish references
+  Fluent-Qt (https://github.com/calvinhxx/Fluent-Qt) — MIT License, calvinhxx
+  and contributors. Corner radius, motion duration/easing, elevation shadow,
+  and sliding SelectorBar/Pivot indicator tokens adapted into native Qt 6
+  Widgets styling.
+  Impeccable (https://github.com/pbakaus/impeccable) — Apache 2.0 License,
+  Paul Bakaus and contributors. Craft-floor, hover stability, contrast, and
+  polish heuristics applied during UI review.

@@ -16,10 +16,12 @@ inline constexpr char companionFileName[] = "endstone_manager_bridge.so";
 enum class CompanionInstallation { Missing, Verified, Untrusted, Damaged, UnsupportedRuntime, UnsafePath };
 
 QString companionPath(const ServerDefinition &server);
+bool bundledCompanionPackage(const ServerDefinition &server, QString *libraryPath, QByteArray *expectedSha256);
 CompanionInstallation inspectCompanion(const ServerDefinition &server);
 QString companionInstallationStatus(CompanionInstallation installation);
 bool companionInstalled(const ServerDefinition &server);
 bool companionEnabled(const ServerDefinition &server);
 void setCompanionEnabled(const ServerDefinition &server, bool enabled);
 QString installCompanion(ServerProcess &server, const QString &source, const QByteArray &expectedHash);
+QString installBundledCompanionByDefault(ServerProcess &server);
 QString removeCompanion(ServerProcess &server);

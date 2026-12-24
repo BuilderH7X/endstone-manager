@@ -1016,12 +1016,15 @@ void AddonPortalPage::loadPage(int page, bool append, bool forceRefresh)
         loadingMore_ = true;
         if (loadMoreBtn_) loadMoreBtn_->setLoading(true);
     } else {
+        // Cancel any superseded request and guarantee header controls stay interactive after completion/reset.
+        if (mcpedl_) mcpedl_->cancel();
+        if (curseforge_) curseforge_->cancel();
         loading_ = true;
         hideErrorNotice();
         renderSkeletons(true);
     }
-    if (syncBtn_) syncBtn_->setEnabled(false);
-    if (refreshBtn_) refreshBtn_->setEnabled(false);
+    if (syncBtn_) syncBtn_->setEnabled(true);
+    if (refreshBtn_) refreshBtn_->setEnabled(true);
 
     content::provider::PortalQuery q;
     q.text = activeQuery_;
@@ -1496,8 +1499,12 @@ void AddonPortalPage::openFilesDialog(const content::provider::PortalItem &item)
                         return;
                     }
                     const auto f = directFiles[(*idx)++];
-                    startInstallFlow(item, f, [next](bool ok) {
-                        if (ok) (*next)();
+                    startInstallFlow(item, f, [next, installAllPtr](bool ok) {
+                        if (ok) {
+                            (*next)();
+                        } else if (installAllPtr) {
+                            installAllPtr->setEnabled(true);
+                        }
                     });
                 };
                 (*next)();
@@ -1728,6 +1735,8 @@ void AddonPortalPage::finishInstall(const content::provider::PortalItem &item,
     if (notify) {
         notify(tr("Installed %1 into %2.").arg(file.name.isEmpty() ? item.title : file.name, server.name));
     }
+    if (installSucceeded)
+        installSucceeded(file.name.isEmpty() ? item.title : file.name);
     if (onFinished) onFinished(true);
 }
 

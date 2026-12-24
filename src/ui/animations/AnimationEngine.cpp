@@ -33,6 +33,12 @@ protected:
         if (watched == target_ && event->type() == QEvent::Hide && anim_
             && anim_->state() == QAbstractAnimation::Running) {
             anim_->stop();
+            if (target_ && qobject_cast<QGraphicsOpacityEffect *>(target_->graphicsEffect())) {
+                if (auto *prop = qobject_cast<QPropertyAnimation *>(anim_.data());
+                    prop && prop->propertyName() == QByteArrayLiteral("opacity")) {
+                    target_->setGraphicsEffect(nullptr);
+                }
+            }
         }
         return false;
     }
@@ -141,6 +147,12 @@ void AnimationEngine::cancel(QObject *target, const QString &key)
             anim->deleteLater();
         }
     }
+    if (key == QLatin1String("fade") || key == QLatin1String("notifCenterClose") || key == QLatin1String("alertCardIn")) {
+        if (auto *w = qobject_cast<QWidget *>(target)) {
+            if (qobject_cast<QGraphicsOpacityEffect *>(w->graphicsEffect()))
+                w->setGraphicsEffect(nullptr);
+        }
+    }
 }
 
 void AnimationEngine::stopForTarget(QObject *target)
@@ -158,6 +170,10 @@ void AnimationEngine::stopForTarget(QObject *target)
             anim->deleteLater();
         }
     }
+    if (auto *w = qobject_cast<QWidget *>(target)) {
+        if (qobject_cast<QGraphicsOpacityEffect *>(w->graphicsEffect()))
+            w->setGraphicsEffect(nullptr);
+    }
 }
 
 void AnimationEngine::stopAll()
@@ -168,6 +184,10 @@ void AnimationEngine::stopAll()
         if (auto *anim = entry.animation.data()) {
             anim->stop();
             anim->deleteLater();
+        }
+        if (auto *w = qobject_cast<QWidget *>(entry.target.data())) {
+            if (qobject_cast<QGraphicsOpacityEffect *>(w->graphicsEffect()))
+                w->setGraphicsEffect(nullptr);
         }
     }
 }

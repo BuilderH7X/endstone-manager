@@ -1,7 +1,9 @@
 #include "ui/animations/FeedbackParticles.hpp"
 
 #include <QPainter>
+#include <QPointer>
 #include <QRandomGenerator>
+#include <QTimer>
 #include <cmath>
 #include <numbers>
 
@@ -36,6 +38,11 @@ void FeedbackParticles::burst(QPoint anchor, const QColor &color, int count, boo
     raise();
     show();
     animation_.start();
+    QPointer<FeedbackParticles> self(this);
+    QTimer::singleShot(animation_.duration() + 180, this, [self] {
+        if (self && self->isVisible())
+            self->stop();
+    });
 }
 
 void FeedbackParticles::stop()

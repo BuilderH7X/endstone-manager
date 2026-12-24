@@ -86,6 +86,9 @@ void CompanionConnection::prepare(QProcessEnvironment &environment, const Server
     active_ = true;
     nextId_ = 0;
     backoff_ = 250;
+    reconnectAttempts_ = 0;
+    everConnected_ = false;
+    gaveUp_ = false;
     heartbeat_ = qBound(1000, settings.value("companion/heartbeatMs", 2500).toInt(), 5000);
     maxBackoff_ = qBound(1000, settings.value("companion/reconnectMs", 8000).toInt(), 30000);
     nextConnect_ = clock_.elapsed();
@@ -96,6 +99,9 @@ void CompanionConnection::prepare(QProcessEnvironment &environment, const Server
 void CompanionConnection::stop()
 {
     active_ = false;
+    everConnected_ = false;
+    gaveUp_ = false;
+    reconnectAttempts_ = 0;
     timer_.stop();
     socket_.abort();
     const auto requests = pending_.keys();
@@ -133,7 +139,12 @@ QString CompanionConnection::status() const
         if (requestedInterval_ < 500 && !supports("fast_telemetry"))
             return tr("Companion connected. Update the companion to use the selected telemetry cadence.");
         return tr("Companion connected");
-    case State::Reconnecting: return tr("Companion disconnected · reconnecting");
+    case State::Reconnecting:
+        return gaveUp_
+            ? tr("Companion unreachable · stopped retrying. Click Retry or restart the server.")
+            : tr("Companion disconnected · reconnecting (%1/%2)")
+                .arg(qMin(reconnectAttempts_, everConnected_ ? kMaxReconnectAttempts : kMaxInitialAttempts))
+                .arg(everConnected_ ? kMaxReconnectAttempts : kMaxInitialAttempts);
     case State::Incompatible: return tr("Incompatible companion protocol or SDK");
     case State::AuthenticationFailed: return tr("Companion authentication failed. Check the trusted DLL and restart the server.");
     }
@@ -142,16 +153,24 @@ QString CompanionConnection::status() const
 
 bool CompanionConnection::canRetry() const
 {
-    return active_ && (state_ == State::Waiting || state_ == State::Reconnecting
-        || (state_ == State::Connected && telemetryStale_));
+    return (active_ && (state_ == State::Waiting || state_ == State::Reconnecting
+        || (state_ == State::Connected && telemetryStale_)))
+        || (gaveUp_ && !endpoint_.empty());
 }
 
 void CompanionConnection::retry()
 {
     if (!canRetry()) return;
     if (state_ == State::Connected) disconnected();
+    else socket_.abort();
+    gaveUp_ = false;
+    active_ = true;
+    reconnectAttempts_ = 0;
     backoff_ = 250;
     nextConnect_ = clock_.elapsed();
+    setState(State::Waiting);
+    if (!timer_.isActive())
+        timer_.start();
 }
 
 void CompanionConnection::setState(State state)
@@ -188,14 +207,27 @@ void CompanionConnection::disconnected()
 {
     if (!active_ || state_ == State::Reconnecting || state_ == State::Incompatible
         || state_ == State::AuthenticationFailed) return;
-    nextConnect_ = clock_.elapsed() + backoff_;
-    backoff_ = qMin(backoff_ * 2, maxBackoff_);
-    capabilities_.clear();
-    presence_ = {};
-    setState(State::Reconnecting);
     socket_.abort();
     const auto requests = pending_.keys();
     for (const auto id : requests) complete(id, false, "outcome_unknown");
+    capabilities_.clear();
+    presence_ = {};
+
+    const int maxAttempts = everConnected_ ? kMaxReconnectAttempts : kMaxInitialAttempts;
+    ++reconnectAttempts_;
+    if (reconnectAttempts_ >= maxAttempts) {
+        // Stop infinite Reconnecting loop cleanly; user can manually Retry after restarting server.
+        active_ = false;
+        gaveUp_ = true;
+        timer_.stop();
+        Diagnostics::record(Diagnostics::Level::Warning, Diagnostics::Area::Companion, "IPC-003",
+                            "Companion unreachable after maximum retry attempts; stopped reconnecting loop.");
+        setState(State::Reconnecting);
+        return;
+    }
+    nextConnect_ = clock_.elapsed() + backoff_;
+    backoff_ = qMin(backoff_ * 2, maxBackoff_);
+    setState(State::Reconnecting);
 }
 
 void CompanionConnection::tick()
@@ -289,6 +321,9 @@ bool CompanionConnection::receive(std::string_view bytes)
         lastTelemetry_ = now;
         snapshot_ = {};
         backoff_ = 250;
+        reconnectAttempts_ = 0;
+        everConnected_ = true;
+        gaveUp_ = false;
         setState(State::Connected);
         return true;
     }

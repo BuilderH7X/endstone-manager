@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 1.5.0 LANGUAGES C CXX)
+project(EndstoneManager VERSION 1.6.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -122,6 +122,8 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/animations/MotionController.cpp
     src/ui/animations/MotionController.hpp
     src/ui/animations/PageTransition.cpp
+    src/ui/animations/VisualEffects.cpp
+    src/ui/animations/VisualEffects.hpp
     src/ui/components/Artwork.cpp
     src/ui/components/CommandPalette.cpp
     src/ui/components/CommandPalette.hpp
@@ -281,7 +283,8 @@ if(BUILD_TESTING)
         tests/Phase31ModernizationStage8.cpp
         tests/Phase32ModernizationStage9.cpp
         tests/Phase33ModernizationStage10.cpp
-        tests/Phase34ContentProviders.cpp)
+        tests/Phase34ContentProviders.cpp
+        tests/Phase35UxPolishVfx.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -327,7 +330,8 @@ if(BUILD_TESTING)
     add_test(NAME phase32-modernization-stage9 COMMAND EndstoneManager --modernization-stage9-test)
     add_test(NAME phase33-modernization-stage10 COMMAND EndstoneManager --modernization-stage10-test)
     add_test(NAME phase34-content-providers COMMAND EndstoneManager --content-providers-test)
-    set_tests_properties(phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc phase24-modernization-stage1 phase25-modernization-stage2 phase26-modernization-stage3 phase27-modernization-stage4 phase28-modernization-stage5 phase29-modernization-stage6 phase30-modernization-stage7 phase31-modernization-stage8 phase32-modernization-stage9 phase33-modernization-stage10 phase34-content-providers PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase35-ux-polish-vfx COMMAND EndstoneManager --ux-polish-vfx-test)
+    set_tests_properties(phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc phase24-modernization-stage1 phase25-modernization-stage2 phase26-modernization-stage3 phase27-modernization-stage4 phase28-modernization-stage5 phase29-modernization-stage6 phase30-modernization-stage7 phase31-modernization-stage8 phase32-modernization-stage9 phase33-modernization-stage10 phase34-content-providers phase35-ux-polish-vfx PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

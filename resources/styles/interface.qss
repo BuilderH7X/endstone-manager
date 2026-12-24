@@ -23,13 +23,18 @@ QSlider::handle:horizontal {
 }
 QSlider::handle:horizontal:hover { background: @HOVER_ACCENT@; }
 QDialog#diagnosticsCenter QTabBar::tab {
-    background: @INSET@; color: @MUTED@; padding: 6px 12px; border: 1px solid @BORDER@; border-radius: 6px;
+    background: transparent; color: @MUTED@; padding: 6px 14px; border: 1px solid transparent;
+    border-radius: 8px; margin-right: 4px; font-weight: @NAV_WEIGHT@;
 }
-QDialog#diagnosticsCenter QTabBar::tab:selected { background: @SELECTION@; color: @TEXT@; border-color: @ACCENT@; }
+QDialog#diagnosticsCenter QTabBar::tab:hover { background: @HOVER@; color: @TEXT@; }
+QDialog#diagnosticsCenter QTabBar::tab:selected { background: @SELECTION@; color: @TEXT@; border-color: @ACCENT@; font-weight: @BTN_WEIGHT@; }
+QTabBar#playerTabs { background: transparent; border: 0; }
 QTabBar#playerTabs::tab {
-    background: @CARD@; color: @MUTED@; border: 1px solid @BORDER@; padding: 6px 12px; font-weight: @NAV_WEIGHT@;
+    background: transparent; color: @MUTED@; border: 1px solid transparent; border-radius: 8px;
+    padding: 7px 14px; margin-right: 4px; font-weight: @NAV_WEIGHT@;
 }
-QTabBar#playerTabs::tab:selected { background: @SELECTION@; color: @TEXT@; border-color: @ACCENT@; }
+QTabBar#playerTabs::tab:hover { background: @HOVER@; color: @TEXT@; }
+QTabBar#playerTabs::tab:selected { background: @SELECTION@; color: @TEXT@; border-color: @ACCENT@; font-weight: @BTN_WEIGHT@; }
 QProgressBar {
     background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 6px; text-align: center;
 }
@@ -197,21 +202,29 @@ QLineEdit#filePath { background: @INSET@; border: 1px solid @BORDER@; border-rad
 QFrame#workspaceHeader { background: transparent; border: 0; border-bottom: 1px solid @BORDER@; }
 QWidget#sectionTabsBar { background: transparent; }
 QPushButton#sectionTab {
-    background: @INSET@;
-    border: 1px solid @BORDER@;
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 8px;
-    padding: 6px 13px;
+    padding: 7px 14px 9px 14px;
     color: @MUTED@;
     font-weight: @NAV_WEIGHT@;
 }
-QPushButton#sectionTab:hover { background: @HOVER@; color: @TEXT@; border-color: @ACCENT@; }
+QPushButton#sectionTab:hover {
+    background: @HOVER@;
+    color: @TEXT@;
+    border-color: transparent;
+}
 QPushButton#sectionTab[activeTab="true"] {
-    background: @SELECTION@;
-    border-color: @ACCENT@;
+    background: transparent;
+    border-color: transparent;
     color: @TEXT@;
     font-weight: @BTN_WEIGHT@;
 }
-QPushButton#sectionTab:pressed { background: @HOVER_ACCENT@; color: @ON_ACCENT@; }
+QPushButton#sectionTab[activeTab="true"]:hover {
+    background: transparent;
+    color: @TEXT@;
+}
+QPushButton#sectionTab:pressed { background: @PRESSED@; color: @TEXT@; }
 QFrame#emptyStateCard {
     background: @CARD@;
     border: 1px dashed @BORDER@;

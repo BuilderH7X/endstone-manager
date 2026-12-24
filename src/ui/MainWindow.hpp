@@ -6,6 +6,7 @@
 #include "services/Maintenance.hpp"
 #include "services/Diagnostics.hpp"
 #include "services/NotificationService.hpp"
+#include "ui/animations/VisualEffects.hpp"
 #include "ui/components/Sidebar.hpp"
 
 #include <QMainWindow>
@@ -46,6 +47,7 @@ class UpdatesPage;
 class WorldsWorkspace;
 
 namespace updates {
+struct ManagerReleaseInfo;
 class UpdateEngine;
 }
 
@@ -84,6 +86,7 @@ private:
     friend int runPhase32ModernizationStage9(const QStringList &arguments);
     friend int runPhase33ModernizationStage10(const QStringList &arguments);
     friend int runPhase34ContentProviders(const QStringList &arguments);
+    friend int runPhase35UxPolishVfx(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();
@@ -99,6 +102,8 @@ private:
     void openCommandPalette();
     void updateDashboardBackupReadiness();
     void checkForManagerUpdates();
+    void showUpdateAvailableDialog(const updates::ManagerReleaseInfo &release);
+    void triggerVfx(VfxKind kind, const QPoint &anchorInShell = {}, const QColor &color = {}, const QString &label = {});
     bool confirmApplicationExit();
     void openApplicationSettings(const QString &initialTab = {});
     void openFilesDialog();
@@ -134,7 +139,13 @@ private:
     QStackedWidget *stack_;
     PageTransition *transition_ = nullptr;
     FeedbackParticles *particles_ = nullptr;
+    VfxOverlay *vfx_ = nullptr;
     SoundManager *sounds_ = nullptr;
+    bool hasAppliedAppearance_ = false;
+    bool lastLight_ = false;
+    QString lastAccentKey_;
+    QPointer<QDialog> updateDialog_;
+    QMetaObject::Connection startupUpdateConn_;
     QMetaObject::Connection companionState_, companionPlayer_, companionAction_;
     QString feedbackServer_;
     ServerProcess::State feedbackState_ = ServerProcess::State::Offline;

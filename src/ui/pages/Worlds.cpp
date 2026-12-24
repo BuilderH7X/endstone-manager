@@ -42,9 +42,12 @@ int artwork(const QString &name)
 WorldsPage::WorldsPage(ServerManager &manager) : manager_(manager)
 {
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(22, 18, 22, 18);
-    layout->addWidget(label(tr("Worlds"), "heading"));
+    layout->setContentsMargins(4, 6, 4, 10);
+    layout->setSpacing(8);
     auto *actions = new QHBoxLayout;
+    actions->setSpacing(8);
+    actions->addWidget(label(tr("Worlds"), "section"));
+    actions->addSpacing(6);
     const auto button = [this, actions](const QString &name, const auto &callback) {
         auto *control = new QPushButton(name);
         actions->addWidget(control);

@@ -53,6 +53,9 @@ signals:
     void actionRequested(quint64 id, const QString &action, const QString &target);
 
 private:
+#ifdef ENDSTONE_SMOKE_TEST
+    friend int runPhase35UxPolishVfx(const QStringList &arguments);
+#endif
     struct Pending { QString action, target; qint64 deadline; };
     void setState(State state);
     void connectToPipe();
@@ -82,5 +85,8 @@ private:
     QString peerLoader_, peerLoaderVersion_, peerBdsVersion_, peerCompanionVersion_;
     int negotiatedVersion_ = bridge::version;
     int backoff_ = 250, heartbeat_ = 2500, maxBackoff_ = 8000, requestedInterval_ = 1000;
-    bool active_ = false, sentProof_ = false, telemetryStale_ = false;
+    int reconnectAttempts_ = 0;
+    static constexpr int kMaxInitialAttempts = 12;
+    static constexpr int kMaxReconnectAttempts = 6;
+    bool active_ = false, sentProof_ = false, telemetryStale_ = false, everConnected_ = false, gaveUp_ = false;
 };
