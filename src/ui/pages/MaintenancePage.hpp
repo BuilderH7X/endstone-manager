@@ -9,12 +9,16 @@ class QLabel;
 class QLineEdit;
 class QTableWidget;
 class QProgressBar;
+class EndKeepCard;
 class ServerManager;
 class Maintenance;
+struct Theme;
 
 class MaintenancePage final : public QWidget {
 public:
     MaintenancePage(ServerManager &servers, Maintenance &service, bool scheduler);
+    void setAppearance(const Theme &theme, bool animated);
+    EndKeepCard *endKeepCard() const { return endKeepCard_; }
 protected:
     void showEvent(QShowEvent *event) override;
 private:
@@ -39,4 +43,5 @@ private:
     QLineEdit *search_;
     QTableWidget *table_;
     QJsonArray rows_;
+    EndKeepCard *endKeepCard_ = nullptr;
 };

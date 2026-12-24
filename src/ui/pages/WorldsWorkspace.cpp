@@ -111,9 +111,11 @@ void WorldsWorkspace::ensureSection(const QString &id)
         stack_->addWidget(worlds_);
     } else if (id == "backups" && !backups_) {
         backups_ = new MaintenancePage(manager_, maintenance_, false);
+        backups_->setAppearance(theme_, animated_);
         stack_->addWidget(backups_);
     } else if (id == "scheduler" && !scheduler_) {
         scheduler_ = new MaintenancePage(manager_, maintenance_, true);
+        scheduler_->setAppearance(theme_, animated_);
         stack_->addWidget(scheduler_);
     }
 }
@@ -174,6 +176,8 @@ void WorldsWorkspace::setAppearance(const Theme &theme, bool animated)
     if (recoveryNotice_) recoveryNotice_->setAppearance(theme, animated);
     if (restoreCard_) restoreCard_->setAppearance(theme);
     if (livePolicyCard_) livePolicyCard_->setAppearance(theme);
+    if (backups_) backups_->setAppearance(theme, animated);
+    if (scheduler_) scheduler_->setAppearance(theme, animated);
 }
 
 void WorldsWorkspace::showEvent(QShowEvent *event)

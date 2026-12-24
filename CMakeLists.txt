@@ -102,6 +102,8 @@ qt_add_executable(EndstoneManager WIN32
     src/content/Worlds.cpp
     src/content/Backups.cpp
     src/content/WorldDatabase.cpp
+    src/services/EndKeepService.cpp
+    src/services/EndKeepService.hpp
     src/services/Maintenance.cpp
     src/services/ServerHealthSnapshot.cpp
     src/services/ServerHealthSnapshot.hpp
@@ -122,6 +124,8 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/components/Controls.cpp
     src/ui/components/DashboardWidgets.cpp
     src/ui/components/DashboardWidgets.hpp
+    src/ui/components/EndKeepCard.cpp
+    src/ui/components/EndKeepCard.hpp
     src/ui/components/NotificationCenter.cpp
     src/ui/components/NotificationCenter.hpp
     src/ui/components/WorkspaceKit.cpp
@@ -267,7 +271,8 @@ if(BUILD_TESTING)
         tests/Phase29ModernizationStage6.cpp
         tests/Phase30ModernizationStage7.cpp
         tests/Phase31ModernizationStage8.cpp
-        tests/Phase32ModernizationStage9.cpp)
+        tests/Phase32ModernizationStage9.cpp
+        tests/Phase33ModernizationStage10.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -311,7 +316,8 @@ if(BUILD_TESTING)
     add_test(NAME phase30-modernization-stage7 COMMAND EndstoneManager --modernization-stage7-test)
     add_test(NAME phase31-modernization-stage8 COMMAND EndstoneManager --modernization-stage8-test)
     add_test(NAME phase32-modernization-stage9 COMMAND EndstoneManager --modernization-stage9-test)
-    set_tests_properties(phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc phase24-modernization-stage1 phase25-modernization-stage2 phase26-modernization-stage3 phase27-modernization-stage4 phase28-modernization-stage5 phase29-modernization-stage6 phase30-modernization-stage7 phase31-modernization-stage8 phase32-modernization-stage9 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase33-modernization-stage10 COMMAND EndstoneManager --modernization-stage10-test)
+    set_tests_properties(phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc phase24-modernization-stage1 phase25-modernization-stage2 phase26-modernization-stage3 phase27-modernization-stage4 phase28-modernization-stage5 phase29-modernization-stage6 phase30-modernization-stage7 phase31-modernization-stage8 phase32-modernization-stage9 phase33-modernization-stage10 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

@@ -4,6 +4,7 @@
 #include "services/Diagnostics.hpp"
 #include "ui/components/Artwork.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/EndKeepCard.hpp"
 #include "content/BedrockPacks.hpp"
 #include "content/ContentTransaction.hpp"
 #include "server/ServerManager.hpp"
@@ -221,6 +222,10 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
     layout->addWidget(table_,1);
     art_ = label({});
     layout->addWidget(art_);
+    if (!scheduler_) {
+        endKeepCard_ = new EndKeepCard(this);
+        layout->addWidget(endKeepCard_);
+    }
     connect(search_,&QLineEdit::textChanged,this,[this](const QString &text){
         for (int row = 0; row < table_->rowCount(); ++row)
             table_->setRowHidden(row,!table_->item(row,0)->text().contains(text,Qt::CaseInsensitive));
@@ -259,9 +264,17 @@ void MaintenancePage::run(QJsonObject task)
     result(service_.runManual(task));
 }
 
+void MaintenancePage::setAppearance(const Theme &theme, bool animated)
+{
+    if (endKeepCard_)
+        endKeepCard_->setAppearance(theme, animated);
+}
+
 void MaintenancePage::refresh()
 {
     refreshBackupProgress();
+    if (endKeepCard_)
+        endKeepCard_->updateForServer(servers_.active());
     const int ticket = ++generation_;
     const auto id = serverId();
     const auto selectedId = value(selected(),"id");
