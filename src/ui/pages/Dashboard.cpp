@@ -95,11 +95,26 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     freshnessBadge_ = new StatusBadge(tr("No server"), NoticeTone::Muted, hero_);
     freshnessBadge_->setObjectName(QStringLiteral("dashboardFreshnessBadge"));
     titleRow->addWidget(freshnessBadge_);
+    backupBadge_ = new StatusBadge(tr("Backups: —"), NoticeTone::Muted, hero_);
+    backupBadge_->setObjectName(QStringLiteral("dashboardBackupReadinessBadge"));
+    backupBadge_->setCursor(Qt::PointingHandCursor);
+    backupBadge_->setToolTip(tr("Click to open Worlds & Backups"));
+    backupBadge_->installEventFilter(this);
+    titleRow->addWidget(backupBadge_);
     titleRow->addStretch();
     heading->addLayout(titleRow);
     heading->addWidget(label(tr("Live server status, performance, players, and system health"), "heroSubtitle", hero_));
     heading->addStretch();
     heroRow->addLayout(heading, 1);
+
+    healthReportBtn_ = new ActionButton(tr("Health Report"), QStringLiteral("performance"));
+    healthReportBtn_->setParent(hero_);
+    healthReportBtn_->setObjectName(QStringLiteral("dashboardHealthReportButton"));
+    healthReportBtn_->setToolTip(tr("Open live server health summary and sanitized troubleshooting export"));
+    connect(healthReportBtn_, &QPushButton::clicked, this, [this] {
+        if (healthReportRequested) healthReportRequested();
+    });
+    heroRow->addWidget(healthReportBtn_, 0, Qt::AlignVCenter);
 
     customizeBtn_ = new ActionButton(tr("Customize"), QStringLiteral("settings"));
     customizeBtn_->setParent(hero_);
@@ -739,6 +754,8 @@ void Dashboard::setAppearance(const Theme &theme, bool animated)
         && settings.value(QStringLiteral("appearance/banner"), true).toBool()
         && !settings.value(QStringLiteral("appearance/lowResource"), false).toBool());
     if (freshnessBadge_) freshnessBadge_->setAppearance(theme);
+    if (backupBadge_) backupBadge_->setAppearance(theme);
+    if (healthReportBtn_) healthReportBtn_->setAppearance(theme, animated);
     for (auto *card : kpiCards_) {
         if (card) card->setAppearance(theme, animated);
     }
@@ -770,9 +787,16 @@ void Dashboard::updateStatus()
     const auto state = server_ ? server_->state() : ServerProcess::State::Offline;
     const QColor color = serverStatusColor(state, theme_);
     dot_->setStatus(color, animated_ && transitionalStatus(state));
-    status_->setText(server_ ? server_->status() : tr("Offline"));
-    status_->setToolTip(server_ ? server_->detail() : QString{});
-    status_->setStyleSheet(QStringLiteral("color: %1; font-weight: 650;").arg(color.name()));
+    const QString statusText = server_ ? server_->status() : tr("Offline");
+    const QString statusTip = server_ ? server_->detail() : QString{};
+    if (status_->text() != statusText)
+        status_->setText(statusText);
+    if (status_->toolTip() != statusTip)
+        status_->setToolTip(statusTip);
+    if (lastStatusColor_ != color) {
+        lastStatusColor_ = color;
+        status_->setStyleSheet(QStringLiteral("color: %1; font-weight: 650;").arg(color.name()));
+    }
     const bool online = state == ServerProcess::State::Online;
     if (serverCard_->property("online").toBool() != online) {
         serverCard_->setProperty("online", online);
@@ -783,19 +807,32 @@ void Dashboard::updateStatus()
     actions_[1]->setEnabled(server_ && (server_->canStop() || (state == ServerProcess::State::Error && server_->running())));
     actions_[2]->setEnabled(server_ && server_->canRestart());
     actions_[3]->setEnabled(server_ && server_->running());
-    name_->setText(server_ ? server_->definition().name : tr("No server selected"));
-    address_->setText(server_ ? server_->definition().addressWithPort()
-        : tr("Create or import a server in Servers."));
-    address_->setToolTip(address_->text());
-    name_->setToolTip(name_->text());
+    const QString srvName = server_ ? server_->definition().name : tr("No server selected");
+    const QString srvAddr = server_ ? server_->definition().addressWithPort()
+        : tr("Create or import a server in Servers.");
+    if (name_->text() != srvName) {
+        name_->setText(srvName);
+        name_->setToolTip(srvName);
+    }
+    if (address_->text() != srvAddr) {
+        address_->setText(srvAddr);
+        address_->setToolTip(srvAddr);
+    }
     copyAddress_->setEnabled(server_ != nullptr);
     const QString verText = server_ ? versionSummary(server_->definition()) : QString{};
-    versions_->setText(verText.isEmpty() ? QString{} : (QStringLiteral("· ") + verText));
-    const QSize iconSize(38, 38);
-    auto icon = server_ && !server_->definition().icon.isEmpty()
-        ? bundledArtwork(server_->definition().icon, iconSize, devicePixelRatioF()) : QPixmap{};
-    if (icon.isNull()) icon = bundledArtwork(QStringLiteral(":/artwork/server_default.png"), iconSize, devicePixelRatioF());
-    serverIcon_->setPixmap(icon.isNull() ? interfaceIcon(QStringLiteral("servers"), theme_.accent).pixmap(iconSize, devicePixelRatioF()) : icon);
+    const QString verFormatted = verText.isEmpty() ? QString{} : (QStringLiteral("· ") + verText);
+    if (versions_->text() != verFormatted)
+        versions_->setText(verFormatted);
+    const QString iconKey = (server_ ? server_->definition().icon : QString{}) + QLatin1Char('|')
+        + theme_.accent.name() + QLatin1Char('|') + QString::number(devicePixelRatioF(), 'f', 2);
+    if (lastServerIconKey_ != iconKey) {
+        lastServerIconKey_ = iconKey;
+        const QSize iconSize(38, 38);
+        auto icon = server_ && !server_->definition().icon.isEmpty()
+            ? bundledArtwork(server_->definition().icon, iconSize, devicePixelRatioF()) : QPixmap{};
+        if (icon.isNull()) icon = bundledArtwork(QStringLiteral(":/artwork/server_default.png"), iconSize, devicePixelRatioF());
+        serverIcon_->setPixmap(icon.isNull() ? interfaceIcon(QStringLiteral("servers"), theme_.accent).pixmap(iconSize, devicePixelRatioF()) : icon);
+    }
     updateMetrics();
     refreshDisk_->setEnabled(server_ && monitor_.preferences().enabled && monitor_.preferences().disk);
     alerts_->setEnabled(server_ != nullptr);
@@ -1050,19 +1087,45 @@ void Dashboard::setExternalAlerts(const QVector<DashboardAlertItem> &items)
         updateMetrics();
 }
 
+bool Dashboard::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == backupBadge_ && event->type() == QEvent::MouseButtonRelease) {
+        if (worldsRequested) worldsRequested();
+        return true;
+    }
+    return QWidget::eventFilter(object, event);
+}
+
+void Dashboard::setBackupReadiness(const QString &badgeText, NoticeTone tone, const QString &toolTip)
+{
+    if (!backupBadge_) return;
+    backupBadge_->setBadge(badgeText, tone);
+    if (backupBadge_->toolTip() != toolTip)
+        backupBadge_->setToolTip(toolTip);
+}
+
 void Dashboard::updatePlayerCount()
 {
-    const auto count = server_ && server_->companion().supports(QStringLiteral("telemetry"))
-        ? server_->companion().onlinePlayers() : std::nullopt;
-    const auto *serverData = server_ ? monitor_.data(server_->definition().id) : nullptr;
+    if (!server_ || !server_->running()) {
+        kpiCards_[0]->setTone(NoticeTone::Muted);
+        kpiCards_[0]->setValue(tr("N/A"), tr("Player count unavailable"));
+        kpiCards_[0]->setDetail(tr("Server offline"));
+        return;
+    }
+    const auto &companion = server_->companion();
+    const bool companionFresh = companion.supports(QStringLiteral("telemetry")) && !companion.telemetryStale();
+    const auto count = companionFresh ? companion.onlinePlayers() : std::nullopt;
+    const auto *serverData = monitor_.data(server_->definition().id);
     const bool gameplayStale = serverData && serverData->gameplaySession == server_->session()
         && !serverData->gameplayHistory.empty()
         && (monitor_.now() - serverData->gameplayHistory.back().monotonicMs >= 16000);
     if (!count || gameplayStale) {
-        if (server_ && server_->bedrockQuery().latest()) {
+        if (server_->bedrockQuery().latest()) {
             const auto &query = *server_->bedrockQuery().latest();
-            kpiCards_[0]->setTone(query.online > 0 ? NoticeTone::Info : NoticeTone::Muted);
-            kpiCards_[0]->setValue(tr("%1 / %2").arg(query.online).arg(query.capacity),
+            const int online = qMax(0, query.online);
+            const int capacity = qMax(0, query.capacity);
+            kpiCards_[0]->setTone(online > 0 ? NoticeTone::Info : NoticeTone::Muted);
+            kpiCards_[0]->setValue(tr("%1 / %2").arg(online).arg(capacity),
                                    tr("Local Bedrock %1 query · %2 ms round trip · reading expires after 6 s")
                                        .arg(query.netherNet ? QStringLiteral("NetherNet") : QStringLiteral("RakNet"))
                                        .arg(query.roundTripMs));
@@ -1070,14 +1133,16 @@ void Dashboard::updatePlayerCount()
         } else {
             kpiCards_[0]->setTone(NoticeTone::Muted);
             kpiCards_[0]->setValue(tr("N/A"), tr("Player count unavailable"));
-            kpiCards_[0]->setDetail(server_ && server_->running() ? tr("Telemetry unavailable") : tr("Server offline"));
+            kpiCards_[0]->setDetail(tr("Telemetry unavailable"));
         }
         return;
     }
-    const auto maximum = server_->companion().snapshot().value(QStringLiteral("capacity")).toInt(-1);
-    kpiCards_[0]->setTone(*count > 0 ? NoticeTone::Accent : NoticeTone::Muted);
+    const int arrCount = static_cast<int>(companion.snapshot().value(QStringLiteral("players")).toArray().size());
+    const int reconciled = qMax(0, companion.supports(QStringLiteral("players")) && arrCount > *count ? arrCount : *count);
+    const auto maximum = companion.snapshot().value(QStringLiteral("capacity")).toInt(-1);
+    kpiCards_[0]->setTone(reconciled > 0 ? NoticeTone::Accent : NoticeTone::Muted);
     kpiCards_[0]->setValue(maximum >= 0 && maximum <= 100000
-                               ? tr("%1 / %2").arg(*count).arg(maximum) : QString::number(*count),
+                               ? tr("%1 / %2").arg(reconciled).arg(maximum) : QString::number(reconciled),
                            tr("Authenticated companion"));
     kpiCards_[0]->setDetail(maximum >= 0 && maximum <= 100000 ? tr("Companion · max %1").arg(maximum) : tr("Authenticated companion"));
 }
@@ -1096,11 +1161,13 @@ void Dashboard::updatePlayerRoster()
     auto &companion = server_->companion();
     if (companion.supports(QStringLiteral("players")) && !companion.telemetryStale()) {
         const auto &snap = companion.snapshot();
-        const int total = companion.onlinePlayers().value_or(0);
+        const auto arr = snap.value(QStringLiteral("players")).toArray();
+        const int arrCount = static_cast<int>(arr.size());
+        const int reported = qMax(0, companion.onlinePlayers().value_or(0));
+        const int total = qMax(reported, arrCount);
         const int cap = snap.value(QStringLiteral("capacity")).toInt(-1);
         const QString badge = (cap >= 0 && cap <= 100000) ? tr("%1 / %2").arg(total).arg(cap) : QString::number(total);
         QVector<DashboardPlayerChipData> chips;
-        const auto arr = snap.value(QStringLiteral("players")).toArray();
         chips.reserve(qMin(arr.size(), qsizetype(8)));
         for (const auto &v : arr) {
             if (chips.size() >= 8) break;
@@ -1121,11 +1188,13 @@ void Dashboard::updatePlayerRoster()
     }
     if (server_->bedrockQuery().latest()) {
         const auto &q = *server_->bedrockQuery().latest();
+        const int online = qMax(0, q.online);
+        const int capacity = qMax(0, q.capacity);
         playerRoster_->setRoster(
-            tr("%1 / %2").arg(q.online).arg(q.capacity),
-            q.online > 0 ? NoticeTone::Info : NoticeTone::Muted,
+            tr("%1 / %2").arg(online).arg(capacity),
+            online > 0 ? NoticeTone::Info : NoticeTone::Muted,
             tr("Local Bedrock query active. Player names and ping require Manager Companion."),
-            {}, q.online);
+            {}, online);
         return;
     }
     playerRoster_->setRoster(tr("Disconnected"), NoticeTone::Warning,

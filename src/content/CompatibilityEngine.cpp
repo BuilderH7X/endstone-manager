@@ -965,6 +965,9 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
     int packItemIdx = 0;
     QHash<QString, int> packIndexById;
     QHash<QString, QString> packItemIdByKey;
+    QHash<QString, QList<int>> itemIndicesByUuid;
+    QHash<QString, QList<int>> itemIndicesByUuidVer;
+    QHash<QString, int> itemIndexById;
     QHash<QString, QStringList> depAdj; // itemId -> target itemIds
     QHash<QString, QHash<QString, QSet<QString>>> requiredConstraintsByTargetUuid; // targetUuid -> requester -> versions
 
@@ -1114,21 +1117,28 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
                 packItemIdByKey.insert(pack.uuid + '/' + pack.version, item.id);
         }
 
-        packIndexById.insert(item.id, packItemIdx++);
+        packIndexById.insert(item.id, packItemIdx);
+        itemIndexById.insert(item.id, report.items.size());
+        if (!item.uuid.isEmpty()) {
+            itemIndicesByUuid[item.uuid].append(report.items.size());
+            itemIndicesByUuidVer[item.uuid + '/' + item.version].append(report.items.size());
+        }
+        ++packItemIdx;
         report.items.append(std::move(item));
     }
 
-    // 2. Pack duplicate UUID & module UUID conflict detection
+    // 2. Pack duplicate UUID & module UUID conflict detection (O(N) via hash indexes)
     for (auto it = packsByUuid.cbegin(); it != packsByUuid.cend(); ++it) {
         if (checkCancelled()) return report;
         const auto &list = it.value();
         if (list.size() < 2) continue;
-        QHash<QString, QStringList> pathsByVer;
-        for (const auto &p : list) pathsByVer[p.version].append(p.name);
-        for (auto vit = pathsByVer.cbegin(); vit != pathsByVer.cend(); ++vit) {
-            if (vit.value().size() < 2) continue;
-            for (auto &item : report.items) {
-                if (item.uuid != it.key() || item.version != vit.key()) continue;
+        QHash<QString, int> countByVer;
+        for (const auto &p : list) ++countByVer[p.version];
+        for (auto vit = countByVer.cbegin(); vit != countByVer.cend(); ++vit) {
+            if (vit.value() < 2) continue;
+            const auto indices = itemIndicesByUuidVer.value(it.key() + '/' + vit.key());
+            for (int itemIdx : indices) {
+                auto &item = report.items[itemIdx];
                 item.conflictsWith.append(QStringLiteral("Duplicate UUID %1 (%2)").arg(it.key(), vit.key()));
                 pushIssue(item, &report, QStringLiteral("CONFLICT_DUPLICATE_UUID"), IssueSeverity::Error,
                           QStringLiteral("Duplicate pack UUID and version"),
@@ -1141,19 +1151,26 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
         }
     }
 
-    for (const QString &mUuid : moduleUuidOwners.uniqueKeys()) {
-        const QStringList owners = moduleUuidOwners.values(mUuid);
-        if (QSet<QString>(owners.cbegin(), owners.cend()).size() < 2) continue;
-        for (auto &item : report.items) {
-            if (!owners.contains(item.id)) continue;
-            item.conflictsWith.append(QStringLiteral("Module UUID %1").arg(mUuid));
-            pushIssue(item, &report, QStringLiteral("CONFLICT_DUPLICATE_MODULE_UUID"), IssueSeverity::Error,
-                      QStringLiteral("Duplicate module UUID across packs"),
-                      QStringLiteral("Two or more packs declare the same module UUID, which causes Bedrock load conflicts."),
-                      QDir(item.path).filePath(QStringLiteral("manifest.json")), QStringLiteral("modules[].uuid"),
-                      QStringLiteral("Globally unique module UUID"), mUuid,
-                      QStringLiteral("One of the conflicting packs may fail to register its module."),
-                      QStringLiteral("Remove the duplicate pack or contact the pack author."));
+    {
+        QHash<QString, QSet<QString>> moduleOwnersSet;
+        for (auto it = moduleUuidOwners.cbegin(); it != moduleUuidOwners.cend(); ++it)
+            moduleOwnersSet[it.key()].insert(it.value());
+        for (auto it = moduleOwnersSet.cbegin(); it != moduleOwnersSet.cend(); ++it) {
+            if (it.value().size() < 2) continue;
+            const QString &mUuid = it.key();
+            for (const QString &ownerId : it.value()) {
+                const int itemIdx = itemIndexById.value(ownerId, -1);
+                if (itemIdx < 0) continue;
+                auto &item = report.items[itemIdx];
+                item.conflictsWith.append(QStringLiteral("Module UUID %1").arg(mUuid));
+                pushIssue(item, &report, QStringLiteral("CONFLICT_DUPLICATE_MODULE_UUID"), IssueSeverity::Error,
+                          QStringLiteral("Duplicate module UUID across packs"),
+                          QStringLiteral("Two or more packs declare the same module UUID, which causes Bedrock load conflicts."),
+                          QDir(item.path).filePath(QStringLiteral("manifest.json")), QStringLiteral("modules[].uuid"),
+                          QStringLiteral("Globally unique module UUID"), mUuid,
+                          QStringLiteral("One of the conflicting packs may fail to register its module."),
+                          QStringLiteral("Remove the duplicate pack or contact the pack author."));
+            }
         }
     }
 
@@ -1209,8 +1226,10 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
         }
         if (distinctVersions.size() > 1) {
             const QStringList verList = distinctVersions.values();
-            for (auto &item : report.items) {
-                if (!it.value().contains(item.id)) continue;
+            for (auto rit = it.value().cbegin(); rit != it.value().cend(); ++rit) {
+                const int itemIdx = itemIndexById.value(rit.key(), -1);
+                if (itemIdx < 0) continue;
+                auto &item = report.items[itemIdx];
                 pushIssue(item, &report, QStringLiteral("DEP_CONFLICTING_CONSTRAINTS"), IssueSeverity::Warning,
                           QStringLiteral("Conflicting dependency version requirements"),
                           QStringLiteral("Different packs require different versions of the same dependency UUID."),
@@ -1280,8 +1299,9 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
                 const bool exact = std::any_of(candidates.cbegin(), candidates.cend(),
                     [&pVer](const Pack &p) { return p.version == pVer; });
                 if (!exact && !pVer.isEmpty()) {
-                    for (auto &item : report.items) {
-                        if (item.uuid != pUuid) continue;
+                    const auto indices = itemIndicesByUuid.value(pUuid);
+                    for (int itemIdx : indices) {
+                        auto &item = report.items[itemIdx];
                         pushIssue(item, &report, QStringLiteral("WORLD_REF_VERSION_MISMATCH"), IssueSeverity::Warning,
                                   QStringLiteral("World references a different pack version"),
                                   QStringLiteral("World '%1' requests a version that does not match the installed pack.").arg(world),
@@ -1291,8 +1311,10 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
                                   QStringLiteral("Reactivate the installed version in the world's pack settings."));
                     }
                 } else {
-                    for (auto &item : report.items) {
-                        if (item.uuid == pUuid && item.version == pVer && !item.activeInWorlds.contains(world))
+                    const auto indices = itemIndicesByUuidVer.value(pUuid + '/' + pVer);
+                    for (int itemIdx : indices) {
+                        auto &item = report.items[itemIdx];
+                        if (!item.activeInWorlds.contains(world))
                             item.activeInWorlds.append(world);
                     }
                 }
@@ -1401,14 +1423,17 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
             item.dependencies.append(d.constraint.isEmpty() ? d.name : QStringLiteral("%1 %2").arg(d.name, d.constraint));
 
         pluginItems.append({item.id, plugin});
+        itemIndexById.insert(item.id, report.items.size());
         report.items.append(std::move(item));
     }
 
-    // Duplicate plugin ID conflict check
+    // Duplicate plugin ID conflict check (O(N) via hash index)
     for (auto it = pluginIdOwners.cbegin(); it != pluginIdOwners.cend(); ++it) {
         if (it.value().size() < 2) continue;
-        for (auto &item : report.items) {
-            if (!it.value().contains(item.id)) continue;
+        for (const QString &ownerId : it.value()) {
+            const int itemIdx = itemIndexById.value(ownerId, -1);
+            if (itemIdx < 0) continue;
+            auto &item = report.items[itemIdx];
             item.conflictsWith.append(QStringLiteral("Duplicate plugin ID %1").arg(it.key()));
             pushIssue(item, &report, QStringLiteral("CONFLICT_DUPLICATE_PLUGIN_ID"), IssueSeverity::Error,
                       QStringLiteral("Duplicate plugin identifier"),
@@ -1420,22 +1445,22 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
         }
     }
 
-    // Plugin dependency graph checks
+    // Plugin dependency graph checks (O(1) item lookup)
     for (const auto &[itemId, plugin] : pluginItems) {
-        auto itemIt = std::find_if(report.items.begin(), report.items.end(),
-            [&itemId](const CompatibilityItemReport &i) { return i.id == itemId; });
-        if (itemIt == report.items.end()) continue;
+        const int itemIdx = itemIndexById.value(itemId, -1);
+        if (itemIdx < 0) continue;
+        auto &item = report.items[itemIdx];
         for (const auto &dep : pluginDependencies(plugin)) {
             const QString targetNorm = pluginIdentity(dep.name);
             if (targetNorm.isEmpty()) continue;
             if (!pluginItemIdByNormName.contains(targetNorm)) {
-                pushIssue(*itemIt, &report,
+                pushIssue(item, &report,
                           dep.optional ? QStringLiteral("DEP_OPTIONAL_MISSING") : QStringLiteral("DEP_MISSING"),
                           dep.optional ? IssueSeverity::Notice : IssueSeverity::Critical,
                           dep.optional ? QStringLiteral("Optional plugin dependency not installed")
                                        : QStringLiteral("Missing required plugin dependency"),
                           QStringLiteral("Plugin '%1' declares %2 dependency '%3'.")
-                              .arg(itemIt->name, dep.optional ? QStringLiteral("optional") : QStringLiteral("required"), dep.name),
+                              .arg(item.name, dep.optional ? QStringLiteral("optional") : QStringLiteral("required"), dep.name),
                           plugin.path, QStringLiteral("dependencies"),
                           dep.constraint.isEmpty() ? dep.name : QStringLiteral("%1 %2").arg(dep.name, dep.constraint),
                           QStringLiteral("not installed"),
@@ -1447,7 +1472,7 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
             const QString targetId = pluginItemIdByNormName.value(targetNorm);
             depAdj[itemId].append(targetId);
             if (!dep.constraint.isEmpty() && !satisfiesConstraint(pluginVerByNormName.value(targetNorm), dep.constraint)) {
-                pushIssue(*itemIt, &report, QStringLiteral("DEP_VERSION_MISMATCH"), IssueSeverity::Error,
+                pushIssue(item, &report, QStringLiteral("DEP_VERSION_MISMATCH"), IssueSeverity::Error,
                           QStringLiteral("Plugin dependency version mismatch"),
                           QStringLiteral("Installed version of '%1' does not satisfy constraint '%2'.").arg(dep.name, dep.constraint),
                           plugin.path, QStringLiteral("dependencies"),
@@ -1469,20 +1494,20 @@ CompatibilityReport scanServerBlocking(const ServerDefinition &server,
     }
     for (const auto &cycle : cycles) {
         QStringList displayNames;
+        displayNames.reserve(cycle.size());
         for (const QString &id : cycle) {
-            const auto it = std::find_if(report.items.cbegin(), report.items.cend(),
-                [&id](const CompatibilityItemReport &i) { return i.id == id; });
-            displayNames.append(it != report.items.cend() ? it->name : id);
+            const int idx = itemIndexById.value(id, -1);
+            displayNames.append(idx >= 0 ? report.items[idx].name : id);
         }
         const QString cycleText = displayNames.join(QStringLiteral(" → "));
         for (const QString &id : cycle) {
-            const auto it = std::find_if(report.items.begin(), report.items.end(),
-                [&id](const CompatibilityItemReport &i) { return i.id == id; });
-            if (it == report.items.end()) continue;
-            pushIssue(*it, &report, QStringLiteral("DEP_CYCLE"), IssueSeverity::Error,
+            const int idx = itemIndexById.value(id, -1);
+            if (idx < 0) continue;
+            auto &item = report.items[idx];
+            pushIssue(item, &report, QStringLiteral("DEP_CYCLE"), IssueSeverity::Error,
                       QStringLiteral("Circular dependency detected"),
                       QStringLiteral("Items form a circular dependency loop: %1").arg(cycleText),
-                      it->path, QStringLiteral("dependencies"),
+                      item.path, QStringLiteral("dependencies"),
                       QStringLiteral("Acyclic dependency graph"), cycleText,
                       QStringLiteral("Loader may fail to determine a valid initialization order."),
                       QStringLiteral("Break the circular dependency between these packages."));
@@ -1579,6 +1604,16 @@ void CompatibilityService::clearServer(const QString &serverId)
     if (activeServerId_ == serverId && scanning_)
         cancelScan();
     reports_.remove(serverId);
+}
+
+void clearCacheForTesting()
+{
+    content::clearManifestCache();
+}
+
+std::pair<quint64, quint64> cacheStatsForTesting()
+{
+    return content::manifestCacheStats();
 }
 
 } // namespace content::compat

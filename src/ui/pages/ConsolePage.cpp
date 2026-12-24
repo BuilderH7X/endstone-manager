@@ -610,7 +610,6 @@ void ConsolePage::updateStatus()
         else if (state == ServerProcess::State::Crashed || state == ServerProcess::State::Error)
             stateBadge_->setBadge(server_->status(), NoticeTone::Error);
         else stateBadge_->setBadge(server_ ? server_->status() : tr("Offline"), NoticeTone::Muted);
-        stateBadge_->setAppearance(theme_);
     }
 }
 
@@ -641,6 +640,7 @@ void ConsolePage::reloadPreferences()
         font.setPixelSize(qBound(design::typography::minConsoleSize, preferences_.fontSize, design::typography::maxConsoleSize));
     }
     delegate_->consoleFont = font;
+    delegate_->clearStyleCache();
     command_->setFont(font);
     output_->setUniformItemSizes(!preferences_.wrap);
     output_->doItemsLayout();

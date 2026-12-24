@@ -173,6 +173,9 @@ CompatibilityItemReport scanArchiveFile(const QString &archivePath,
                                         const ScanLimits &limits = {},
                                         const std::atomic_bool *cancel = nullptr);
 
+void clearCacheForTesting();
+std::pair<quint64, quint64> cacheStatsForTesting();
+
 /**
  * @brief Asynchronous, cancellable compatibility scanner with stale-result rejection.
  *

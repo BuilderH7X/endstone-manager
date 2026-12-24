@@ -33,6 +33,7 @@ public:
     void setServer(ServerProcess *server);
     void activity(const QString &text, NoticeTone tone = NoticeTone::Info, const QString &category = {});
     void setMaintenanceSummary(const QString &text);
+    void setBackupReadiness(const QString &badgeText, NoticeTone tone, const QString &toolTip = {});
     void setExternalAlerts(const QVector<DashboardAlertItem> &items);
 
     std::function<void()> forceStopRequested;
@@ -48,6 +49,7 @@ public:
     std::function<void()> filesRequested;
     std::function<void()> companionRequested;
     std::function<void()> networkDoctorRequested;
+    std::function<void()> healthReportRequested;
     std::function<void(const QString &)> notify;
     std::function<void(const QString &)> configureAlerts;
 
@@ -55,6 +57,7 @@ public:
     void resetLayoutPreferences();
 
 protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
@@ -90,6 +93,8 @@ private:
     QWidget *scrollContent_ = nullptr;
     ArtworkBackdrop *hero_ = nullptr;
     StatusBadge *freshnessBadge_ = nullptr;
+    StatusBadge *backupBadge_ = nullptr;
+    ActionButton *healthReportBtn_ = nullptr;
     QLabel *serverIcon_ = nullptr;
     QFrame *serverCard_ = nullptr;
     QLabel *name_ = nullptr, *address_ = nullptr, *versions_ = nullptr;
@@ -145,6 +150,8 @@ private:
     bool exporting_ = false;
     bool lastLagWarning_ = false;
     bool noServerRendered_ = false;
+    QColor lastStatusColor_;
+    QString lastServerIconKey_;
     QString lastEmptyGraphKey_;
     std::array<ActionButton *, 5> actions_{};
     PerformanceGraph *graph_ = nullptr;

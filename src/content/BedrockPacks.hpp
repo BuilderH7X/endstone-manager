@@ -63,4 +63,6 @@ QString installPacks(const ServerDefinition &server, const PackImport &source, c
 QString removePack(const ServerDefinition &server, const Pack &pack);
 QString activatePack(WorldPacks &world, const Pack &pack, const QList<Pack> &available, bool dependencies);
 bool hasPack(const QJsonArray &entries, const Pack &pack);
+void clearManifestCache();
+std::pair<quint64, quint64> manifestCacheStats();
 }

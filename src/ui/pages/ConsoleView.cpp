@@ -87,6 +87,8 @@ QString ConsoleDelegate::prefix(const LogEntry &entry, int &timeLength) const
 }
 
 namespace {
+constexpr std::size_t kStyleCacheLimit = 512;
+
 int layoutLines(QTextLayout &layout, int width, bool wrap)
 {
     QTextOption options;
@@ -107,14 +109,54 @@ int layoutLines(QTextLayout &layout, int width, bool wrap)
 }
 }
 
+void ConsoleDelegate::clearStyleCache() const
+{
+    styleLru_.clear();
+    styleIndex_.clear();
+    cachedFontHeight_ = -1;
+}
+
+const StyledLog &ConsoleDelegate::cachedStyled(const LogEntry &entry, bool ansi, bool minecraft) const
+{
+    const StyleCacheKey key{entry.sequence, ansi, minecraft};
+    const quint64 lookup = entry.sequence ^ (ansi ? 0x9e3779b97f4a7c15ULL : 0ULL) ^ (minecraft ? 0xbf58476d1ce4e5b9ULL : 0ULL);
+    auto it = styleIndex_.find(lookup);
+    if (it != styleIndex_.end() && it.value()->key == key) {
+        styleLru_.splice(styleLru_.begin(), styleLru_, it.value());
+        return styleLru_.front().styled;
+    }
+    if (it != styleIndex_.end()) {
+        styleLru_.erase(it.value());
+        styleIndex_.erase(it);
+    }
+    if (styleLru_.size() >= kStyleCacheLimit) {
+        const auto &back = styleLru_.back().key;
+        const quint64 backLookup = back.sequence ^ (back.ansi ? 0x9e3779b97f4a7c15ULL : 0ULL) ^ (back.minecraft ? 0xbf58476d1ce4e5b9ULL : 0ULL);
+        styleIndex_.remove(backLookup);
+        styleLru_.pop_back();
+    }
+    styleLru_.push_front(CachedStyledLog{key, terminalText(QStringView(entry.raw).left(2048), ansi, minecraft)});
+    styleIndex_.insert(lookup, styleLru_.begin());
+    return styleLru_.front().styled;
+}
+
+int ConsoleDelegate::cachedFontHeight() const
+{
+    if (cachedFontHeight_ < 0 || cachedFont_ != consoleFont) {
+        cachedFont_ = consoleFont;
+        cachedFontHeight_ = QFontMetrics(consoleFont).height();
+    }
+    return cachedFontHeight_;
+}
+
 QSize ConsoleDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-    const int height = QFontMetrics(consoleFont).height() + preferences.lineSpacing;
+    const int height = cachedFontHeight() + preferences.lineSpacing;
     const auto entry = static_cast<const ConsoleModel *>(index.model())->at(index.row());
     if (!entry || !preferences.wrap)
         return {qMax(1, option.rect.width()), height};
     int time = 0;
-    const auto clean = terminalText(QStringView(entry->raw).left(2048), false, preferences.minecraft).text;
+    const auto &clean = cachedStyled(*entry, false, preferences.minecraft).text;
     QTextLayout layout(prefix(*entry, time) + clean, consoleFont);
     const auto *view = qobject_cast<const QListView *>(parent());
     const int width = view ? view->viewport()->width() : option.rect.width();
@@ -133,7 +175,7 @@ void ConsoleDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         painter->fillRect(option.rect, theme.selection);
     else if (index.row() % 2)
         painter->fillRect(option.rect, QColor(theme.text.red(), theme.text.green(), theme.text.blue(), 4));
-    const auto styled = terminalText(QStringView(entry->raw).left(2048), preferences.ansi, preferences.minecraft);
+    const auto &styled = cachedStyled(*entry, preferences.ansi, preferences.minecraft);
     int timeLength = 0;
     const auto lead = prefix(*entry, timeLength);
     const int leadLength = static_cast<int>(lead.size());

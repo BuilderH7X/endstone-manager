@@ -1,6 +1,7 @@
 #include "ui/MainWindow.hpp"
 #include "ipc/CompanionConnection.hpp"
 #include "services/SelfUpdater.hpp"
+#include "services/ServerHealthSnapshot.hpp"
 #include "services/UpdateEngine.hpp"
 #include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/DialogTransition.hpp"
@@ -10,6 +11,7 @@
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/themes/TypographyManager.hpp"
 #include "ui/components/Artwork.hpp"
+#include "ui/components/CommandPalette.hpp"
 #include "ui/components/ControlFeedback.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/NotificationCenter.hpp"
@@ -178,6 +180,9 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     connect(mute, &QShortcut::activated, [this] { if (sounds_) sounds_->toggleMute(); });
     auto *prefsShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+,")), this);
     connect(prefsShortcut, &QShortcut::activated, this, [this] { openApplicationSettings(); });
+    auto *paletteShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+K")), this);
+    paletteShortcut->setObjectName(QStringLiteral("commandPaletteShortcut"));
+    connect(paletteShortcut, &QShortcut::activated, this, &MainWindow::openCommandPalette);
     for (int i = 0; i < static_cast<int>(Page::Count); ++i) {
         const Page target = static_cast<Page>(i);
         auto *navShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(i + 1)), this);
@@ -288,6 +293,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
 
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
         if (dashboard_) dashboard_->setServer(manager_.active());
+        updateDashboardBackupReadiness();
         observeCompanion();
         updateStatus();
     });
@@ -300,7 +306,10 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
             QTimer::singleShot(0, this, &QWidget::close);
     });
     connect(&manager_, &ServerManager::message, this, &MainWindow::showToast);
-    connect(&maintenance_, &Maintenance::changed, this, &MainWindow::updateStatus);
+    connect(&maintenance_, &Maintenance::changed, this, [this] {
+        updateStatus();
+        updateDashboardBackupReadiness();
+    });
     connect(&maintenance_, &Maintenance::operationFeedback, this, [this](const QString &id, const QString &action,
                                                                         bool started, bool succeeded) {
         if (!manager_.active() || manager_.active()->definition().id != id) return;
@@ -571,8 +580,10 @@ QWidget *MainWindow::makePage(Page page)
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->open();
         };
+        dashboard_->healthReportRequested = [this] { openHealthReport(); };
         dashboard_->setServer(manager_.active());
         dashboard_->setAppearance(theme_, animationsEnabled());
+        updateDashboardBackupReadiness();
         scroll->setWidget(dashboard_);
         return scroll;
     }
@@ -1461,4 +1472,119 @@ void MainWindow::syncDashboardAlerts()
             break;
     }
     dashboard_->setExternalAlerts(out);
+}
+
+void MainWindow::updateDashboardBackupReadiness()
+{
+    if (!dashboard_)
+        return;
+    const auto *active = manager_.active();
+    if (!active) {
+        dashboard_->setBackupReadiness(tr("Backups: —"), NoticeTone::Muted, tr("Select a server to view backup readiness"));
+        return;
+    }
+    const QString repoDir = maintenance_.repository(active->definition().id);
+    const auto summary = health::summarizeBackupReadiness(repoDir, active->definition().id);
+    NoticeTone tone = NoticeTone::Muted;
+    switch (summary.state) {
+    case health::BackupReadinessState::Fresh:              tone = NoticeTone::Accent; break;
+    case health::BackupReadinessState::Aging:              tone = NoticeTone::Warning; break;
+    case health::BackupReadinessState::Stale:              tone = NoticeTone::Error; break;
+    case health::BackupReadinessState::VerificationFailed: tone = NoticeTone::Error; break;
+    case health::BackupReadinessState::Missing:            tone = NoticeTone::Warning; break;
+    case health::BackupReadinessState::Unavailable:        tone = NoticeTone::Muted; break;
+    }
+    dashboard_->setBackupReadiness(tr("Backups: %1").arg(summary.label()), tone,
+                                   summary.detail() + QStringLiteral("\n") + tr("Click to open Worlds & Backups"));
+}
+
+void MainWindow::openHealthReport()
+{
+    auto *active = manager_.active();
+    const QString repoDir = active ? maintenance_.repository(active->definition().id) : QString{};
+    const auto snapshot = health::buildServerHealthSnapshot(
+        active, monitoring_, &notifications_, nullptr, repoDir);
+    health::showServerHealthReportDialog(this, snapshot, theme_, animationsEnabled(), [this] {
+        navigate(Page::Worlds, QStringLiteral("backups"));
+    });
+}
+
+void MainWindow::openCommandPalette()
+{
+    if (!commandPalette_) {
+        commandPalette_ = new CommandPalette(this);
+    }
+    commandPalette_->setAppearance(theme_, animationsEnabled());
+
+    QVector<PaletteCommand> cmds;
+    const auto addNav = [&](const QString &id, const QString &title, Page page, const QString &section, const QString &keywords, const QString &shortcut = {}) {
+        cmds.push_back({id, title, tr("Go to"), shortcut, keywords, [this, page, section] {
+            navigate(page, section);
+        }});
+    };
+    addNav(QStringLiteral("nav:dashboard"), tr("Dashboard"), Page::Dashboard, {}, QStringLiteral("home overview status kpi"), QStringLiteral("Ctrl+1"));
+    addNav(QStringLiteral("nav:servers"), tr("Servers"), Page::Servers, {}, QStringLiteral("create import manage list"), QStringLiteral("Ctrl+2"));
+    addNav(QStringLiteral("nav:console"), tr("Console"), Page::Console, {}, QStringLiteral("logs terminal command"), QStringLiteral("Ctrl+3"));
+    addNav(QStringLiteral("nav:players"), tr("Players"), Page::Players, {}, QStringLiteral("roster allowlist bans"), QStringLiteral("Ctrl+4"));
+    addNav(QStringLiteral("nav:performance"), tr("Performance"), Page::Performance, QStringLiteral("overview"), QStringLiteral("tps mspt cpu memory lag"), QStringLiteral("Ctrl+5"));
+    addNav(QStringLiteral("nav:content"), tr("Content & Add-ons"), Page::Content, QStringLiteral("plugins"), QStringLiteral("plugins mods packs"), QStringLiteral("Ctrl+6"));
+    addNav(QStringLiteral("nav:compat"), tr("Compatibility Check"), Page::Content, QStringLiteral("compatibility"), QStringLiteral("scan conflicts dependencies"));
+    addNav(QStringLiteral("nav:config"), tr("Configuration"), Page::Configuration, QStringLiteral("general"), QStringLiteral("properties settings gamerules"), QStringLiteral("Ctrl+7"));
+    addNav(QStringLiteral("nav:worlds"), tr("Worlds & Backups"), Page::Worlds, QStringLiteral("worlds"), QStringLiteral("backups restore scheduler"), QStringLiteral("Ctrl+8"));
+    addNav(QStringLiteral("nav:backups"), tr("Backups"), Page::Worlds, QStringLiteral("backups"), QStringLiteral("snapshot verify restore"));
+
+    for (const auto *srv : manager_.servers()) {
+        const auto def = srv->definition();
+        cmds.push_back({
+            QStringLiteral("srv:%1").arg(def.id),
+            tr("Switch to %1").arg(def.name),
+            tr("Server"),
+            {},
+            def.addressWithPort() + QLatin1Char(' ') + srv->status(),
+            [this, id = def.id] {
+                if (configWorkspace_ && configWorkspace_->hasUnsavedChanges() && !configWorkspace_->confirmBeforeClose(this))
+                    return;
+                manager_.select(id);
+            }
+        });
+    }
+
+    if (auto *active = manager_.active()) {
+        if (active->canStart()) {
+            cmds.push_back({QStringLiteral("act:start"), tr("Start %1").arg(active->definition().name), tr("Action"), {}, QStringLiteral("run boot"), [this] {
+                if (auto *s = manager_.active()) s->start();
+            }});
+        }
+        if (active->canStop()) {
+            cmds.push_back({QStringLiteral("act:stop"), tr("Stop %1").arg(active->definition().name), tr("Action"), {}, QStringLiteral("shutdown halt"), [this] {
+                if (auto *s = manager_.active()) s->stop();
+            }});
+        }
+        if (active->canRestart()) {
+            cmds.push_back({QStringLiteral("act:restart"), tr("Restart %1").arg(active->definition().name), tr("Action"), {}, QStringLiteral("reboot"), [this] {
+                if (auto *s = manager_.active()) s->restart();
+            }});
+        }
+    }
+
+    cmds.push_back({QStringLiteral("act:health"), tr("Open Server Health Report"), tr("Action"), {}, QStringLiteral("diagnostics score backup export markdown json"), [this] {
+        openHealthReport();
+    }});
+    cmds.push_back({QStringLiteral("act:diagnostics"), tr("Open Diagnostics Center"), tr("Action"), QStringLiteral("F12"), QStringLiteral("logs trace bundle errors"), [this] {
+        openDiagnostics();
+    }});
+    cmds.push_back({QStringLiteral("act:theme"), light_ ? tr("Switch to Dark Theme") : tr("Switch to Light Theme"), tr("Appearance"), {}, QStringLiteral("dark light mode color"), [this] {
+        light_ = !light_;
+        settings_.setValue(QStringLiteral("appearance/light"), light_);
+        applyAppearance();
+    }});
+    cmds.push_back({QStringLiteral("act:settings"), tr("Open Application Settings"), tr("Settings"), QStringLiteral("Ctrl+,"), QStringLiteral("preferences audio motion fonts updates"), [this] {
+        openApplicationSettings();
+    }});
+    cmds.push_back({QStringLiteral("act:mute"), tr("Toggle Audio Mute"), tr("Audio"), QStringLiteral("Ctrl+Shift+M"), QStringLiteral("sound mute unmute"), [this] {
+        if (sounds_) sounds_->toggleMute();
+    }});
+
+    commandPalette_->setCommands(std::move(cmds));
+    commandPalette_->openCentered();
 }

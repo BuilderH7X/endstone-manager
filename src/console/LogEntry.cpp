@@ -1,7 +1,6 @@
 #include "console/LogEntry.hpp"
 
 #include <QRegularExpression>
-#include <QMap>
 #include <QStringList>
 #include <array>
 
@@ -114,8 +113,56 @@ QString categoryName(LogCategory category)
     return names[static_cast<int>(category)];
 }
 
+QColor bedrockMaterialColor(QChar code)
+{
+    switch (code.unicode()) {
+    case 'g': return QColor(0xdd, 0xd6, 0x05);
+    case 'h': return QColor(0xe3, 0xd4, 0xd1);
+    case 'i': return QColor(0xce, 0xca, 0xca);
+    case 'j': return QColor(0x44, 0x3a, 0x3b);
+    case 'm': return QColor(0x97, 0x16, 0x07);
+    case 'n': return QColor(0xb4, 0x68, 0x4d);
+    case 'p': return QColor(0xde, 0xb1, 0x2d);
+    case 'q': return QColor(0x47, 0xa0, 0x36);
+    case 's': return QColor(0x2c, 0xba, 0xa8);
+    case 't': return QColor(0x21, 0x49, 0x7b);
+    case 'u': return QColor(0x9a, 0x5c, 0xc6);
+    case 'v': return QColor(0xeb, 0x71, 0x14);
+    default: return {};
+    }
+}
+
+int hexNibble(QChar ch)
+{
+    const auto u = ch.unicode();
+    if (u >= '0' && u <= '9') return u - '0';
+    if (u >= 'a' && u <= 'f') return 10 + (u - 'a');
+    return -1;
+}
+
+bool needsTerminalParse(QStringView source, bool minecraft)
+{
+    const auto *data = source.data();
+    const auto len = source.size();
+    for (qsizetype i = 0; i < len; ++i) {
+        const auto v = data[i].unicode();
+        if (v < 0x20) {
+            if (v != '\t') return true;
+        } else if (v >= 0x7f && v <= 0x9f) {
+            return true;
+        } else if (minecraft && v == 0xa7) {
+            return true;
+        } else if ((v >= 0x202a && v <= 0x202e) || (v >= 0x2066 && v <= 0x2069)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 StyledLog terminalText(QStringView source, bool ansi, bool minecraft)
 {
+    if (!needsTerminalParse(source, minecraft))
+        return {source.toString(), {}};
     StyledLog result;
     result.text.reserve(source.size());
     LogStyle style;
@@ -139,22 +186,26 @@ StyledLog terminalText(QStringView source, bool ansi, bool minecraft)
         }
         if (minecraft && ch == QChar(0xa7) && i + 1 < source.size()) {
             const QChar code = source[i + 1].toLower();
-            const auto index = QStringView(u"0123456789abcdef").indexOf(code);
+            const int index = hexNibble(code);
             // Bedrock uses m and n as colors. Java-only decoration codes are not assumed.
-            if (index >= 0 || QStringView(u"ghijklmnopqrstuv").contains(code)) {
+            if (index >= 0) {
                 finishRun();
-                if (index >= 0) style.foreground = minecraftColors[index];
-                else if (code == 'l') style.bold = true;
+                style.foreground = minecraftColors[index];
+                i += 2;
+                continue;
+            }
+            if (code == 'l' || code == 'o' || code == 'r') {
+                finishRun();
+                if (code == 'l') style.bold = true;
                 else if (code == 'o') style.italic = true;
-                else if (code == 'r') style = {};
-                else {
-                    static const QMap<QChar, QColor> material{
-                        {'g', "#ddd605"}, {'h', "#e3d4d1"}, {'i', "#cecaca"}, {'j', "#443a3b"},
-                        {'m', "#971607"}, {'n', "#b4684d"}, {'p', "#deb12d"}, {'q', "#47a036"},
-                        {'s', "#2cbaa8"}, {'t', "#21497b"}, {'u', "#9a5cc6"}, {'v', "#eb7114"}};
-                    if (material.contains(code))
-                        style.foreground = material.value(code);
-                }
+                else style = {};
+                i += 2;
+                continue;
+            }
+            const QColor mat = bedrockMaterialColor(code);
+            if (mat.isValid()) {
+                finishRun();
+                style.foreground = mat;
                 i += 2;
                 continue;
             }
@@ -190,31 +241,43 @@ LogEntry parseLog(quint64 sequence, quint64 session, const QString &serverId,
         static const QRegularExpression prefix(QStringLiteral(
             R"(^\[(?:[\d./: -]+\s+)?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|CRITICAL)\]\s*:?\s*)"),
             QRegularExpression::CaseInsensitiveOption);
-        const auto header = prefix.match(log.message);
-        const auto token = header.captured(1).toUpper();
-        if (token == "TRACE") log.level = LogLevel::Trace;
-        else if (token == "DEBUG") log.level = LogLevel::Debug;
-        else if (token == "INFO") log.level = LogLevel::Info;
-        else if (token.startsWith("WARN")) log.level = LogLevel::Warning;
-        else if (token == "ERROR") log.level = LogLevel::Error;
-        else if (token == "FATAL" || token == "CRITICAL") log.level = LogLevel::Fatal;
+        const bool startsWithBracket = log.message.startsWith(QLatin1Char('['));
+        const auto header = startsWithBracket ? prefix.match(log.message) : QRegularExpressionMatch{};
+        if (header.hasMatch()) {
+            const auto token = header.captured(1).toUpper();
+            if (token == "TRACE") log.level = LogLevel::Trace;
+            else if (token == "DEBUG") log.level = LogLevel::Debug;
+            else if (token == "INFO") log.level = LogLevel::Info;
+            else if (token.startsWith("WARN")) log.level = LogLevel::Warning;
+            else if (token == "ERROR") log.level = LogLevel::Error;
+            else if (token == "FATAL" || token == "CRITICAL") log.level = LogLevel::Fatal;
+        }
         if (source == "ERR") log.category = LogCategory::StandardError;
         if (log.message.contains("Endstone version:") || log.message.contains("[Endstone]"))
             log.category = LogCategory::Endstone;
-        static const QRegularExpression chat(QStringLiteral(R"(^<([^<>\r\n]{1,48})>\s+)"));
-        static const QRegularExpression player(QStringLiteral(R"(^Player (?:connected|disconnected):\s*([^,]{1,64}))"));
-        static const QRegularExpression plugin(QStringLiteral(R"(^\[([A-Za-z0-9_.-]{1,48})\]\s+)"));
-        const auto payload = QStringView(log.message).sliced(qMax(qsizetype(0), header.capturedEnd()));
-        if (const auto match = chat.matchView(payload); match.hasMatch()) {
-            log.category = LogCategory::Chat;
-            log.player = match.captured(1);
-        } else if (const auto match = player.matchView(payload); match.hasMatch()) {
-            log.category = LogCategory::Player;
-            log.player = match.captured(1).trimmed();
-        } else if (const auto match = plugin.matchView(payload);
-                   match.hasMatch() && match.captured(1) != "Endstone" && header.hasMatch()) {
-            log.category = LogCategory::Plugin;
-            log.plugin = match.captured(1);
+        const auto payload = QStringView(log.message).sliced(header.hasMatch() ? header.capturedEnd() : qsizetype(0));
+        if (!payload.isEmpty()) {
+            const QChar first = payload.front();
+            if (first == QLatin1Char('<')) {
+                static const QRegularExpression chat(QStringLiteral(R"(^<([^<>\r\n]{1,48})>\s+)"));
+                if (const auto match = chat.matchView(payload); match.hasMatch()) {
+                    log.category = LogCategory::Chat;
+                    log.player = match.captured(1);
+                }
+            } else if (first == QLatin1Char('P') && payload.startsWith(QLatin1String("Player "))) {
+                static const QRegularExpression player(QStringLiteral(R"(^Player (?:connected|disconnected):\s*([^,]{1,64}))"));
+                if (const auto match = player.matchView(payload); match.hasMatch()) {
+                    log.category = LogCategory::Player;
+                    log.player = match.captured(1).trimmed();
+                }
+            } else if (first == QLatin1Char('[') && header.hasMatch()) {
+                static const QRegularExpression plugin(QStringLiteral(R"(^\[([A-Za-z0-9_.-]{1,48})\]\s+)"));
+                if (const auto match = plugin.matchView(payload);
+                    match.hasMatch() && match.captured(1) != "Endstone") {
+                    log.category = LogCategory::Plugin;
+                    log.plugin = match.captured(1);
+                }
+            }
         }
     }
     return log;

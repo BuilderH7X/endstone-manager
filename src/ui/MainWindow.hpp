@@ -15,6 +15,7 @@
 #include <array>
 
 class ActionButton;
+class CommandPalette;
 class ConfigurationWorkspace;
 class ConsolePage;
 class ContentWorkspace;
@@ -80,6 +81,7 @@ private:
     friend int runPhase29ModernizationStage6(const QStringList &arguments);
     friend int runPhase30ModernizationStage7(const QStringList &arguments);
     friend int runPhase31ModernizationStage8(const QStringList &arguments);
+    friend int runPhase32ModernizationStage9(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();
@@ -91,6 +93,9 @@ private:
     void lifecycleFeedback(ServerProcess::State state);
     void observeCompanion();
     void openDiagnostics();
+    void openHealthReport();
+    void openCommandPalette();
+    void updateDashboardBackupReadiness();
     void checkForManagerUpdates();
     bool confirmApplicationExit();
     void openApplicationSettings(const QString &initialTab = {});
@@ -150,6 +155,7 @@ private:
     QPointer<SoundSettingsPage> soundSettingsPage_;
     NotificationBellButton *notificationBell_ = nullptr;
     NotificationCenter *notificationCenter_ = nullptr;
+    QPointer<CommandPalette> commandPalette_;
     SectionTabs *settingsTabs_ = nullptr;
     updates::UpdateEngine *startupUpdates_ = nullptr;
     QString startupCheckBannerVersion_;

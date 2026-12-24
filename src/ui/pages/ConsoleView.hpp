@@ -5,8 +5,10 @@
 #include "ui/themes/Theme.hpp"
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QStyledItemDelegate>
 #include <deque>
+#include <list>
 
 class ConsoleModel final : public QAbstractListModel {
 public:
@@ -29,12 +31,39 @@ public:
     explicit ConsoleDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+    void clearStyleCache() const;
     ConsolePreferences preferences;
     Theme theme = Theme::make(false);
     LogQuery query;
     QFont consoleFont;
 
 private:
+    struct StyleCacheKey {
+        quint64 sequence = 0;
+        bool ansi = false;
+        bool minecraft = false;
+        bool operator==(const StyleCacheKey &o) const
+        {
+            return sequence == o.sequence && ansi == o.ansi && minecraft == o.minecraft;
+        }
+    };
+    struct StyleCacheHash {
+        std::size_t operator()(const StyleCacheKey &k) const noexcept
+        {
+            return std::size_t(k.sequence * 1315423911ULL) ^ (std::size_t(k.ansi) << 1) ^ std::size_t(k.minecraft);
+        }
+    };
+    struct CachedStyledLog {
+        StyleCacheKey key;
+        StyledLog styled;
+    };
+    const StyledLog &cachedStyled(const LogEntry &entry, bool ansi, bool minecraft) const;
+    int cachedFontHeight() const;
     QColor levelColor(LogLevel level, LogCategory category) const;
     QString prefix(const LogEntry &entry, int &timeLength) const;
+
+    mutable std::list<CachedStyledLog> styleLru_;
+    mutable QHash<quint64, std::list<CachedStyledLog>::iterator> styleIndex_;
+    mutable QFont cachedFont_;
+    mutable int cachedFontHeight_ = -1;
 };

@@ -182,13 +182,17 @@ void DashboardKpiCard::setTone(NoticeTone tone)
 
 void DashboardKpiCard::setValue(const QString &value, const QString &toolTip)
 {
+    if (lastValue_ == value && value_ && value_->toolTip() == toolTip)
+        return;
     const bool changed = !lastValue_.isEmpty() && lastValue_ != value;
     lastValue_ = value;
     if (value_) {
-        value_->setText(value);
-        value_->setToolTip(toolTip);
+        if (value_->text() != value)
+            value_->setText(value);
+        if (value_->toolTip() != toolTip)
+            value_->setToolTip(toolTip);
     }
-    if (!toolTip.isEmpty())
+    if (!toolTip.isEmpty() && this->toolTip() != toolTip)
         setToolTip(toolTip);
     if (changed)
         pulseValueChange();
@@ -207,16 +211,20 @@ void DashboardKpiCard::setProgress(std::optional<double> ratio01, const QColor &
     auto *bar = static_cast<MiniProgressBar *>(progressTrack_);
     if (!bar) return;
     if (!ratio01) {
+        if (!hasProgress_) return;
         hasProgress_ = false;
         bar->hide();
         AnimationEngine::instance().cancel(this, QStringLiteral("kpiProgress"));
         return;
     }
-    hasProgress_ = true;
     const double target = std::clamp(*ratio01, 0.0, 1.0);
-    progressColor_ = fillColor.isValid() ? fillColor : accentForTone();
+    const QColor desiredColor = fillColor.isValid() ? fillColor : accentForTone();
+    if (hasProgress_ && qAbs(progress_ - target) < 0.001 && progressColor_ == desiredColor && !bar->isHidden())
+        return;
+    hasProgress_ = true;
+    progressColor_ = desiredColor;
     bar->setStyle(theme_.border, progressColor_);
-    bar->show();
+    if (bar->isHidden()) bar->show();
     if (animated_ && isVisible() && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::ChartOrCounter)) {
         AnimationEngine::instance().animateScalar(
             this, QStringLiteral("kpiProgress"), progress_, target,
@@ -454,12 +462,18 @@ void DashboardAlertList::setHeaderBadge(const QString &text, NoticeTone tone)
 void DashboardAlertList::setStatusFooter(const QString &statusText, const QString &maintenanceText)
 {
     if (statusFooter_) {
-        statusFooter_->setText(statusText);
-        statusFooter_->setVisible(!statusText.isEmpty());
+        if (statusFooter_->text() != statusText)
+            statusFooter_->setText(statusText);
+        const bool show = !statusText.isEmpty();
+        if (statusFooter_->isVisible() != show)
+            statusFooter_->setVisible(show);
     }
     if (maintenanceFooter_) {
-        maintenanceFooter_->setText(maintenanceText);
-        maintenanceFooter_->setVisible(!maintenanceText.isEmpty());
+        if (maintenanceFooter_->text() != maintenanceText)
+            maintenanceFooter_->setText(maintenanceText);
+        const bool show = !maintenanceText.isEmpty();
+        if (maintenanceFooter_->isVisible() != show)
+            maintenanceFooter_->setVisible(show);
     }
 }
 
@@ -635,8 +649,11 @@ void DashboardPlayerRoster::setRoster(const QString &badgeText, NoticeTone badge
 {
     if (countBadge_) countBadge_->setBadge(badgeText, badgeTone);
     if (summaryLabel_) {
-        summaryLabel_->setText(stateSummary);
-        summaryLabel_->setVisible(!stateSummary.isEmpty());
+        if (summaryLabel_->text() != stateSummary)
+            summaryLabel_->setText(stateSummary);
+        const bool show = !stateSummary.isEmpty();
+        if (summaryLabel_->isVisible() != show)
+            summaryLabel_->setVisible(show);
     }
 
     QString sig = QString::number(totalOnline) + QLatin1Char('|') + badgeText;

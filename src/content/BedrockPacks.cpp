@@ -7,16 +7,83 @@
 #include <QDateTime>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QRegularExpression>
 #include <QSet>
 #include <QUuid>
 #include <array>
 #include <algorithm>
+#include <list>
 
 namespace content {
 namespace {
 constexpr qint64 documentLimit = 2 * 1024 * 1024;
+constexpr std::size_t manifestCacheLimit = 512;
+
+struct ManifestCacheEntry {
+    QString key;
+    qint64 fileSize = -1;
+    qint64 mtimeNsOrMs = -1;
+    qint64 ctimeMs = -1;
+    Pack pack;
+};
+
+struct ManifestCacheState {
+    QMutex mutex;
+    std::list<ManifestCacheEntry> lru;
+    QHash<QString, std::list<ManifestCacheEntry>::iterator> index;
+    quint64 hits = 0;
+    quint64 misses = 0;
+};
+
+ManifestCacheState &manifestCache()
+{
+    static ManifestCacheState state;
+    return state;
+}
+
+Pack cacheLookupOrInsert(const QString &key, qint64 fileSize, qint64 mtimeMs, qint64 ctimeMs, bool *hit)
+{
+    auto &c = manifestCache();
+    QMutexLocker lock(&c.mutex);
+    auto it = c.index.find(key);
+    if (it != c.index.end()) {
+        const auto &e = *(it.value());
+        if (e.fileSize == fileSize && e.mtimeNsOrMs == mtimeMs && e.ctimeMs == ctimeMs) {
+            c.lru.splice(c.lru.begin(), c.lru, it.value());
+            ++c.hits;
+            *hit = true;
+            return c.lru.front().pack;
+        }
+        c.lru.erase(it.value());
+        c.index.erase(it);
+    }
+    ++c.misses;
+    *hit = false;
+    return {};
+}
+
+void cacheStore(const QString &key, qint64 fileSize, qint64 mtimeMs, qint64 ctimeMs, const Pack &pack)
+{
+    if (!pack.scripts.isEmpty())
+        return; // Script entries reference external .js files whose existence can change independently.
+    auto &c = manifestCache();
+    QMutexLocker lock(&c.mutex);
+    auto it = c.index.find(key);
+    if (it != c.index.end()) {
+        c.lru.erase(it.value());
+        c.index.erase(it);
+    }
+    if (c.lru.size() >= manifestCacheLimit) {
+        c.index.remove(c.lru.back().key);
+        c.lru.pop_back();
+    }
+    c.lru.push_front(ManifestCacheEntry{key, fileSize, mtimeMs, ctimeMs, pack});
+    c.index.insert(key, c.lru.begin());
+}
 struct Location { const char *folder; const char *references; PackKind kind; };
 constexpr std::array locations{Location{"behavior_packs", "world_behavior_packs.json", PackKind::Behavior},
                                Location{"resource_packs", "world_resource_packs.json", PackKind::Resource}};
@@ -204,8 +271,20 @@ Pack parseManifest(const QString &directory, const QString &engine)
         return pack;
     }
     const QFileInfo file(join(directory, "manifest.json"));
+    const qint64 fileSize = file.size();
+    const qint64 mtimeMs = file.lastModified().toMSecsSinceEpoch();
+    const qint64 ctimeMs = file.metadataChangeTime().toMSecsSinceEpoch();
+    const QString cacheKey = QDir::cleanPath(file.absoluteFilePath()) + QLatin1Char('|') + engine;
+    if (file.isFile()) {
+        bool hit = false;
+        Pack cached = cacheLookupOrInsert(cacheKey, fileSize, mtimeMs, ctimeMs, &hit);
+        if (hit) {
+            cached.path = directory;
+            return cached;
+        }
+    }
     pack.installed = file.birthTime().toMSecsSinceEpoch();
-    pack.bytes = file.size();
+    pack.bytes = fileSize;
     QJsonParseError error;
     const auto doc = QJsonDocument::fromJson(boundedRead(file.filePath(), documentLimit), &error);
     if (!doc.isObject()) {
@@ -288,6 +367,8 @@ Pack parseManifest(const QString &directory, const QString &engine)
         if (!dep.module.isEmpty()) checkScript(pack, dep, target);
         pack.dependencies.append(std::move(dep));
     }
+    if (file.isFile())
+        cacheStore(cacheKey, fileSize, mtimeMs, ctimeMs, pack);
     return pack;
 }
 
@@ -414,6 +495,23 @@ void analyzePacks(QList<Pack> &packs, const QList<Pack> &alreadyInstalled)
 bool hasPack(const QJsonArray &references, const Pack &pack)
 {
     return std::ranges::any_of(references, [&pack](const QJsonValue &value) { return manifestKey(value.toObject()) == pack.key(); });
+}
+
+void clearManifestCache()
+{
+    auto &c = manifestCache();
+    QMutexLocker lock(&c.mutex);
+    c.lru.clear();
+    c.index.clear();
+    c.hits = 0;
+    c.misses = 0;
+}
+
+std::pair<quint64, quint64> manifestCacheStats()
+{
+    auto &c = manifestCache();
+    QMutexLocker lock(&c.mutex);
+    return {c.hits, c.misses};
 }
 
 QString activatePack(WorldPacks &world, const Pack &pack, const QList<Pack> &available, bool dependencies)
