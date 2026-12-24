@@ -292,11 +292,17 @@ int runPhase19Stage2ContentRepair(const QString &screenshotDir)
             return failStage2("Case 10: net::redactCredentials failed to redact sensitive tokens.");
     }
 
-    // 11. ExtensionRegistry now exposes only the local Add-on Manager extension
+    // 11. ExtensionRegistry exposes MCPEDL, CurseForge Bedrock, and local Add-on Manager extensions (v1.5.0)
     {
         const auto all = extensions::ExtensionRegistry::allDescriptors();
-        if (all.size() != 1 || all.first().id != extensions::ExtensionId::AddonManager)
-            return failStage2("Case 11: expected only AddonManager in ExtensionRegistry after Stage 8 cleanup.");
+        bool hasMcpedl = false, hasCurseForge = false, hasAddonMgr = false;
+        for (const auto &d : all) {
+            if (d.id == extensions::ExtensionId::Mcpedl) hasMcpedl = true;
+            if (d.id == extensions::ExtensionId::CurseForge) hasCurseForge = true;
+            if (d.id == extensions::ExtensionId::AddonManager) hasAddonMgr = true;
+        }
+        if (all.size() != 3 || !hasMcpedl || !hasCurseForge || !hasAddonMgr)
+            return failStage2("Case 11: expected Mcpedl, CurseForge, and AddonManager in ExtensionRegistry (v1.5.0).");
     }
 
     // 12. Rapid local Content section switching with TopLevelWindowGuard

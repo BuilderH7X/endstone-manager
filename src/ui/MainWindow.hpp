@@ -83,6 +83,7 @@ private:
     friend int runPhase31ModernizationStage8(const QStringList &arguments);
     friend int runPhase32ModernizationStage9(const QStringList &arguments);
     friend int runPhase33ModernizationStage10(const QStringList &arguments);
+    friend int runPhase34ContentProviders(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();

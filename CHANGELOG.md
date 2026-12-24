@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0 — Community Add-On Portals (MCPEDL & CurseForge)
+
+- **MCPEDL Add-Ons Portal (`Content → MCPEDL`):** Original Apache-2.0 client for `https://api.mcpedl.com/api/submissions` with live search, sorting (`latest`, `popular`, `popular-week`, `popular-month`), quick-search chips, client-side category filtering (`All Add-Ons`, `Add-Ons`, `Texture Packs`, `Maps & Worlds`, `Scripts`), cached banner thumbnails with category/rating/download overlays, multi-file **Available Files** modal with **Install All Files**, legacy `edge.mcpedl.com` → `edge.forgecdn.net` HTTPS rewrite, and deduplicated **Load More Add-Ons** pagination.
+- **CurseForge Bedrock (`Content → CurseForge`):** Original Apache-2.0 CurseForge API v1 client (`gameId=78022`, `classId` `4984`/`6929`/`6913`/`6940`, skins/`.jar` excluded, `sortField=6` for TotalDownloads) with inline BYO `x-api-key` setup panel (`Test Connection`, `Save & Connect`, `Get API Key…`, `Disconnect`), `ENDSTONE_CURSEFORGE_API_KEY` env fallback, external-browser fallback for author-restricted downloads, `/v1/mods/{id}/files?pageSize=20` file picker, and remote pagination. No API keys are hardcoded or exported in diagnostics.
+- **Extension Manager & Store (`Content → Extensions`):** Redesigned responsive card grid managing MCPEDL, CurseForge Bedrock, and Add-on Manager & Import Center with dynamic tab visibility, health badges (`Active Tab`, `API Key Needed`, `Disabled`, `Available`), cache refresh, repair, sanitized diagnostics, and install/uninstall controls.
+- **Safety & Import Pipeline:** Strict HTTPS-only URL & redirect guards (blocking localhost, private IPs, userinfo, and fragments), bounded metadata/thumbnail/package caches and downloads, optional SHA-256 verification, running-server guard, confirmation dialog with optional world activation, `CompatibilityEngine::scanArchiveFile`, transactional `inspectImport`/`applyImport`, and `ProvenanceReceipt` recording.
+
+[v1.5.0 Release Notes](docs/release-notes.md)
+
 ## 1.4.0 — Modernization Release
 
 - **Design System, Typography & Animations (Stages 1, 3, 4, 6):** Unified semantic design tokens, Dark/Light theme synchronization, bundled SIL OFL fonts (`Inter`, `Manrope`, `Outfit`, `Noto Sans`, `Noto Sans Arabic`, `JetBrains Mono`), shared `AnimationEngine`/`MotionController` with reduced-motion support, and smooth sidebar/tab/control/dialog transitions.

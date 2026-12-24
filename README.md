@@ -17,7 +17,11 @@
 
 ![Endstone Manager v1.2.0 simplified workspace](docs/showcase/screenshots/simplicity-dashboard.png)
 
-## 1.4.0 — Modernization Release *(Current Release)*
+## 1.5.0 — Community Add-On Portals *(Current Release)*
+
+Endstone Manager v1.5.0 adds original Apache-2.0 **MCPEDL Add-Ons Portal** and **CurseForge Bedrock** (BYO personal API key) portals plus a redesigned **Extension Manager & Store** under **Content**, with live search, sorting, quick tags, category filters, cached thumbnails, multi-file pickers, remote pagination, static compatibility scanning, and transactional imports with provenance receipts. Protected Minecraft Marketplace bundles and DRM decryption remain excluded. [Download v1.5.0](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.5.0) · [Release notes](docs/release-notes.md)
+
+## 1.4.0 — Modernization Release
 
 Endstone Manager v1.4.0 delivers the completed 10-stage native C++20 / Qt 6 Widgets modernization: redesigned Dashboard & Backup Readiness, **Server Health Report** with sanitized export, lazy **`Ctrl+K` Command Palette**, **2.05×–2.37× faster** repeat compatibility scans, **20.5% faster** console rendering, typed Sound Effects, clean contributor extension boundary (legacy Marketplace removed), and an optional recommendation for the independent **EndKeep v0.7.0** plugin. [Download v1.4.0](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.4.0) · [Release notes](docs/release-notes.md) · [Stage 10 report](docs/modernization/stage10-report.md)
 

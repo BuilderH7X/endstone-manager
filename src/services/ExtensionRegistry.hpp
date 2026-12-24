@@ -3,16 +3,21 @@
 #include <QDateTime>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 namespace extensions {
 
 enum class ExtensionId {
+    Mcpedl,
+    CurseForge,
     AddonManager
 };
 
 enum class ExtensionHealth {
     Enabled,
     Disabled,
+    AuthRequired,
+    NotInstalled,
     Failed
 };
 
@@ -20,16 +25,20 @@ struct ExtensionDescriptor {
     ExtensionId id = ExtensionId::AddonManager;
     QString key;
     QString title;
+    QString author;
     QString iconName;
+    QString accentHex;
     QString summary;
     QString capabilitySummary;
-    QString targetSection; // "import"
+    QStringList tags;
+    QString targetSection; // "mcpedl", "curseforge", "import"
     QString version;
     bool defaultEnabled = true;
 };
 
 struct ExtensionRuntimeState {
     ExtensionId id = ExtensionId::AddonManager;
+    bool installed = true;
     bool enabled = true;
     ExtensionHealth health = ExtensionHealth::Enabled;
     QString badgeText;
@@ -43,6 +52,8 @@ public:
     static QList<ExtensionDescriptor> allDescriptors();
     static ExtensionDescriptor descriptor(ExtensionId id);
 
+    static bool isInstalled(ExtensionId id);
+    static void setInstalled(ExtensionId id, bool installed);
     static bool isEnabled(ExtensionId id);
     static void setEnabled(ExtensionId id, bool enabled);
 

@@ -55,6 +55,7 @@ int runPhase30ModernizationStage7(const QStringList &arguments);
 int runPhase31ModernizationStage8(const QStringList &arguments);
 int runPhase32ModernizationStage9(const QStringList &arguments);
 int runPhase33ModernizationStage10(const QStringList &arguments);
+int runPhase34ContentProviders(const QStringList &arguments);
 int runStage61AddonActivation(const QString &bdsDir);
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
@@ -219,6 +220,8 @@ int main(int argc, char *argv[])
         return runPhase32ModernizationStage9(arguments);
     if (arguments.value(1) == "--modernization-stage10-test")
         return runPhase33ModernizationStage10(arguments);
+    if (arguments.value(1) == "--content-providers-test")
+        return runPhase34ContentProviders(arguments);
     if (arguments.value(1) == "--stage61-addon-activation")
         return runStage61AddonActivation(arguments.value(2));
 #endif
