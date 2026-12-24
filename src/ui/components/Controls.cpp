@@ -117,6 +117,13 @@ void IconButton::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF bounds = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
+    const double pressMixIcon = isDown() ? 1.0 : pressAmount_;
+    if (pressMixIcon > 0.01) {
+        const double sc = 1.0 - 0.08 * pressMixIcon;
+        p.translate(width() * 0.5, height() * 0.5);
+        p.scale(sc, sc);
+        p.translate(-width() * 0.5, -height() * 0.5);
+    }
     const double bgStrength = std::max(hoverAmount_, isDown() ? 1.0 : pressAmount_);
     if (isEnabled() && bgStrength > 0.01) {
         QColor bg = (isDown() || pressAmount_ > 0.2)
@@ -258,6 +265,15 @@ void ActionButton::paintEvent(QPaintEvent *)
     const QColor foreground = !active ? disabledFg
         : (filledVariant ? primaryText : theme_.text);
 
+    const double pressMix = isDown() ? 1.0 : pressAmount_;
+    if (active && pressMix > 0.01) {
+        // Tactile LeviLamina-style press scale painted inside the fixed widget hitbox (zero edge flicker).
+        const double sc = 1.0 - 0.038 * pressMix;
+        painter.translate(width() * 0.5, height() * 0.5);
+        painter.scale(sc, sc);
+        painter.translate(-width() * 0.5, -height() * 0.5);
+    }
+
     QColor fill = theme_.inset;
     if (active) {
         if (filledVariant) {
@@ -269,7 +285,6 @@ void ActionButton::paintEvent(QPaintEvent *)
         } else {
             fill = blend(theme_.card, theme_.hover, hoverAmount_);
         }
-        const double pressMix = isDown() ? 1.0 : pressAmount_;
         if (pressMix > 0.01) {
             const QColor pressTarget = (filledVariant && variant_ == Variant::Primary && theme_.pressed.isValid())
                 ? theme_.pressed : blend(fill, theme_.background, 0.24);
@@ -281,10 +296,35 @@ void ActionButton::paintEvent(QPaintEvent *)
     const QColor border = hasFocus() ? focusColor
         : (filledVariant && active ? fill
             : (variant_ == Variant::Subtle ? AnimationEngine::lerpColor(QColor(0, 0, 0, 0), theme_.border, hoverAmount_)
-                : blend(theme_.border, theme_.accent, hoverAmount_ * 0.75)));
+                : blend(theme_.border, theme_.accent, hoverAmount_ * 0.85)));
+    const QRectF btnRect = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
+    // Subtle outer glow rim on hover (keeps border crisp without heavy shadows).
+    if (active && hoverAmount_ > 0.05 && (filledVariant || variant_ != Variant::Subtle)) {
+        QColor glow = filledVariant ? accentBase : theme_.accent;
+        glow.setAlphaF(static_cast<float>(hoverAmount_ * (filledVariant ? 0.28 : 0.16)));
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(glow, 3.0));
+        painter.drawRoundedRect(btnRect.adjusted(0.5, 0.5, -0.5, -0.5), design::radius::md, design::radius::md);
+    }
     painter.setBrush(fill);
     painter.setPen(QPen(border, hasFocus() ? design::components::focusRingWidth : 1.0));
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), design::radius::md, design::radius::md);
+    painter.drawRoundedRect(btnRect, design::radius::md, design::radius::md);
+
+    // Subtle top-edge highlight sheen on hover.
+    if (active && hoverAmount_ > 0.05) {
+        QPainterPath clipPath;
+        clipPath.addRoundedRect(btnRect.adjusted(0.5, 0.5, -0.5, -0.5), design::radius::md, design::radius::md);
+        painter.save();
+        painter.setClipPath(clipPath);
+        QLinearGradient sheen(0.0, btnRect.top(), width(), btnRect.bottom());
+        QColor s0(255, 255, 255, 0);
+        QColor s1(255, 255, 255, static_cast<int>(hoverAmount_ * (filledVariant ? 46 : 24)));
+        sheen.setColorAt(0.0, s0);
+        sheen.setColorAt(0.45, s1);
+        sheen.setColorAt(1.0, s0);
+        painter.fillRect(btnRect, sheen);
+        painter.restore();
+    }
 
     if (rippleActive_) {
         const auto progress = static_cast<qreal>(rippleProgress_);
@@ -314,7 +354,17 @@ void ActionButton::paintEvent(QPaintEvent *)
         painter.drawArc(arcRect, static_cast<int>(-spinAngle_ * 16), 240 * 16);
         painter.restore();
     } else if (!iconName_.isEmpty()) {
-        interfaceIcon(iconName_, foreground, 18).paint(&painter, left, (height() - 17) / 2, 17, 17);
+        const bool spinIcon = (iconName_ == QLatin1String("restart") || iconName_ == QLatin1String("refresh"));
+        if (spinIcon && (hoverAmount_ > 0.01 || pressMix > 0.01)) {
+            const double angle = hoverAmount_ * 180.0 + pressMix * 180.0;
+            painter.save();
+            painter.translate(left + 8.5, height() * 0.5);
+            painter.rotate(angle);
+            interfaceIcon(iconName_, foreground, 18).paint(&painter, -8, -8, 17, 17);
+            painter.restore();
+        } else {
+            interfaceIcon(iconName_, foreground, 18).paint(&painter, left, (height() - 17) / 2, 17, 17);
+        }
     }
     painter.setPen(foreground);
     painter.setFont(font());
@@ -593,9 +643,18 @@ void StatusDot::paintEvent(QPaintEvent *)
     auto halo = active;
     const double phase = pulse_.state() == QAbstractAnimation::Running
         ? pulse_.currentValue().toDouble() : 0.0;
-    halo.setAlphaF(static_cast<float>(0.24 - 0.14 * phase));
+    // Dual expanding pulse ring (LeviLamina-style live status beacon).
+    if (pulse_.state() == QAbstractAnimation::Running) {
+        auto outerRing = active;
+        outerRing.setAlphaF(static_cast<float>(0.34 * (1.0 - phase)));
+        painter.setPen(QPen(outerRing, 1.3));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QPointF{8, 8}, 4.5 + phase * 3.3, 4.5 + phase * 3.3);
+        painter.setPen(Qt::NoPen);
+    }
+    halo.setAlphaF(static_cast<float>(0.24 - 0.12 * phase));
     painter.setBrush(halo);
-    painter.drawEllipse(QPointF{8, 8}, 6.0 + phase * 2.0, 6.0 + phase * 2.0);
+    painter.drawEllipse(QPointF{8, 8}, 5.8 + phase * 2.0, 5.8 + phase * 2.0);
     painter.setBrush(active);
     painter.drawEllipse(QPointF{8, 8}, 3.6, 3.6);
 }

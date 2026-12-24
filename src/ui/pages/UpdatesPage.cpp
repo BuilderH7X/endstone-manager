@@ -328,9 +328,9 @@ UpdatesPage::UpdatesPage(ServerManager &servers, const Theme &theme, bool animat
     prefNotify_->setObjectName(QStringLiteral("prefUpdateNotifications"));
     prefCardLay->addWidget(new SettingsRow(tr("Update notifications"), tr("Show non-blocking toast prompts with Review and Remind Me Later."), prefNotify_, prefCard));
 
-    prefAutoDownload_ = new QCheckBox(tr("Enabled (installation still requires approval)"), prefCard);
+    prefAutoDownload_ = new QCheckBox(tr("Download & verify automatically in the background"), prefCard);
     prefAutoDownload_->setObjectName(QStringLiteral("prefAutoDownload"));
-    prefCardLay->addWidget(new SettingsRow(tr("Optional automatic downloads"), tr("Pre-download verified Manager packages; automatic installation remains disabled by default."), prefAutoDownload_, prefCard));
+    prefCardLay->addWidget(new SettingsRow(tr("Background auto-download"), tr("Silently download and SHA-256 verify newer Manager packages in the background for one-click in-app updates (no Setup wizard)."), prefAutoDownload_, prefCard));
 
     prefWhatsNew_ = new QCheckBox(tr("Show automatically after Manager updates"), prefCard);
     prefWhatsNew_->setObjectName(QStringLiteral("prefShowWhatsNew"));
@@ -943,7 +943,9 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
     lay->addWidget(status);
 
     auto *row = new QHBoxLayout;
-    auto *download = new ActionButton(tr("Download Update"), QStringLiteral("downloads"), true);
+    auto *quickUpdate = new ActionButton(tr("Update & Restart"), QStringLiteral("updates"), true);
+    quickUpdate->setObjectName(QStringLiteral("quickAutoUpdateManager"));
+    auto *download = new ActionButton(tr("Download Update"), QStringLiteral("downloads"));
     download->setObjectName(QStringLiteral("downloadManagerUpdate"));
     auto *cancel = new ActionButton(tr("Cancel Download"));
     cancel->setObjectName(QStringLiteral("cancelManagerDownload"));
@@ -951,18 +953,20 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
     install->setObjectName(QStringLiteral("installManagerUpdate"));
     auto *manual = new ActionButton(tr("Manual Download"));
     auto *close = new ActionButton(tr("Close"));
-    for (auto *button : {download, cancel, install, manual, close}) {
+    for (auto *button : {quickUpdate, download, cancel, install, manual, close}) {
         button->setAppearance(theme_, animated_);
         row->addWidget(button);
     }
     lay->addLayout(row);
-    const auto setActions = [download, cancel, install, close](bool downloading, bool ready) {
+    const auto setActions = [quickUpdate, download, cancel, install, close](bool downloading, bool ready) {
+        quickUpdate->setVisible(!ready && !downloading);
         download->setVisible(!ready && !downloading);
         cancel->setVisible(downloading);
         install->setVisible(ready);
         close->setEnabled(!downloading);
     };
     setActions(false, false);
+    quickUpdate->setEnabled(asset && !selfUpdater_.busy());
     download->setEnabled(asset && !selfUpdater_.busy());
     manual->setVisible(target != nullptr);
     connect(close, &QPushButton::clicked, dlg, &QDialog::reject);
@@ -978,7 +982,7 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
     }
     status->setText(mode == updates::InstallMode::LinuxSystemManaged
         ? tr("Install through your package manager. A writable portable copy can update in the app.")
-        : asset ? tr("Download for review. Installation requires your approval.")
+        : asset ? tr("Use Update & Restart for one-click seamless in-app updating (no Setup window), or Download Update to review first.")
         : target ? tr("This release has no compatible package and checksum manifest for your installation.")
         : engine_.snapshot().managerState.ok ? tr("You're up to date.") : tr("Check for updates to load the official release list."));
 
@@ -987,6 +991,7 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
         const auto package = *asset;
         auto clock = std::make_shared<QElapsedTimer>();
         auto verifiedPath = std::make_shared<QString>();
+        auto autoRestartOnReady = std::make_shared<bool>(false);
         using Phase = updates::SelfUpdateController::DownloadPhase;
         connect(&selfUpdater_, &updates::SelfUpdateController::downloadPhaseChanged, dlg,
             [this, status, cancel, clock, progress, paintProgress](Phase phase) {
@@ -999,7 +1004,7 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
                 if (phase == Phase::Downloading)
                     clock->start();
                 status->setText(phase == Phase::Preparing ? tr("Preparing download and fetching SHA256SUMS…")
-                    : phase == Phase::Verifying ? tr("Verifying package integrity and preparing installation…") : tr("Downloading update…"));
+                    : phase == Phase::Verifying ? tr("Verifying package integrity and preparing seamless update…") : tr("Downloading update…"));
             });
         connect(&selfUpdater_, &updates::SelfUpdateController::downloadProgress, dlg,
             [status, progress, clock](qint64 received, qint64 total) {
@@ -1014,28 +1019,6 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
                     .arg(formatBytes(received), formatBytes(total)).arg(value / 10)
                     .arg(speed ? formatBytes(speed) : QStringLiteral("—"), eta));
             });
-        connect(&selfUpdater_, &updates::SelfUpdateController::stageCompleted, dlg,
-            [=, this](bool ok, const QString &path, const QString &message) {
-                *verifiedPath = ok ? path : QString{};
-                const bool cancelled = !ok && selfUpdater_.wasCancelled();
-                progress->setRange(0, 1000);
-                progress->setVisible(!cancelled);
-                paintProgress(!ok);
-                if (ok)
-                    progress->setValue(1000);
-                download->setText(tr("Retry Download"));
-                setActions(false, ok);
-                status->setText(message);
-                if (!dlg->isVisible())
-                    selfUpdater_.clearStagedPackage();
-            });
-        connect(download, &QPushButton::clicked, dlg, [=, this] {
-            if (selfUpdater_.busy())
-                return;
-            progress->show();
-            setActions(true, false);
-            selfUpdater_.downloadAndStage(release, package, mode);
-        });
 
         auto *stopTimeout = new QTimer(dlg);
         stopTimeout->setInterval(100);
@@ -1048,13 +1031,60 @@ void UpdatesPage::openManagerSelfUpdateDialog(const UpdateEntry &)
                 return;
             }
             QString error;
-            status->setText(tr("Preparing to install and restart…"));
+            status->setText(tr("Applying verified update and restarting…"));
             if (!selfUpdater_.applyVerifiedPackage(release, package, *verifiedPath, mode, &servers_, &error)) {
                 status->setText(error);
                 install->setEnabled(true);
                 close->setEnabled(true);
             }
         };
+        connect(&selfUpdater_, &updates::SelfUpdateController::stageCompleted, dlg,
+            [=, this](bool ok, const QString &path, const QString &message) {
+                *verifiedPath = ok ? path : QString{};
+                const bool cancelled = !ok && selfUpdater_.wasCancelled();
+                progress->setRange(0, 1000);
+                progress->setVisible(!cancelled);
+                paintProgress(!ok);
+                if (ok)
+                    progress->setValue(1000);
+                download->setText(tr("Retry Download"));
+                setActions(false, ok);
+                status->setText(message);
+                if (!dlg->isVisible()) {
+                    selfUpdater_.clearStagedPackage();
+                    *autoRestartOnReady = false;
+                    return;
+                }
+                if (ok && *autoRestartOnReady) {
+                    *autoRestartOnReady = false;
+                    const auto active = updates::activeServerNames(servers_);
+                    if (active.isEmpty()) {
+                        status->setText(tr("Verified! Restarting to apply update in place…"));
+                        install->setEnabled(false);
+                        close->setEnabled(false);
+                        QTimer::singleShot(800, dlg, apply);
+                    } else {
+                        status->setText(tr("Verified! Stop running server(s) (%1) before restarting.")
+                            .arg(active.join(QStringLiteral(", "))));
+                    }
+                }
+            });
+        connect(quickUpdate, &QPushButton::clicked, dlg, [=, this] {
+            if (selfUpdater_.busy())
+                return;
+            *autoRestartOnReady = true;
+            progress->show();
+            setActions(true, false);
+            selfUpdater_.downloadAndStage(release, package, mode);
+        });
+        connect(download, &QPushButton::clicked, dlg, [=, this] {
+            if (selfUpdater_.busy())
+                return;
+            *autoRestartOnReady = false;
+            progress->show();
+            setActions(true, false);
+            selfUpdater_.downloadAndStage(release, package, mode);
+        });
         connect(stopTimeout, &QTimer::timeout, dlg, [=, this] {
             if (updates::activeServerNames(servers_).isEmpty()) {
                 stopTimeout->stop();

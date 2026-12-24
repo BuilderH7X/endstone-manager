@@ -128,9 +128,28 @@ bool relaunchExecutable(const fs::path &exePath)
 }
 
 #ifdef _WIN32
-DWORD runInstaller(const fs::path &installer, const fs::path &target)
+DWORD runInstaller(const fs::path &installer, const fs::path &target, const std::string &launchExe)
 {
-    const std::wstring parameters = L"/NOCLOSEAPPLICATIONS /NORESTART /DIR=\"" + target.wstring() + L"\"";
+    // Wait briefly after process termination so Windows finishes releasing DLL/EXE handles.
+    if (!launchExe.empty()) {
+        const fs::path exePath = target / utf8Path(launchExe);
+        for (int attempt = 0; attempt < 20; ++attempt) {
+            HANDLE h = CreateFileW(exePath.wstring().c_str(), GENERIC_WRITE, 0, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h != INVALID_HANDLE_VALUE) {
+                CloseHandle(h);
+                break;
+            }
+            const DWORD err = GetLastError();
+            if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND || err == ERROR_ACCESS_DENIED)
+                break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        }
+    }
+    // Run Inno Setup completely silently so the user never has to interact with the Setup wizard.
+    const std::wstring parameters =
+        L"/VERYSILENT /SUPPRESSMSGBOXES /SP- /NOCLOSEAPPLICATIONS /NORESTART /DIR=\""
+        + target.wstring() + L"\"";
     const std::wstring executable = installer.wstring();
     const std::wstring directory = installer.parent_path().wstring();
     SHELLEXECUTEINFOW launch{};
@@ -139,7 +158,7 @@ DWORD runInstaller(const fs::path &installer, const fs::path &target)
     launch.lpFile = executable.c_str();
     launch.lpParameters = parameters.c_str();
     launch.lpDirectory = directory.c_str();
-    launch.nShow = SW_SHOWNORMAL;
+    launch.nShow = SW_HIDE;
     if (!ShellExecuteExW(&launch))
         return GetLastError();
     if (!launch.hProcess)
@@ -254,7 +273,7 @@ int main(int argc, char **argv)
 #ifdef _WIN32
         if (!fs::is_regular_file(installer, ec))
             return failEarly("The verified Windows installer is missing.");
-        const DWORD result = runInstaller(installer, targetDir);
+        const DWORD result = runInstaller(installer, targetDir, launchExe);
         if (!workspace.empty())
             fs::remove_all(workspace, ec);
         const auto error = result ? "Windows Setup exited with code " + std::to_string(result) + "." : std::string{};

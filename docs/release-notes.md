@@ -1,23 +1,28 @@
-# Endstone Manager v1.6.0
+# Endstone Manager v1.7.0
 
-**Endstone Manager v1.6.0** refines motion, layout, and day-to-day reliability across the desktop app: **Fluent-Qt-inspired segmented pill tabs** with smooth sliding indicators, theme-preserving **Impeccable** layout cleanup, **25 pooled visual effects** with a live preview stage, an automatic **startup update popup dialog**, **default bundled Companion installation** with SHA-256 auto-trust, accurate **Bridge / Optimizer** compatibility badges, capped **Companion reconnect retries**, and fixes for interrupted-fade button freezes and Dashboard clipping.
+**Endstone Manager v1.7.0** brings **LeviLamina-grade (and smoother) animations & transitions** natively to Qt 6, a **seamless, dynamic, auto in-app updater** (no Setup wizard window required!), and **dramatically faster parallel CI builds** with MSVC `/MP`, Qt caching, and Linux `ccache`.
 
 ## Highlights
 
-- **Fluent-Qt Tabs & Impeccable Layout Polish:** Segmented rounded tab tracks with a sliding elevated active pill, centered 3 px bottom accent capsule (`OutBack(0.45)`), stationary hover washes (no hitbox jitter), immediate tab pill placement on dialog open, rounded `Players` / `Diagnostics` tabs, removed duplicate subheadings in **Content** and **Worlds**, consistent **Header → Tabs → Search → Content** ordering in **Configuration**, and a 3×2 **Quick Actions** grid on **Dashboard** fixing right-edge clipping at `1320×860`.
-- **25 Pooled Visual Effects (`Settings → Motion & Effects`):** Zero-idle-CPU, click-through (`WA_TransparentForMouseEvents`), reduced-motion-aware overlay capped at 8 simultaneous effects, wired across server lifecycle, backups/verify/restore, companion link/drop, player events, tabs, pages, theme/accent switches, add-on installs, compatibility scans, critical alerts, clipboard copy, saves, updates, and command palette (with a soft radial `CommandPaletteAura` halo and feathered `PageArrivalGlow`). Includes a built-in **Visual Effects Library (25 VFX)** preview stage.
-- **Startup Update Check & Popup Dialog:** Checks for updates `1.5 s` after launch whenever auto-check is enabled, surfaces cached newer releases immediately, and pops out a sanitized **Update Available** dialog with **Update Now**, **Remind Me Later**, and **Skip This Version**.
-- **Default Companion Install & Accurate Status:** Automatically installs official SHA-256-verified bundled Companion bridges on compatible Endstone servers (and pre-checks Quick Setup's companion option), auto-trusts existing `plugins/` binaries matching bundled `SHA256SUMS`, updates `UpdateRegistry` to use the server's Endstone SDK, and displays concise `Verified · <sdk>` / `Compatible · <sdk>` badges with full runtime/BDS info in the card description instead of stale `Requires Runtime Verification` labels.
-- **Key Bug Fixes:**
-  - Eliminated invisible `NotificationCenter` click-blocking and lingering `QGraphicsOpacityEffect` traps when animations are interrupted or hidden mid-fade, plus failsafe cleanup timers on `PageTransition`/`FeedbackParticles` and `Install All` recovery on cancel/error.
-  - Capped infinite Companion `Reconnecting` loops (`12` initial / `6` reconnect attempts) with a clear stopped state and clean manual `Retry` (aborting stale sockets first).
-  - Omitted `· vunknown` on plugins/packs lacking version metadata, fixed drag-off button release ripples, and deduplicated startup update check signals.
+- **LeviLamina-Grade Motion & Transitions (Obsidian/Purple Theme Preserved):**
+  - **Cinematic `PageTransition`:** Outgoing frame scales down (`1.0 → 0.974`), glides diagonally, fades cleanly, and sweeps a soft accent-tinted shimmer edge across the cut (gracefully degrades to clean fade under Reduced Motion).
+  - **Spring Card Stagger Across Every Page & Tab:** Shared `PageTransition::scheduleCardSettle()` lifts and settles non-nested top-level cards with `OutBack` spring overshoot (`cardEntranceMs = 340`, `cardEntranceStaggerMs = 36`, up to 10 cards per switch).
+  - **Tactile Controls & Live Glows:** Painted `0.962×` (`ActionButton`) / `0.92×` (`IconButton`) press bounce with fixed hitboxes (zero edge flicker), accent hover glow rims and diagonal sheen sweeps, `180°` hover / `+180°` press icon spin on refresh/restart buttons, glowing `TabIndicatorBar` bloom with `OutBack(0.65)` spring pill, dual expanding `StatusDot` pulse beacons when running, and subtle `135°` surface gradients on `ContentCard`.
+- **Seamless Dynamic In-App Auto-Updater (Zero Setup Window):**
+  - **One-Click Update Inside the Popup Dialog:** Clicking **Update Now** in the startup **Update Available** dialog now downloads, fetches `SHA256SUMS`, verifies integrity, stages, and restarts **directly inside the dialog** with a live animated progress bar, transfer speed, ETA, cancel support, and a brief auto-restart countdown — no detour to Settings → Updates and no Setup wizard window.
+  - **Silent Headless Windows Installer Upgrades:** `EndstoneManagerUpdater` now runs Windows Setup updates with `/VERYSILENT /SUPPRESSMSGBOXES /SP- /NOCLOSEAPPLICATIONS /NORESTART` (`SW_HIDE`) and waits for locked EXE handles to release before updating and auto-relaunching.
+  - **Real Background Auto-Download:** Enabling **Automatically download future updates in the background** (either in the popup or in **Settings → Updates**) silently pre-downloads and SHA-256 verifies new official releases so you can apply them in one click (`Restart to Install`).
+  - **Safe Server Handling & Quick Settings Button:** Never kills live Minecraft servers without explicit approval (offers **Stop Servers & Restart** when servers are running). Added a one-click **Update & Restart** button alongside the manual **Download Update** review flow in **Settings → Updates**.
+- **Faster Windows & Linux CI:**
+  - Enabled MSVC `/MP` parallel compilation in `CMakeLists.txt`.
+  - Decoupled Windows `build` and `companion` jobs to run **in parallel**, added a lightweight `package` job, cached the Qt `6.12.1` MSVC kit via `actions/cache@v4`, and trimmed duplicate `benchmark`/`cadence` runs on non-dispatch builds.
+  - Added Linux `ccache`, switched hardcoded `--parallel 3` to full `--parallel`, and trimmed non-dispatch `benchmark`/`cadence` runs.
 
 ## Supported Platforms
 
-- **Windows x64** — Setup installer (`EndstoneManager-1.6.0-Windows-x64-Setup.exe`) and portable ZIP (`EndstoneManager-1.6.0-Windows-x64-Portable.zip`).
-- **Linux x86-64** — Portable tarball (`EndstoneManager-1.6.0-Linux-x86_64.tar.gz`) with desktop launcher script.
-- **Bundled Companions:** Endstone `0.11.17` and `0.11.18` companion bridges are included inside the Windows installer, Windows portable ZIP, and Linux tarball.
+- **Windows x64** — Setup installer (`EndstoneManager-1.7.0-Windows-x64-Setup.exe`) and portable ZIP (`EndstoneManager-1.7.0-Windows-x64-Portable.zip`).
+- **Linux x86-64** — Portable tarball (`EndstoneManager-1.7.0-Linux-x86_64.tar.gz`) with desktop launcher script.
+- **Bundled Companions:** Endstone `0.11.17` and `0.11.18` companion bridges are included inside all official packages.
 
 Verify all downloaded files against `SHA256SUMS`.
 
@@ -25,5 +30,6 @@ Verify all downloaded files against `SHA256SUMS`.
 
 - Design token values (motion durations, corner radii, elevation shadows) adapted from **Fluent-Qt** (`calvinhxx/Fluent-Qt`, MIT License).
 - Layout/usability/motion craft principles informed by **Impeccable** (`pbakaus/impeccable`, Apache-2.0).
+- Motion choreography inspiration drawn from modern launcher UX (`LeviLamina_Server_Manager`); all Qt 6 implementation code is original under Apache-2.0.
 - See `THIRD-PARTY-NOTICES.txt` for full notices.
 - Protected Minecraft Marketplace bundles and DRM decryption remain excluded.

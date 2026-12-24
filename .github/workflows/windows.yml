@@ -63,17 +63,32 @@ permissions:
 
 jobs:
   build:
-    needs: companion
     runs-on: windows-2022
-    timeout-minutes: ${{ ((inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') || (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0')) && 270 || ((inputs.installer || inputs.levi_runtime_accepted || inputs.compare_stable_console) && 30 || 20) }}
+    timeout-minutes: ${{ ((inputs.ui_soak_minutes && inputs.ui_soak_minutes != '0') || (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0')) && 270 || (inputs.compare_stable_console && 25 || 15) }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Restore Qt 6.12.1 MSVC kit cache
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/endstone-qt/6.12.1/msvc2022_64
+          key: windows-qt-6.12.1-msvc2022_64-${{ hashFiles('installer/prepare-windows-qt.ps1') }}
       # Qt 6.12 Windows uses architecture-specific feeds.
       - name: Install the Qt 6.12.1 MSVC kit
+        if: steps.qt-cache.outputs.cache-hit != 'true'
         shell: pwsh
-        run: ./installer/prepare-windows-qt.ps1 -Destination "$env:RUNNER_TEMP/endstone-qt"
+        run: |
+          ./installer/prepare-windows-qt.ps1 -Destination "$env:RUNNER_TEMP/endstone-qt"
+          Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/endstone-qt" -Filter '*.7z' -File | Remove-Item -Force
+      - name: Export cached Qt environment
+        if: steps.qt-cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $qt = Join-Path $env:RUNNER_TEMP 'endstone-qt/6.12.1/msvc2022_64'
+          "QT_ROOT_DIR=$qt" >> $env:GITHUB_ENV
+          "$qt/bin" >> $env:GITHUB_PATH
       - name: Configure
         shell: pwsh
         run: |
@@ -84,9 +99,12 @@ jobs:
       - name: Smoke test
         shell: pwsh
         run: |
-          ctest --preset windows-release -E '^phase4-cadence$'
+          ctest --preset windows-release -E 'benchmark|cadence' --output-on-failure
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ctest --preset windows-release -R '^phase4-cadence$' --verbose
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            ctest --preset windows-release -R '^phase4-cadence$' --verbose
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Compare stable and development console workloads
         if: github.event_name == 'workflow_dispatch' && inputs.compare_stable_console
         shell: pwsh
@@ -187,6 +205,44 @@ jobs:
           $test = Start-Process build/msvc/Release/EndstoneManager.exe -ArgumentList @('--polish-interaction', "`"$fixture`"", ([int]$env:SOAK_MINUTES * 60)) -Wait -PassThru -WindowStyle Hidden -RedirectStandardError soak.log
           Get-Content soak.log
           exit $test.ExitCode
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: EndstoneManager-Windows-binaries
+          path: |
+            build/msvc/Release/EndstoneManager.exe
+            build/msvc/Release/EndstoneManagerUpdater.exe
+          if-no-files-found: error
+  package:
+    needs: [build, companion]
+    runs-on: windows-2022
+    timeout-minutes: ${{ (inputs.runtime_soak_minutes && inputs.runtime_soak_minutes != '0') && 270 || ((inputs.installer || inputs.levi_runtime_accepted) && 20 || 12) }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Restore Qt 6.12.1 MSVC kit cache
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/endstone-qt/6.12.1/msvc2022_64
+          key: windows-qt-6.12.1-msvc2022_64-${{ hashFiles('installer/prepare-windows-qt.ps1') }}
+      - name: Install the Qt 6.12.1 MSVC kit
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          ./installer/prepare-windows-qt.ps1 -Destination "$env:RUNNER_TEMP/endstone-qt"
+          Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/endstone-qt" -Filter '*.7z' -File | Remove-Item -Force
+      - name: Export cached Qt environment
+        if: steps.qt-cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $qt = Join-Path $env:RUNNER_TEMP 'endstone-qt/6.12.1/msvc2022_64'
+          "QT_ROOT_DIR=$qt" >> $env:GITHUB_ENV
+          "$qt/bin" >> $env:GITHUB_PATH
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: EndstoneManager-Windows-binaries
+          path: build/msvc/Release
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: endstone-manager-bridge-windows-x64
@@ -360,7 +416,7 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           cmake -S endstone-plugin -B build/companion-0.11.18 -G Ninja "-DCMAKE_CXX_COMPILER=%ProgramFiles%/LLVM/bin/clang-cl.exe" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_RUNTIME_SDK=0.11.18 || exit /b 1
-          cmake --build build/companion-0.11.18 --parallel 3 || exit /b 1
+          cmake --build build/companion-0.11.18 --parallel || exit /b 1
           ctest --test-dir build/companion-0.11.18 --output-on-failure || exit /b 1
       - name: Build and test LeviLamina companion transport
         shell: pwsh

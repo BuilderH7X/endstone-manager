@@ -720,6 +720,13 @@ void SelfUpdateController::clearStagedPackage()
     }
 }
 
+bool SelfUpdateController::isPreparedFor(const QString &version, InstallMode mode) const
+{
+    return !downloading_ && !version.isEmpty() && prepared_.version == version
+        && prepared_.mode == mode && workspace_ && !prepared_.path.isEmpty()
+        && QFileInfo::exists(prepared_.path);
+}
+
 bool SelfUpdateController::applyVerifiedPackage(
     const ManagerReleaseInfo &release,
     const ReleaseAssetInfo &asset,

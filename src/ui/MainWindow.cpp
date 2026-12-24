@@ -64,6 +64,7 @@
 #include <QMouseEvent>
 #include <QParallelAnimationGroup>
 #include <QPointer>
+#include <QProgressBar>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStackedWidget>
@@ -78,6 +79,15 @@ namespace {
 constexpr int resizeGrip = 5;
 constexpr int responsiveCollapseWidth = 1060;
 constexpr int responsiveExpandWidth = 1120;
+
+QString formatUpdateBytes(qint64 bytes)
+{
+    if (bytes <= 0)
+        return {};
+    if (bytes < 1024 * 1024)
+        return QStringLiteral("%1 KiB").arg(bytes / 1024.0, 0, 'f', 1);
+    return QStringLiteral("%1 MiB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+}
 }
 
 Page MainWindow::migrateLegacyPageName(const QString &legacyName, QString *section)
@@ -735,6 +745,8 @@ void MainWindow::navigate(Page page, const QString &section)
         sidebar_->select(page);
         transition_->play(outgoing, direction);
         triggerVfx(VfxKind::PageArrivalGlow, stack_->mapTo(shell_, QPoint(stack_->width() / 2, 0)), theme_.accent);
+        if (animationsEnabled())
+            PageTransition::scheduleCardSettle(selected);
     }
 
     if (!section.isEmpty()) {
@@ -933,6 +945,32 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     dialog->show();
 }
 
+void MainWindow::startBackgroundAutoDownload(const updates::ManagerReleaseInfo &release)
+{
+    const auto mode = updates::detectInstallMode();
+    if (mode == updates::InstallMode::LinuxSystemManaged)
+        return;
+    const auto *asset = updates::managerUpdateAsset(release, mode);
+    if (!asset)
+        return;
+    if (!startupSelfUpdater_)
+        startupSelfUpdater_ = new updates::SelfUpdateController(this);
+    if (startupSelfUpdater_->isPreparedFor(release.version, mode) || startupSelfUpdater_->busy())
+        return;
+    autoDownloadingVersion_ = release.version;
+    const QString tag = release.tagName.isEmpty() ? (QStringLiteral("v") + release.version) : release.tagName;
+    connect(startupSelfUpdater_, &updates::SelfUpdateController::stageCompleted, this,
+        [this, tag, ver = release.version](bool ok, const QString &, const QString &) {
+            if (autoDownloadingVersion_ == ver)
+                autoDownloadingVersion_.clear();
+            if (ok && (!updateDialog_ || !updateDialog_->isVisible())) {
+                showToast(tr("Update %1 downloaded & verified — ready to restart.").arg(tag));
+                triggerVfx(VfxKind::UpdateReadySparkles, QPoint(shell_->width() / 2, 110), theme_.accent);
+            }
+        }, Qt::SingleShotConnection);
+    startupSelfUpdater_->downloadAndStage(release, *asset, mode);
+}
+
 void MainWindow::showUpdateAvailableDialog(const updates::ManagerReleaseInfo &release)
 {
     const QString installed = QCoreApplication::applicationVersion();
@@ -942,18 +980,26 @@ void MainWindow::showUpdateAvailableDialog(const updates::ManagerReleaseInfo &re
         return;
     }
 
+    if (!startupSelfUpdater_)
+        startupSelfUpdater_ = new updates::SelfUpdateController(this);
+
+    const auto mode = updates::detectInstallMode();
+    const auto *assetPtr = updates::managerUpdateAsset(release, mode);
+    const bool hasAsset = (assetPtr != nullptr && mode != updates::InstallMode::LinuxSystemManaged);
+    const updates::ReleaseAssetInfo asset = hasAsset ? *assetPtr : updates::ReleaseAssetInfo{};
     const QString tag = release.tagName.isEmpty() ? (QStringLiteral("v") + release.version) : release.tagName;
+
     auto *dlg = new QDialog(this);
     updateDialog_ = dlg;
     dlg->setObjectName(QStringLiteral("updateAvailableDialog"));
     dialogs::DialogTransition::attach(dlg, dialogs::Profile::Utility);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowTitle(tr("Update Available — Endstone Manager %1").arg(tag));
-    dlg->resize(640, 500);
+    dlg->resize(660, 540);
 
     auto *root = new QVBoxLayout(dlg);
     root->setContentsMargins(18, 16, 18, 16);
-    root->setSpacing(12);
+    root->setSpacing(10);
 
     auto *header = new PageHeader(
         tr("A new version of Endstone Manager is available"),
@@ -964,13 +1010,60 @@ void MainWindow::showUpdateAvailableDialog(const updates::ManagerReleaseInfo &re
     header->setAppearance(theme_);
     root->addWidget(header);
 
+    // Compact metadata pill row: channel · size · install mode
+    QStringList metaParts;
+    metaParts << (release.prerelease ? tr("Preview") : tr("Stable"));
+    if (release.publishedAt.isValid())
+        metaParts << release.publishedAt.toLocalTime().date().toString(QStringLiteral("yyyy-MM-dd"));
+    if (hasAsset && asset.sizeBytes > 0)
+        metaParts << formatUpdateBytes(asset.sizeBytes);
+    metaParts << updates::installModeLabel(mode);
+    if (hasAsset)
+        metaParts << tr("Seamless in-app update (no Setup window)");
+    auto *metaLbl = label(metaParts.join(QStringLiteral(" · ")), "caption", dlg);
+    metaLbl->setObjectName(QStringLiteral("updateAvailableMeta"));
+    metaLbl->setWordWrap(true);
+    root->addWidget(metaLbl);
+
     auto *notesBrowser = updates::createSafeReleaseNotesBrowser(dlg);
     notesBrowser->setObjectName(QStringLiteral("updateAvailableNotes"));
     const QString fallbackNotes = release.rawNotes.isEmpty()
-        ? tr("Open Settings → Updates to review release files, SHA-256 verification, and install the update safely.")
+        ? tr("Download and apply this verified update automatically right inside Endstone Manager.")
         : release.rawNotes;
     updates::setSafeReleaseMarkdown(notesBrowser, fallbackNotes);
     root->addWidget(notesBrowser, 1);
+
+    // Dynamic inline progress bar & live phase status
+    auto *progress = new QProgressBar(dlg);
+    progress->setObjectName(QStringLiteral("updateAvailableProgress"));
+    progress->setTextVisible(false);
+    progress->setFixedHeight(8);
+    progress->setRange(0, 1000);
+    progress->hide();
+    const auto paintProgress = [this, progress](bool error) {
+        progress->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: 0; border-radius: 4px; } "
+            "QProgressBar::chunk { background: %2; border-radius: 4px; }")
+            .arg(theme_.inset.name(), (error ? theme_.error : theme_.accent).name()));
+    };
+    paintProgress(false);
+    controls::attachSmoothProgress(progress, theme_);
+    root->addWidget(progress);
+
+    auto *statusLbl = label({}, "caption", dlg);
+    statusLbl->setObjectName(QStringLiteral("updateAvailableStatus"));
+    statusLbl->setWordWrap(true);
+    statusLbl->hide();
+    root->addWidget(statusLbl);
+
+    auto *autoDownloadCheck = new QCheckBox(tr("Automatically download future updates in the background"), dlg);
+    autoDownloadCheck->setObjectName(QStringLiteral("updateAutoDownloadCheck"));
+    autoDownloadCheck->setChecked(updates::UpdatePreferences::load().autoDownload);
+    connect(autoDownloadCheck, &QCheckBox::toggled, dlg, [](bool checked) {
+        auto p = updates::UpdatePreferences::load();
+        p.autoDownload = checked;
+        p.save();
+    });
+    root->addWidget(autoDownloadCheck);
 
     auto *footer = new QHBoxLayout;
     footer->setSpacing(8);
@@ -990,20 +1083,258 @@ void MainWindow::showUpdateAvailableDialog(const updates::ManagerReleaseInfo &re
     auto *laterBtn = new ActionButton(tr("Remind Me Later"));
     laterBtn->setObjectName(QStringLiteral("updateRemindLaterButton"));
     laterBtn->setAppearance(theme_, animationsEnabled());
-    connect(laterBtn, &QPushButton::clicked, dlg, &QDialog::reject);
     footer->addWidget(laterBtn);
 
-    auto *updateBtn = new ActionButton(tr("Update Now"), QStringLiteral("updates"), true);
+    auto *updateBtn = new ActionButton(
+        hasAsset ? tr("Update Now") : tr("Open Updates…"), QStringLiteral("updates"), true);
     updateBtn->setObjectName(QStringLiteral("updateNowButton"));
     updateBtn->setAppearance(theme_, animationsEnabled());
-    connect(updateBtn, &QPushButton::clicked, dlg, [this, dlg] {
-        dlg->accept();
-        openApplicationSettings(QStringLiteral("updates"));
-        if (updatesPage_)
-            updatesPage_->checkAllUpdates(true);
-    });
     footer->addWidget(updateBtn);
     root->addLayout(footer);
+
+    // State machine for dynamic in-place download → verify → auto-restart
+    auto verifiedPath = std::make_shared<QString>();
+    auto autoApplyArmed = std::make_shared<bool>(false);
+    auto countdownSec = std::make_shared<int>(0);
+    auto waitingForServers = std::make_shared<bool>(false);
+    auto clock = std::make_shared<QElapsedTimer>();
+    auto *restartTimer = new QTimer(dlg);
+    restartTimer->setInterval(1000);
+    auto *stopPollTimer = new QTimer(dlg);
+    stopPollTimer->setInterval(120);
+    auto stopDeadline = std::make_shared<QElapsedTimer>();
+
+    const auto cancelCountdown = [restartTimer, stopPollTimer, countdownSec, waitingForServers] {
+        restartTimer->stop();
+        stopPollTimer->stop();
+        *countdownSec = 0;
+        *waitingForServers = false;
+    };
+
+    const auto handOffInstall = [this, dlg, release, asset, mode, verifiedPath, statusLbl, updateBtn, laterBtn, skipBtn, cancelCountdown] {
+        cancelCountdown();
+        if (!confirmApplicationExit()) {
+            statusLbl->setText(tr("Finish open work, then click Restart Now to apply the verified update."));
+            statusLbl->show();
+            updateBtn->setText(tr("Restart Now"));
+            updateBtn->setEnabled(true);
+            laterBtn->setText(tr("Later"));
+            laterBtn->setEnabled(true);
+            skipBtn->setEnabled(true);
+            return;
+        }
+        statusLbl->setText(tr("Applying verified update and restarting…"));
+        statusLbl->show();
+        updateBtn->setEnabled(false);
+        laterBtn->setEnabled(false);
+        skipBtn->setEnabled(false);
+        QString error;
+        if (!startupSelfUpdater_->applyVerifiedPackage(release, asset, *verifiedPath, mode, &manager_, &error)) {
+            statusLbl->setText(error);
+            updateBtn->setText(tr("Retry Restart"));
+            updateBtn->setEnabled(true);
+            laterBtn->setText(tr("Close"));
+            laterBtn->setEnabled(true);
+            skipBtn->setEnabled(true);
+        }
+    };
+
+    const auto enterReadyState = [this, hasAsset, statusLbl, progress, paintProgress, updateBtn, laterBtn, skipBtn,
+                                  autoApplyArmed, countdownSec, restartTimer, handOffInstall](bool autoRestart) {
+        if (!hasAsset)
+            return;
+        progress->setRange(0, 1000);
+        progress->setValue(1000);
+        progress->show();
+        paintProgress(false);
+        statusLbl->show();
+        skipBtn->setEnabled(true);
+
+        const QStringList running = updates::activeServerNames(manager_);
+        if (!running.isEmpty()) {
+            statusLbl->setText(tr("Update verified! Stop running server(s) (%1) before restarting.")
+                                   .arg(running.join(QStringLiteral(", "))));
+            updateBtn->setText(tr("Stop Servers & Restart"));
+            updateBtn->setEnabled(true);
+            laterBtn->setText(tr("Later"));
+            laterBtn->setEnabled(true);
+            return;
+        }
+        if (autoRestart || *autoApplyArmed) {
+            *countdownSec = 2;
+            statusLbl->setText(tr("Verified! Restarting automatically in %1 s to install the update…").arg(*countdownSec));
+            updateBtn->setText(tr("Restart Now"));
+            updateBtn->setEnabled(true);
+            laterBtn->setText(tr("Cancel"));
+            laterBtn->setEnabled(true);
+            restartTimer->start();
+        } else {
+            statusLbl->setText(tr("Update downloaded & SHA-256 verified — ready to restart and update in place."));
+            updateBtn->setText(tr("Restart to Install"));
+            updateBtn->setEnabled(true);
+            laterBtn->setText(tr("Remind Me Later"));
+            laterBtn->setEnabled(true);
+        }
+        Q_UNUSED(handOffInstall);
+    };
+
+    connect(restartTimer, &QTimer::timeout, dlg, [countdownSec, statusLbl, restartTimer, handOffInstall] {
+        --(*countdownSec);
+        if (*countdownSec <= 0) {
+            restartTimer->stop();
+            handOffInstall();
+            return;
+        }
+        statusLbl->setText(tr("Verified! Restarting automatically in %1 s to install the update…").arg(*countdownSec));
+    });
+
+    connect(stopPollTimer, &QTimer::timeout, dlg, [this, stopPollTimer, stopDeadline, statusLbl, updateBtn, laterBtn, handOffInstall] {
+        if (updates::activeServerNames(manager_).isEmpty()) {
+            stopPollTimer->stop();
+            handOffInstall();
+        } else if (stopDeadline->hasExpired(15000)) {
+            stopPollTimer->stop();
+            statusLbl->setText(tr("Still waiting for servers to stop. Click Stop Servers & Restart to retry."));
+            updateBtn->setEnabled(true);
+            laterBtn->setEnabled(true);
+        }
+    });
+
+    connect(laterBtn, &QPushButton::clicked, dlg, [this, dlg, restartTimer, cancelCountdown, statusLbl, updateBtn, laterBtn, skipBtn] {
+        if (restartTimer->isActive()) {
+            cancelCountdown();
+            statusLbl->setText(tr("Auto-restart paused. Update remains downloaded & verified."));
+            updateBtn->setText(tr("Restart to Install"));
+            updateBtn->setEnabled(true);
+            laterBtn->setText(tr("Remind Me Later"));
+            skipBtn->setEnabled(true);
+            return;
+        }
+        if (startupSelfUpdater_ && startupSelfUpdater_->busy()) {
+            if (!updates::UpdatePreferences::load().autoDownload)
+                startupSelfUpdater_->cancelDownload();
+        }
+        dlg->reject();
+    });
+
+    connect(dlg, &QDialog::finished, dlg, [cancelCountdown] { cancelCountdown(); });
+
+    if (hasAsset) {
+        using Phase = updates::SelfUpdateController::DownloadPhase;
+        connect(startupSelfUpdater_, &updates::SelfUpdateController::downloadPhaseChanged, dlg,
+            [this, progress, paintProgress, statusLbl, updateBtn, laterBtn, clock](Phase phase) {
+                paintProgress(false);
+                progress->show();
+                statusLbl->show();
+                updateBtn->setEnabled(false);
+                laterBtn->setText(phase == Phase::Verifying ? tr("Please Wait…") : tr("Cancel"));
+                laterBtn->setEnabled(phase != Phase::Verifying);
+                const bool indet = phase == Phase::Preparing && animationsEnabled()
+                    && MotionController::instance().shouldAnimateWidget(progress, MotionController::Scope::MicroInteraction);
+                progress->setRange(0, indet ? 0 : 1000);
+                progress->setValue(phase == Phase::Verifying ? 1000 : 0);
+                if (phase == Phase::Downloading)
+                    clock->start();
+                statusLbl->setText(phase == Phase::Preparing ? tr("Checking official SHA256SUMS manifest…")
+                    : phase == Phase::Verifying ? tr("Verifying SHA-256 checksum & staging update…")
+                    : tr("Downloading update directly inside Endstone Manager…"));
+            });
+        connect(startupSelfUpdater_, &updates::SelfUpdateController::downloadProgress, dlg,
+            [progress, statusLbl, clock](qint64 received, qint64 total) {
+                const int val = total > 0 ? int(qMin(received, total) * 1000 / total) : 0;
+                progress->setRange(0, 1000);
+                progress->setValue(val);
+                const qint64 elapsed = clock->isValid() ? clock->elapsed() : 0;
+                const qint64 speed = elapsed > 0 ? received * 1000 / elapsed : 0;
+                const QString eta = speed > 0 && total > 0
+                    ? tr("%1 s left").arg((qMax<qint64>(0, total - received) + speed - 1) / speed)
+                    : tr("Estimating…");
+                statusLbl->setText(tr("Downloading %1 of %2 · %3% · %4/s · %5")
+                    .arg(formatUpdateBytes(received), formatUpdateBytes(total)).arg(val / 10)
+                    .arg(speed ? formatUpdateBytes(speed) : QStringLiteral("—"), eta));
+            });
+        connect(startupSelfUpdater_, &updates::SelfUpdateController::stageCompleted, dlg,
+            [this, verifiedPath, progress, paintProgress, statusLbl, updateBtn, laterBtn, skipBtn,
+             enterReadyState, autoApplyArmed](bool ok, const QString &path, const QString &msg) {
+                if (ok) {
+                    *verifiedPath = path;
+                    enterReadyState(*autoApplyArmed);
+                    return;
+                }
+                const bool cancelled = startupSelfUpdater_->wasCancelled();
+                progress->setRange(0, 1000);
+                progress->setVisible(!cancelled);
+                paintProgress(!cancelled);
+                statusLbl->setText(msg);
+                statusLbl->show();
+                updateBtn->setText(tr("Retry Update"));
+                updateBtn->setEnabled(true);
+                laterBtn->setText(tr("Remind Me Later"));
+                laterBtn->setEnabled(true);
+                skipBtn->setEnabled(true);
+                *autoApplyArmed = false;
+            });
+
+        // If already downloaded & verified in background, open straight in Ready state!
+        if (startupSelfUpdater_->isPreparedFor(release.version, mode)) {
+            *verifiedPath = startupSelfUpdater_->preparedPath();
+            enterReadyState(false);
+        } else if (startupSelfUpdater_->busy()) {
+            progress->show();
+            statusLbl->setText(tr("Downloading update in the background…"));
+            statusLbl->show();
+            updateBtn->setEnabled(false);
+            laterBtn->setText(tr("Hide"));
+        }
+    }
+
+    connect(updateBtn, &QPushButton::clicked, dlg,
+        [this, dlg, hasAsset, release, asset, mode, verifiedPath, autoApplyArmed, restartTimer,
+         stopPollTimer, stopDeadline, waitingForServers, statusLbl, progress, updateBtn, laterBtn, skipBtn,
+         handOffInstall] {
+            if (!hasAsset) {
+                dlg->accept();
+                openApplicationSettings(QStringLiteral("updates"));
+                if (updatesPage_)
+                    updatesPage_->checkAllUpdates(true);
+                return;
+            }
+            if (restartTimer->isActive()) {
+                handOffInstall();
+                return;
+            }
+            if (!verifiedPath->isEmpty() || startupSelfUpdater_->isPreparedFor(release.version, mode)) {
+                if (verifiedPath->isEmpty())
+                    *verifiedPath = startupSelfUpdater_->preparedPath();
+                const QStringList running = updates::activeServerNames(manager_);
+                if (running.isEmpty()) {
+                    handOffInstall();
+                    return;
+                }
+                *waitingForServers = true;
+                updateBtn->setEnabled(false);
+                laterBtn->setEnabled(false);
+                statusLbl->setText(tr("Stopping %1 gracefully before updating…").arg(running.join(QStringLiteral(", "))));
+                statusLbl->show();
+                stopDeadline->start();
+                for (auto *srv : manager_.servers()) {
+                    if (srv && (srv->canStop() || srv->running() || srv->retryPending()))
+                        srv->stop();
+                }
+                stopPollTimer->start();
+                return;
+            }
+            if (startupSelfUpdater_->busy())
+                return;
+            *autoApplyArmed = true;
+            progress->show();
+            statusLbl->show();
+            statusLbl->setText(tr("Starting seamless in-app update…"));
+            updateBtn->setEnabled(false);
+            skipBtn->setEnabled(false);
+            laterBtn->setText(tr("Cancel"));
+            startupSelfUpdater_->downloadAndStage(release, asset, mode);
+        });
 
     theme_.apply(dlg);
     triggerVfx(VfxKind::UpdateReadySparkles, QPoint(shell_->width() / 2, 110), theme_.accent);
@@ -1067,6 +1398,8 @@ void MainWindow::runStartupUpdateFlow()
         cached && cached->version != prefs.dismissedVersion && prefs.notifications
         && startupCheckBannerVersion_ != cached->version) {
         startupCheckBannerVersion_ = cached->version;
+        if (prefs.autoDownload)
+            startBackgroundAutoDownload(*cached);
         showUpdateAvailableDialog(*cached);
     }
 
@@ -1078,9 +1411,11 @@ void MainWindow::runStartupUpdateFlow()
         const auto curPrefs = updates::UpdatePreferences::load();
         const auto *target = updates::selectTargetManagerRelease(
             startupUpdates_->snapshot().managerReleases, installed, curPrefs.channel);
-        if (!target || target->version == curPrefs.dismissedVersion || !curPrefs.notifications)
+        if (!target || target->version == curPrefs.dismissedVersion)
             return;
-        if (startupCheckBannerVersion_ == target->version)
+        if (curPrefs.autoDownload)
+            startBackgroundAutoDownload(*target);
+        if (!curPrefs.notifications || startupCheckBannerVersion_ == target->version)
             return;
         startupCheckBannerVersion_ = target->version;
         showUpdateAvailableDialog(*target);

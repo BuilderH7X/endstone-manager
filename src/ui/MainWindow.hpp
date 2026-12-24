@@ -48,6 +48,7 @@ class WorldsWorkspace;
 
 namespace updates {
 struct ManagerReleaseInfo;
+class SelfUpdateController;
 class UpdateEngine;
 }
 
@@ -102,6 +103,7 @@ private:
     void openCommandPalette();
     void updateDashboardBackupReadiness();
     void checkForManagerUpdates();
+    void startBackgroundAutoDownload(const updates::ManagerReleaseInfo &release);
     void showUpdateAvailableDialog(const updates::ManagerReleaseInfo &release);
     void triggerVfx(VfxKind kind, const QPoint &anchorInShell = {}, const QColor &color = {}, const QString &label = {});
     bool confirmApplicationExit();
@@ -171,6 +173,8 @@ private:
     QPointer<CommandPalette> commandPalette_;
     SectionTabs *settingsTabs_ = nullptr;
     updates::UpdateEngine *startupUpdates_ = nullptr;
+    updates::SelfUpdateController *startupSelfUpdater_ = nullptr;
+    QString autoDownloadingVersion_;
     QString startupCheckBannerVersion_;
     QMenu *settingsMenu_ = nullptr;
     QMenu *serverMenu_ = nullptr;

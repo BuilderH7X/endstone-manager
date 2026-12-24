@@ -286,6 +286,10 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(Qt::NoPen);
         const QColor c = color_.isValid() ? color_ : QColor(139, 92, 246);
+        QColor bloom = c;
+        bloom.setAlpha(72);
+        p.setBrush(bloom);
+        p.drawRoundedRect(QRectF(rect()).adjusted(-2, -1, 2, 1), 2.5, 2.5);
         p.setBrush(c);
         p.drawRoundedRect(QRectF(rect()), design::radius::indicator, design::radius::indicator);
     }
@@ -395,7 +399,7 @@ void SectionTabs::updateIndicator(bool animate)
     if (animate && indicatorPlaced_ && dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::TabIndicator)) {
         const QRect pillStart = pill_->geometry();
         const QRect barStart = indicator_->geometry();
-        const QEasingCurve curve = design::motion::fluentEntranceCurve(0.45);
+        const QEasingCurve curve = design::motion::fluentEntranceCurve(0.65);
         if (pillStart != pillTarget || barStart != barTarget) {
             engine.animateScalar(
                 indicator_, QStringLiteral("tabIndicatorGeo"), 0.0, 1.0,
@@ -641,12 +645,20 @@ void ContentCard::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    painter.setBrush(currentBg_.isValid() ? currentBg_ : theme_.card);
+    const QColor base = currentBg_.isValid() ? currentBg_ : theme_.card;
+    if (theme_.gradients) {
+        QLinearGradient grad(bounds.topLeft(), bounds.bottomRight());
+        grad.setColorAt(0.0, theme_.light ? base.lighter(102) : base.lighter(112));
+        grad.setColorAt(1.0, base);
+        painter.setBrush(grad);
+    } else {
+        painter.setBrush(base);
+    }
     painter.setPen(QPen(currentBorder_.isValid() ? currentBorder_ : theme_.border, 1.0));
     painter.drawRoundedRect(bounds, design::radius::lg, design::radius::lg);
 
     // Subtle Fluent top-edge elevation sheen (no hitbox movement on hover).
-    QColor sheen(255, 255, 255, theme_.light ? 130 : 18);
+    QColor sheen(255, 255, 255, theme_.light ? 145 : 22);
     painter.setPen(QPen(sheen, 1.0));
     painter.drawLine(QPointF(bounds.left() + design::radius::lg, bounds.top() + 1.0),
                      QPointF(bounds.right() - design::radius::lg, bounds.top() + 1.0));

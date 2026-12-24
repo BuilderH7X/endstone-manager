@@ -1,12 +1,53 @@
 #include "ui/animations/PageTransition.hpp"
 
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/themes/DesignTokens.hpp"
 
 #include <QEvent>
+#include <QFrame>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPointer>
 #include <QStackedWidget>
 #include <QTimer>
+
+void PageTransition::scheduleCardSettle(QWidget *page)
+{
+    if (!page || !MotionController::instance().shouldAnimateWidget(page, MotionController::Scope::CardEntrance))
+        return;
+    QPointer<QWidget> guarded(page);
+    QTimer::singleShot(0, page, [guarded] {
+        if (!guarded || !guarded->isVisible())
+            return;
+        QList<QWidget *> cards;
+        const auto frames = guarded->findChildren<QFrame *>();
+        for (QFrame *f : frames) {
+            if (!f || !f->isVisible() || f->height() < 56 || f->width() < 80)
+                continue;
+            const QString name = f->objectName();
+            if (name == QLatin1String("card") || name == QLatin1String("dashboardKpiCard")
+                || name == QLatin1String("serverCard") || name == QLatin1String("marketplaceCard")
+                || name == QLatin1String("portalHeaderCard") || name == QLatin1String("portalControlBar")
+                || name == QLatin1String("extHeaderCard")) {
+                // Skip nested cards inside another animated card (keep motion clean).
+                bool nested = false;
+                for (QWidget *p = f->parentWidget(); p && p != guarded.data(); p = p->parentWidget()) {
+                    const QString pn = p->objectName();
+                    if (pn == QLatin1String("card") || pn == QLatin1String("serverCard") || pn == QLatin1String("marketplaceCard")) {
+                        nested = true;
+                        break;
+                    }
+                }
+                if (!nested)
+                    cards.push_back(f);
+            }
+            if (cards.size() >= design::motion::maxCardEntranceStaggerItems)
+                break;
+        }
+        if (!cards.isEmpty())
+            AnimationEngine::instance().staggeredEntrance(cards, MotionController::Scope::CardEntrance, QPoint(0, 16));
+    });
+}
 
 PageTransition::PageTransition(QWidget *parent) : QWidget(parent)
 {
@@ -42,6 +83,10 @@ void PageTransition::play(const QPixmap &outgoing, int direction, MotionControll
     direction_ = direction >= 0 ? 1 : -1;
     distancePx_ = qMax(0, distancePx);
     frameTimer_.invalidate();
+    if (!parentWidget()) {
+        finish();
+        return;
+    }
     setGeometry(parentWidget()->rect());
     raise();
     show();
@@ -94,6 +139,8 @@ void PageTransition::transitionTo(QStackedWidget *stack, QWidget *target, bool a
 
     if (canAnimate && overlay && !outgoing.isNull())
         overlay->play(outgoing, direction, scope, distancePx);
+    if (animated && stack->isVisible())
+        scheduleCardSettle(target);
 }
 
 void PageTransition::finish()
@@ -122,11 +169,38 @@ void PageTransition::paintEvent(QPaintEvent *)
         MotionController::instance().reportFrameDurationMs(static_cast<double>(frameTimer_.nsecsElapsed()) / 1'000'000.0);
     frameTimer_.start();
     const double progress = animation_.currentValue().toDouble();
+    const bool reduced = MotionController::instance().effectiveQuality() == MotionQuality::Reduced;
     QPainter painter(this);
-    // Keep the overlay translucent so the themed incoming page shows smoothly underneath the fading outgoing frame.
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
     painter.setOpacity(1.0 - progress);
-    const double dist = static_cast<double>(distancePx_);
-    const double offset = (MotionController::instance().effectiveQuality() == MotionQuality::Reduced)
-        ? 0.0 : (-dist * direction_ * progress);
-    painter.drawPixmap(QPointF(offset, 0.0), frame_);
+    if (reduced) {
+        painter.drawPixmap(QPointF(0.0, 0.0), frame_);
+        return;
+    }
+    // LeviLamina-inspired cinematic scale-down + diagonal lift as incoming page glides beneath.
+    const double scale = 1.0 - 0.026 * progress;
+    const double dist = static_cast<double>(distancePx_) * 1.45;
+    const double dx = -dist * direction_ * progress;
+    const double dy = -8.0 * progress;
+    const QPointF center(width() * 0.5, height() * 0.5);
+    painter.save();
+    painter.translate(center.x() + dx, center.y() + dy);
+    painter.scale(scale, scale);
+    painter.translate(-center.x(), -center.y());
+    painter.drawPixmap(QPointF(0.0, 0.0), frame_);
+    painter.restore();
+
+    // Soft sweeping light edge across the cut (accent-tinted shimmer, fades smoothly in and out).
+    const double envelope = 4.0 * progress * (1.0 - progress);
+    if (envelope > 0.005) {
+        const double edgeX = direction_ > 0 ? width() * (1.0 - progress) : width() * progress;
+        QLinearGradient edge(edgeX - 48.0, 0.0, edgeX + 48.0, 0.0);
+        QColor clear(139, 92, 246, 0);
+        QColor sheen(167, 139, 250, static_cast<int>(80 * envelope));
+        edge.setColorAt(0.0, clear);
+        edge.setColorAt(0.5, sheen);
+        edge.setColorAt(1.0, clear);
+        painter.setOpacity(1.0);
+        painter.fillRect(QRectF(edgeX - 48.0, 0.0, 96.0, height()), edge);
+    }
 }

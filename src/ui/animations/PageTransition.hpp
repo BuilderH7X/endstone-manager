@@ -28,6 +28,10 @@ public:
     static void transitionTo(QStackedWidget *stack, QWidget *target, bool animated,
                              MotionController::Scope scope = MotionController::Scope::PageTransition,
                              int distancePx = 14);
+    /**
+     * @brief Schedules LeviLamina-style staggered spring entrance for visible top-level cards.
+     */
+    static void scheduleCardSettle(QWidget *page);
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;

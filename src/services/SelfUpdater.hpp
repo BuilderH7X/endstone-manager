@@ -113,6 +113,9 @@ public:
     void clearStagedPackage();
     bool busy() const { return downloading_; }
     bool wasCancelled() const { return cancelled_; }
+    bool isPreparedFor(const QString &version, InstallMode mode) const;
+    QString preparedPath() const { return prepared_.path; }
+    QString preparedDetail() const { return prepared_.detail; }
 #ifdef ENDSTONE_SMOKE_TEST
     void useTestNetwork(QNetworkAccessManager &network) { network_ = &network; }
 #endif

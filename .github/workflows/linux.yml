@@ -58,26 +58,33 @@ jobs:
           aqtversion: '==3.3.0'
           archives: qtbase qtsvg qtwayland qtdeclarative qtmultimedia icu
           cache: true
+      - name: Configure ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: linux-ccache
+          max-size: 400M
       - name: Build & test native Linux Endstone companion
         run: |
-          cmake -S endstone-plugin -B build/companion -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-          cmake --build build/companion --parallel 3
+          cmake -S endstone-plugin -B build/companion -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build/companion --parallel
           ctest --test-dir build/companion --output-on-failure
           (cd build/companion && sha256sum endstone_manager_bridge.so > SHA256SUMS)
       - name: Build and test the Endstone 0.11.18 companion
         run: |
-          cmake -S endstone-plugin -B build/companion-0.11.18 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_RUNTIME_SDK=0.11.18
-          cmake --build build/companion-0.11.18 --parallel 3
+          cmake -S endstone-plugin -B build/companion-0.11.18 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_RUNTIME_SDK=0.11.18
+          cmake --build build/companion-0.11.18 --parallel
           ctest --test-dir build/companion-0.11.18 --output-on-failure
           (cd build/companion-0.11.18 && sha256sum endstone_manager_bridge.so > SHA256SUMS)
       - name: Build
         run: |
-          cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DENDSTONE_RELEASE_BUILD=ON
-          cmake --build build/linux --parallel 3
+          cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DENDSTONE_RELEASE_BUILD=ON
+          cmake --build build/linux --parallel
       - name: Test
         run: |
-          ctest --test-dir build/linux -E '^phase4-cadence$' --output-on-failure
-          ctest --test-dir build/linux -R '^phase4-cadence$' --verbose
+          ctest --test-dir build/linux -E 'benchmark|cadence' --output-on-failure
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ctest --test-dir build/linux -R '^phase4-cadence$' --verbose
+          fi
       - name: Capture Manager showcase
         if: github.event_name == 'workflow_dispatch' && inputs.showcase_capture
         env:

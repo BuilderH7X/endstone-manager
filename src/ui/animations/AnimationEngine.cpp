@@ -282,7 +282,9 @@ QAbstractAnimation *AnimationEngine::slide(QWidget *target, const QPoint &offset
 
     auto *anim = new QPropertyAnimation(target, "geometry", target);
     anim->setDuration(duration);
-    anim->setEasingCurve(slideIn ? motion.effectiveEasing(scope) : design::motion::exitEase);
+    anim->setEasingCurve(slideIn
+        ? (scope == Scope::CardEntrance ? design::motion::fluentEntranceCurve(0.72) : QEasingCurve(motion.effectiveEasing(scope)))
+        : QEasingCurve(design::motion::exitEase));
     anim->setStartValue(startGeo);
     anim->setEndValue(endGeo);
     attachFrameReporter(anim);
