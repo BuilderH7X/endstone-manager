@@ -74,7 +74,7 @@ jobs:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
           version=${TAG#v}
-          mkdir release-assets bridge-stage
+          mkdir release-assets
           cp "downloads/EndstoneManager-Windows-Installer/EndstoneManager-$version-Windows-x64-Setup.exe" release-assets/
           cp downloads/EndstoneManager-Windows-x64/EndstoneManager-Windows-x64.zip "release-assets/EndstoneManager-$version-Windows-x64-Portable.zip"
           cp downloads/EndstoneManager-Linux-x86_64/EndstoneManager-Linux-x86_64.tar.gz "release-assets/EndstoneManager-$version-Linux-x86_64.tar.gz"
@@ -85,25 +85,10 @@ jobs:
               windows-inventory.txt linux-inventory.txt; then exit 1; fi
           grep -x './LICENSE' linux-inventory.txt
           grep -x './THIRD-PARTY-NOTICES.txt' linux-inventory.txt
-          cp downloads/endstone-manager-bridge-windows-x64/* bridge-stage/
-          cp LICENSE NOTICE THIRD-PARTY-NOTICES.txt bridge-stage/
-          cp -r licenses bridge-stage/
-          (cd bridge-stage && sha256sum -c SHA256SUMS && zip -qr ../release-assets/EndstoneManager-Bridge-Endstone-0.11.17-Windows-x64.zip .)
-          mkdir linux-bridge-stage
-          cp downloads/endstone-manager-bridge-linux-x86_64/* linux-bridge-stage/
-          cp LICENSE NOTICE THIRD-PARTY-NOTICES.txt linux-bridge-stage/
-          cp -r licenses linux-bridge-stage/
-          (cd linux-bridge-stage && sha256sum -c SHA256SUMS && tar -czf ../release-assets/EndstoneManager-Bridge-Endstone-0.11.17-Linux-x86_64.tar.gz .)
-          for platform in windows-x64 linux-x86_64; do
-            mkdir -p "bridge-0.11.18-$platform"
-            stage="bridge-0.11.18-$platform"
-            cp "downloads/endstone-manager-bridge-0.11.18-$platform/"* "$stage/"
-            cp LICENSE NOTICE THIRD-PARTY-NOTICES.txt "$stage/"
-            cp -r licenses "$stage/"
-            (cd "$stage" && sha256sum -c SHA256SUMS)
-          done
-          (cd bridge-0.11.18-windows-x64 && zip -qr ../release-assets/EndstoneManager-Bridge-Endstone-0.11.18-Windows-x64.zip .)
-          (cd bridge-0.11.18-linux-x86_64 && tar -czf ../release-assets/EndstoneManager-Bridge-Endstone-0.11.18-Linux-x86_64.tar.gz .)
+          grep -q 'companion/endstone_manager_bridge.dll' windows-inventory.txt
+          grep -q 'companion/0.11.18/endstone_manager_bridge.dll' windows-inventory.txt
+          grep -q './companion/endstone_manager_bridge.so' linux-inventory.txt
+          grep -q './companion/0.11.18/endstone_manager_bridge.so' linux-inventory.txt
           cp THIRD-PARTY-NOTICES.txt release-assets/
           (cd release-assets && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f

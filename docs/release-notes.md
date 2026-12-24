@@ -64,7 +64,7 @@ In **Worlds & Backups → Backups**, v1.4.0 also adds an optional recommendation
 
 - **Windows x64** — Setup installer (`EndstoneManager-1.4.0-Windows-x64-Setup.exe`) and portable ZIP (`EndstoneManager-1.4.0-Windows-x64-Portable.zip`).
 - **Linux x86-64** — Portable tarball (`EndstoneManager-1.4.0-Linux-x86_64.tar.gz`) with desktop launcher script.
-- **Companion Packages:** Endstone `0.11.17` and `0.11.18` companions for Windows x64 and Linux x86-64.
+- **Bundled Companions:** Endstone `0.11.17` and `0.11.18` companion bridges are **already included** inside the standard Windows installer, Windows portable ZIP, and Linux tarball — no separate bridge download is needed.
 
 Verify all downloaded files against `SHA256SUMS`.
 
