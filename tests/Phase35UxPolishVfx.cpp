@@ -75,8 +75,15 @@ void saveShot(QWidget *widget, const QString &dir, const QString &fileName, int 
         shot.save(QDir(dir).filePath(fileName), "PNG");
 }
 
-QByteArray makeFakePeDll(const QByteArray &extraMarker)
+#ifdef Q_OS_WIN
+constexpr const char *kOptimizerFileName = "endstone_optimizer.dll";
+#else
+constexpr const char *kOptimizerFileName = "endstone_optimizer.so";
+#endif
+
+QByteArray makeFakeNativePlugin(const QByteArray &extraMarker)
 {
+#ifdef Q_OS_WIN
     // Build a minimal valid PE32+ x64 DLL with 1 section (.edata) exporting
     // "init_endstone_plugin" and `extraMarker` so Plugins.cpp::inspectDll() validates it end-to-end.
     QByteArray dll(2048, '\0');
@@ -114,6 +121,18 @@ QByteArray makeFakePeDll(const QByteArray &extraMarker)
     dll.replace(static_cast<qsizetype>(expOff + 48), sym1.size(), sym1);
     dll.replace(static_cast<qsizetype>(expOff + 48 + sym1.size() + 1), extraMarker.size(), extraMarker);
     return dll;
+#else
+    // Minimal ELF64 little-endian ET_DYN x86-64 shared object carrying Endstone symbol markers.
+    QByteArray elf(512, '\0');
+    elf[0] = 0x7f; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+    elf[4] = 2; // ELFCLASS64
+    elf[5] = 1; // ELFDATA2LSB
+    qToLittleEndian<quint16>(3, elf.data() + 16);    // ET_DYN
+    qToLittleEndian<quint16>(0x3E, elf.data() + 18); // EM_X86_64
+    const QByteArray payload = QByteArrayLiteral("init_endstone_plugin ") + extraMarker;
+    elf.replace(128, payload.size(), payload);
+    return elf;
+#endif
 }
 
 QString companionSettingsKey(const ServerDefinition &server)
@@ -180,7 +199,7 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
         srv.endstone = QStringLiteral("0.11.17");
         srv.minecraft = QStringLiteral("1.26.70.3");
 
-        const QByteArray bridgeDll = makeFakePeDll(QByteArrayLiteral("endstone_manager_sdk_0_11_17"));
+        const QByteArray bridgeDll = makeFakeNativePlugin(QByteArrayLiteral("endstone_manager_sdk_0_11_17"));
         const QString bridgePath = QDir(srvDir.path()).filePath(QStringLiteral("plugins/") + companionFileName);
         {
             QFile f(bridgePath);
@@ -199,14 +218,14 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
             return failP35("Companion with matching trusted SHA-256 did not inspect as Verified.");
         }
 
-        const QByteArray optDll = makeFakePeDll(QByteArrayLiteral("endstone_optimizer"));
-        const QString optPath = QDir(srvDir.path()).filePath(QStringLiteral("plugins/endstone_optimizer.dll"));
+        const QByteArray optDll = makeFakeNativePlugin(QByteArrayLiteral("endstone_optimizer"));
+        const QString optPath = QDir(srvDir.path()).filePath(QStringLiteral("plugins/") + QLatin1String(kOptimizerFileName));
         {
             QFile f(optPath);
             if (!f.open(QIODevice::WriteOnly) || f.write(optDll) != optDll.size()) {
                 settings.remove(companionSettingsKey(srv));
                 restoreState();
-                return failP35("Failed writing synthetic optimizer DLL.");
+                return failP35("Failed writing synthetic optimizer binary.");
             }
         }
 
@@ -224,7 +243,7 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
                     return failP35(QStringLiteral("Bridge reported stale compatibility: %1 / %2").arg(p.status, p.compatibility));
                 }
             }
-            if (fname == QLatin1String("endstone_optimizer.dll")) {
+            if (fname == QString::fromLatin1(kOptimizerFileName).toLower()) {
                 sawOpt = true;
                 if (p.compatibility.contains(QLatin1String("Requires Runtime Verification"), Qt::CaseInsensitive)
                     || !p.compatibility.contains(srv.endstone) || !p.description.contains(srv.minecraft)) {
@@ -253,7 +272,7 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
         srv.endstone = QStringLiteral("0.11.17");
         srv.minecraft = QStringLiteral("1.26.70.3");
         QDir(srvDir.path()).mkpath(QStringLiteral("plugins"));
-        const QByteArray bridgeDll = makeFakePeDll(QByteArrayLiteral("endstone_manager_sdk_0_11_17"));
+        const QByteArray bridgeDll = makeFakeNativePlugin(QByteArrayLiteral("endstone_manager_sdk_0_11_17"));
         QFile f(QDir(srvDir.path()).filePath(QStringLiteral("plugins/") + companionFileName));
         if (!f.open(QIODevice::WriteOnly) || f.write(bridgeDll) != bridgeDll.size()) {
             restoreState();
@@ -540,11 +559,11 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
                 fakeExePath = QDir(liveSrvDir.path()).filePath(QStringLiteral("bedrock_server.exe"));
                 QFile exe(fakeExePath);
                 if (exe.open(QIODevice::WriteOnly)) { exe.write("stub"); exe.close(); }
-                const QByteArray bDll = makeFakePeDll(QByteArrayLiteral("endstone_manager_sdk_0_11_17"));
+                const QByteArray bDll = makeFakeNativePlugin(QByteArrayLiteral("endstone_manager_sdk_0_11_17"));
                 QFile bf(QDir(liveSrvDir.path()).filePath(QStringLiteral("plugins/") + companionFileName));
                 if (bf.open(QIODevice::WriteOnly)) { bf.write(bDll); bf.close(); }
-                const QByteArray oDll = makeFakePeDll(QByteArrayLiteral("endstone_optimizer"));
-                QFile of(QDir(liveSrvDir.path()).filePath(QStringLiteral("plugins/endstone_optimizer.dll")));
+                const QByteArray oDll = makeFakeNativePlugin(QByteArrayLiteral("endstone_optimizer"));
+                QFile of(QDir(liveSrvDir.path()).filePath(QStringLiteral("plugins/") + QLatin1String(kOptimizerFileName)));
                 if (of.open(QIODevice::WriteOnly)) { of.write(oDll); of.close(); }
                 ServerDefinition liveDef;
                 liveDef.name = QStringLiteral("Survival Alpha");
