@@ -66,19 +66,19 @@ jobs:
       - name: Build & test native Linux Endstone companion
         run: |
           cmake -S endstone-plugin -B build/companion -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-          cmake --build build/companion --parallel
+          cmake --build build/companion --parallel "$(nproc)"
           ctest --test-dir build/companion --output-on-failure
           (cd build/companion && sha256sum endstone_manager_bridge.so > SHA256SUMS)
       - name: Build and test the Endstone 0.11.18 companion
         run: |
           cmake -S endstone-plugin -B build/companion-0.11.18 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENDSTONE_RUNTIME_SDK=0.11.18
-          cmake --build build/companion-0.11.18 --parallel
+          cmake --build build/companion-0.11.18 --parallel "$(nproc)"
           ctest --test-dir build/companion-0.11.18 --output-on-failure
           (cd build/companion-0.11.18 && sha256sum endstone_manager_bridge.so > SHA256SUMS)
       - name: Build
         run: |
           cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DENDSTONE_RELEASE_BUILD=ON
-          cmake --build build/linux --parallel
+          cmake --build build/linux --parallel "$(nproc)"
       - name: Test
         run: |
           ctest --test-dir build/linux -E 'benchmark|cadence' --output-on-failure
