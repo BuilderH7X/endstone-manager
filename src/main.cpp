@@ -4,7 +4,6 @@
 #include "services/Diagnostics.hpp"
 #include "services/WindowWatchdog.hpp"
 #include "services/LeviLaminaPlan.hpp"
-#include "services/LeviCatalogue.hpp"
 #include <QTemporaryDir>
 #include <cstdio>
 #include "ui/pages/ReleaseInfo.hpp"
@@ -33,7 +32,6 @@ int runPhase8Benchmark(int mebibytes);
 int runPhase9Polish();
 int runPhase9Audio();
 int runPhase9Interaction(const QString &fixture, int seconds);
-int runPhase10Marketplace(bool live);
 int runPhase11ContentManagement();
 int runPhase12Configuration();
 int runPhase13SetupNetwork();
@@ -54,6 +52,7 @@ int runPhase27ModernizationStage4(const QStringList &arguments);
 int runPhase28ModernizationStage5(const QStringList &arguments);
 int runPhase29ModernizationStage6(const QStringList &arguments);
 int runPhase30ModernizationStage7(const QStringList &arguments);
+int runPhase31ModernizationStage8(const QStringList &arguments);
 int runStage61AddonActivation(const QString &bdsDir);
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
@@ -128,36 +127,6 @@ int main(int argc, char *argv[])
         return runPhase5PlayerModel();
     if (arguments.value(1) == "--content-test")
         return runPhase6Content();
-    if (arguments.value(1) == "--catalogue-test") {
-        const QTemporaryDir cache;
-        if (!cache.isValid()) return 1;
-        const auto result = loadLeviCatalogue(cache.filePath("levimc.json"));
-        QString error;
-        const auto releases = leviCatalogueReleases("github.com/LiteLDev/LeviOptimize", "1.26.60.6", error);
-        if (!result.error.isEmpty() || !error.isEmpty() || result.entries.isEmpty() || releases.isEmpty()) {
-            std::fprintf(stderr, "%s\n", qPrintable(result.error + ' ' + error));
-            return 1;
-        }
-        QUrl image;
-        for (const auto &entry : result.entries) {
-            if (entry.id.compare("github.com/CoralFans-Dev/CoralFans", Qt::CaseInsensitive) == 0) {
-                image = entry.thumbnail;
-                break;
-            }
-        }
-        const auto thumbnailPath = cache.filePath("thumbnails");
-        if (image.isEmpty() || !loadLeviThumbnail(image, thumbnailPath, true).isNull()
-            || loadLeviThumbnail(image, thumbnailPath, false).isNull()
-            || loadLeviThumbnail(image, thumbnailPath, true).isNull()
-            || !clearLeviThumbnailCache(thumbnailPath) || !loadLeviThumbnail(image, thumbnailPath, true).isNull()) {
-            std::fprintf(stderr, "Official LeviMC thumbnail download, offline reuse, or clear failed.\n");
-            return 1;
-        }
-        std::fprintf(stderr, "Official LeviMC thumbnail downloaded, loaded offline, and cleared.\n");
-        std::fprintf(stderr, "Official LeviMC catalogue: %lld Windows server entries; %lld matching LeviOptimize release rows.\n",
-            static_cast<long long>(result.entries.size()), static_cast<long long>(releases.size()));
-        return 0;
-    }
     if (arguments.value(1) == "--workspace-test")
         return runPhase7Workspace();
     if (arguments.value(1) == "--maintenance-test")
@@ -200,8 +169,6 @@ int main(int argc, char *argv[])
         return runPhase9Audio();
     if (arguments.value(1) == "--polish-interaction")
         return runPhase9Interaction(arguments.value(2), qBound(2, arguments.value(3).toInt(), 14400));
-    if (arguments.value(1) == "--marketplace-test")
-        return runPhase10Marketplace(arguments.contains("--live"));
     if (arguments.value(1) == "--content-management-test")
         return runPhase11ContentManagement();
     if (arguments.value(1) == "--configuration-test")
@@ -244,6 +211,8 @@ int main(int argc, char *argv[])
         return runPhase29ModernizationStage6(arguments);
     if (arguments.value(1) == "--modernization-stage7-test")
         return runPhase30ModernizationStage7(arguments);
+    if (arguments.value(1) == "--modernization-stage8-test")
+        return runPhase31ModernizationStage8(arguments);
     if (arguments.value(1) == "--stage61-addon-activation")
         return runStage61AddonActivation(arguments.value(2));
 #endif

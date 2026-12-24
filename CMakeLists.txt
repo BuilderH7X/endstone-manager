@@ -54,7 +54,8 @@ qt_add_executable(EndstoneManager WIN32
     src/server/BedrockQuery.hpp
     src/services/ServerInstaller.cpp
     src/services/LeviLaminaPlan.cpp
-    src/services/LeviCatalogue.cpp
+    src/services/HttpTransport.cpp
+    src/services/HttpTransport.hpp
     src/services/LoaderMigration.cpp
     src/services/ConnectionPreflight.cpp
     src/services/Gamerules.cpp
@@ -71,6 +72,7 @@ qt_add_executable(EndstoneManager WIN32
     src/content/CompatibilityEngine.cpp
     src/content/CompatibilityEngine.hpp
     src/content/ContentProvenance.cpp
+    src/content/ContentProviderBoundary.hpp
     src/content/ContentInventory.hpp
     src/content/ContentInventory.cpp
     src/content/DependencyGraph.cpp
@@ -102,10 +104,6 @@ qt_add_executable(EndstoneManager WIN32
     src/content/WorldDatabase.cpp
     src/services/Maintenance.cpp
     src/services/ServerInstaller.hpp
-    src/marketplace/MarketplaceModels.cpp
-    src/marketplace/MarketplaceCache.cpp
-    src/marketplace/MarketplaceSecurity.cpp
-    src/marketplace/MarketplaceProviders.cpp
     src/ui/MainWindow.cpp
     src/ui/animations/AnimationEngine.cpp
     src/ui/animations/AnimationEngine.hpp
@@ -138,8 +136,6 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ConsoleView.cpp
     src/content/ImportReview.cpp
     src/ui/pages/ImportPage.cpp
-    src/ui/pages/LeviCataloguePage.cpp
-    src/ui/pages/MarketplacePage.cpp
     src/ui/pages/CompatibilityPage.cpp
     src/ui/pages/CompatibilityPage.hpp
     src/ui/pages/ContentPage.cpp
@@ -255,7 +251,7 @@ if(BUILD_TESTING)
     add_executable(EndstoneServerFixture tests/ServerFixture.cpp)
     target_sources(EndstoneManager PRIVATE tests/Phase1Smoke.cpp tests/Phase2Integration.cpp tests/Phase3Console.cpp
         tests/Phase4Monitoring.cpp tests/Phase5Protocol.cpp tests/Phase6Content.cpp tests/Phase7Workspace.cpp
-        tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp tests/Phase10Marketplace.cpp
+        tests/Phase8Maintenance.cpp tests/Phase9Polish.cpp
         tests/Phase11ContentManagement.cpp tests/Phase12Configuration.cpp tests/Phase13SetupNetwork.cpp
         tests/Phase14Performance.cpp tests/Phase15CompanionLip.cpp tests/Phase16CompatibilityBridge.cpp
         tests/Phase17AdvancedManagement.cpp tests/Phase18Stage1Fixes.cpp tests/Phase19Stage2ContentRepair.cpp
@@ -265,7 +261,8 @@ if(BUILD_TESTING)
         tests/Phase26ModernizationStage3.cpp tests/Phase27ModernizationStage4.cpp
         tests/Phase28ModernizationStage5.cpp
         tests/Phase29ModernizationStage6.cpp
-        tests/Phase30ModernizationStage7.cpp)
+        tests/Phase30ModernizationStage7.cpp
+        tests/Phase31ModernizationStage8.cpp)
     target_compile_definitions(EndstoneManager PRIVATE ENDSTONE_SMOKE_TEST)
     add_test(NAME phase1-smoke COMMAND EndstoneManager --smoke-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase2-process COMMAND EndstoneManager --process-test $<TARGET_FILE:EndstoneServerFixture>)
@@ -287,7 +284,6 @@ if(BUILD_TESTING)
     add_test(NAME phase8-maintenance COMMAND EndstoneManager --maintenance-test)
     add_test(NAME live-database-backup COMMAND EndstoneManager --live-database-test $<TARGET_FILE:EndstoneServerFixture>)
     add_test(NAME phase9-polish COMMAND EndstoneManager --polish-test)
-    add_test(NAME phase10-marketplace COMMAND EndstoneManager --marketplace-test)
     add_test(NAME phase11-content-management COMMAND EndstoneManager --content-management-test)
     add_test(NAME phase12-configuration COMMAND EndstoneManager --configuration-test)
     add_test(NAME phase13-setup-network COMMAND EndstoneManager --setup-network-test)
@@ -308,7 +304,8 @@ if(BUILD_TESTING)
     add_test(NAME phase28-modernization-stage5 COMMAND EndstoneManager --modernization-stage5-test)
     add_test(NAME phase29-modernization-stage6 COMMAND EndstoneManager --modernization-stage6-test)
     add_test(NAME phase30-modernization-stage7 COMMAND EndstoneManager --modernization-stage7-test)
-    set_tests_properties(phase10-marketplace phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc phase24-modernization-stage1 phase25-modernization-stage2 phase26-modernization-stage3 phase27-modernization-stage4 phase28-modernization-stage5 phase29-modernization-stage6 phase30-modernization-stage7 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+    add_test(NAME phase31-modernization-stage8 COMMAND EndstoneManager --modernization-stage8-test)
+    set_tests_properties(phase11-content-management phase12-configuration phase13-setup-network phase14-performance phase15-companion-lip phase16-compatibility-bridge phase17-advanced-management phase18-stage1-fixes phase19-stage2-content-repair phase20-stage3-updates phase21-stage4-design-motion phase22-stage5-redesign phase23-stage6-rc phase24-modernization-stage1 phase25-modernization-stage2 phase26-modernization-stage3 phase27-modernization-stage4 phase28-modernization-stage5 phase29-modernization-stage6 phase30-modernization-stage7 phase31-modernization-stage8 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     foreach(scale IN ITEMS 1.25 2.0)
         add_test(NAME phase9-polish-scale-${scale} COMMAND EndstoneManager --polish-test)
         set_tests_properties(phase9-polish-scale-${scale} PROPERTIES

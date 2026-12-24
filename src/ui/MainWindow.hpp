@@ -54,6 +54,7 @@ public:
     ~MainWindow() override;
 
     static Page migrateLegacyPageName(const QString &legacyName, QString *section = nullptr);
+    static void migrateObsoleteMarketplaceSettings(QSettings &settings);
     void runStartupUpdateFlow();
 
 protected:
@@ -78,6 +79,7 @@ private:
     friend int runPhase28ModernizationStage5(const QStringList &arguments);
     friend int runPhase29ModernizationStage6(const QStringList &arguments);
     friend int runPhase30ModernizationStage7(const QStringList &arguments);
+    friend int runPhase31ModernizationStage8(const QStringList &arguments);
 #endif
     void migrateLegacySettings();
     QWidget *makeTitleBar();

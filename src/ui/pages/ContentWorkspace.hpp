@@ -10,17 +10,12 @@
 
 class ActionButton;
 class CompatibilityPage;
-class ContentCard;
 class ContentPage;
 class EmptyState;
 class ImportPage;
-class InlineNotice;
-class LeviCataloguePage;
-class MarketplacePage;
 class PageHeader;
 class QLabel;
 class QStackedWidget;
-class QWidget;
 class SectionTabs;
 class ServerManager;
 class StatusBadge;
@@ -38,8 +33,6 @@ public:
     ImportPage *importPage() const { return import_; }
     ContentPage *pluginsPage() const { return plugins_; }
     ContentPage *addonsPage() const { return addons_; }
-    LeviCataloguePage *cataloguePage() const { return catalogue_; }
-    MarketplacePage *marketplacePage() const { return marketplace_; }
     CompatibilityPage *compatibilityPage() const { return compatibility_; }
     content::ContentInventoryService &inventory() { return inventory_; }
     content::compat::CompatibilityService &compatibilityService() { return compatService_; }
@@ -61,7 +54,6 @@ private:
     void ensureSection(const QString &id);
     void applyExtensionState(const QString &key, const QString &value);
     QWidget *buildExtensionsView();
-    QWidget *buildMarketplaceHost();
     QWidget *buildImportHost();
 
     ServerManager &manager_;
@@ -74,14 +66,7 @@ private:
     SectionTabs *tabs_ = nullptr;
     ActionButton *importButton_ = nullptr, *backFromImport_ = nullptr;
     QWidget *importBar_ = nullptr;
-    InlineNotice *loaderNotice_ = nullptr;
     QStackedWidget *stack_ = nullptr;
-
-    QWidget *marketplaceHost_ = nullptr;
-    QWidget *marketplaceNoticeHost_ = nullptr;
-    EmptyState *marketplaceDisabled_ = nullptr;
-    LeviCataloguePage *catalogue_ = nullptr;
-    MarketplacePage *marketplace_ = nullptr;
 
     ContentPage *plugins_ = nullptr;
     ContentPage *addons_ = nullptr;
@@ -96,14 +81,12 @@ private:
         extensions::ExtensionId id = extensions::ExtensionId::AddonManager;
         QString key;
         QString sectionId;
-        QString providerKey;
         StatusBadge *badge = nullptr;
         QLabel *status = nullptr;
         ActionButton *open = nullptr;
         ActionButton *change = nullptr;
         ActionButton *settingsBtn = nullptr;
         ActionButton *refreshBtn = nullptr;
-        ActionButton *clearCacheBtn = nullptr;
         ActionButton *repairBtn = nullptr;
         ActionButton *diagBtn = nullptr;
         ActionButton *remove = nullptr;

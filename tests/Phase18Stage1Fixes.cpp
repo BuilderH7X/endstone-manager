@@ -1,13 +1,11 @@
 #include "content/BedrockPacks.hpp"
 #include "content/ContentInventory.hpp"
 #include "content/ContentTransaction.hpp"
-#include "marketplace/MarketplaceCache.hpp"
 #include "server/ServerManager.hpp"
 #include "services/WindowWatchdog.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/pages/ContentPage.hpp"
 #include "ui/pages/ContentWorkspace.hpp"
-#include "ui/pages/MarketplacePage.hpp"
 
 #include <QApplication>
 #include <QDeadlineTimer>
@@ -148,32 +146,7 @@ int runPhase18Stage1Fixes()
         setupMgr.select(srv1.id);
     }
 
-    // Seed Marketplace offline cache so cold/warm Marketplace opening uses realistic card data offline
-    {
-        marketplace::MetadataCache mc(content::ContentInventoryService::defaultCacheDirectory());
-        QList<marketplace::MarketplaceListing> listings;
-        for (int i = 0; i < 12; ++i) {
-            marketplace::MarketplaceListing l;
-            l.provider = (i % 2 == 0) ? marketplace::ProviderId::GitHubReleases : marketplace::ProviderId::LeviMc;
-            l.id = QStringLiteral("stage1-listing-%1").arg(i);
-            l.canonicalSlug = (i == 0) ? QStringLiteral("sample_plugin_0") : l.id;
-            l.title = QStringLiteral("Stage 1 Catalog Entry %1").arg(i);
-            l.author = QStringLiteral("FixtureAuthor");
-            l.summary = QStringLiteral("Stage 1 marketplace benchmark entry #%1").arg(i);
-            l.kind = (i % 2 == 0) ? marketplace::ContentKind::EndstonePlugin : marketplace::ContentKind::LeviLaminaMod;
-            l.loaderRequirement = (i % 2 == 0) ? QStringLiteral("endstone") : QStringLiteral("levilamina");
-            l.supportedBedrockVersions = {QStringLiteral("1.26.70")};
-            marketplace::MarketplaceRelease r;
-            r.id = l.id + QStringLiteral("@1.0.0");
-            r.version = QStringLiteral("1.0.0");
-            r.downloadMode = marketplace::DownloadMode::DirectDownload;
-            r.downloadUrl = QUrl(QStringLiteral("https://example.invalid/stage1-%1.whl").arg(i));
-            l.releases.append(r);
-            listings.append(l);
-        }
-        mc.save(marketplace::ProviderId::GitHubReleases, listings);
-    }
-
+    // Seed offline content tests without legacy marketplace cache
     const bool checkNativeWin = (qApp->platformName() == QLatin1String("windows"));
     int maxWin32Windows = 0;
     const auto checkNativeWindowCount = [&](const char *step) -> bool {
@@ -215,7 +188,7 @@ int runPhase18Stage1Fixes()
             {Page::Performance, QStringLiteral("benchmarks"), "Performance/benchmarks"},
             {Page::Content, QStringLiteral("plugins"), "Content/plugins (cold)"},
             {Page::Content, QStringLiteral("addons"), "Content/addons"},
-            {Page::Content, QStringLiteral("marketplace"), "Content/marketplace"},
+            {Page::Content, QStringLiteral("compatibility"), "Content/compatibility"},
             {Page::Content, QStringLiteral("extensions"), "Content/extensions"},
             {Page::Content, QStringLiteral("import"), "Content/import"},
             {Page::Content, QStringLiteral("plugins"), "Content/plugins (return)"},
@@ -269,11 +242,11 @@ int runPhase18Stage1Fixes()
         QApplication::processEvents();
         const qint64 warmAddonsMs = warmAddonsTimer.elapsed();
 
-        QElapsedTimer warmMarketTimer;
-        warmMarketTimer.start();
-        window.navigate(Page::Content, QStringLiteral("marketplace"));
+        QElapsedTimer warmCompatTimer;
+        warmCompatTimer.start();
+        window.navigate(Page::Content, QStringLiteral("compatibility"));
         QApplication::processEvents();
-        const qint64 warmMarketMs = warmMarketTimer.elapsed();
+        const qint64 warmMarketMs = warmCompatTimer.elapsed();
 
         if (inv.totalScanCount() != scansAfterCold) {
             return failStage1(QStringLiteral("Content tab switches triggered redundant background scans (%1 -> %2)")
@@ -359,61 +332,6 @@ int runPhase18Stage1Fixes()
 
         window.close();
         QApplication::processEvents();
-    }
-
-    // 2. Non-blocking MarketplacePage cold open + loading skeleton placeholder verification
-    {
-        QSettings settings;
-        settings.setValue("marketplace/offlineMode", false);
-
-        ServerManager mpMgr(dataDir);
-        mpMgr.select(srv1.id);
-
-        MarketplacePage mp(mpMgr, temp.filePath("mp-cold-cache"));
-        mp.service().setProviderEnabled(marketplace::ProviderId::GitHubReleases, true);
-        mp.service().setProviderEnabled(marketplace::ProviderId::LeviMc, false);
-        mp.service().setProviderEnabled(marketplace::ProviderId::CurseForge, false);
-        mp.service().setProviderEnabled(marketplace::ProviderId::Bedrinth, false);
-        mp.service().setProviderEnabled(marketplace::ProviderId::Mcpedl, false);
-        mp.service().setProviderEnabled(marketplace::ProviderId::OfficialMarketplace, false);
-
-        mp.service().setTransportForTesting([](const marketplace::HttpRequest &req, QObject *owner, marketplace::HttpCallback done) {
-            marketplace::HttpResponse resp;
-            resp.statusCode = 200;
-            const QString u = req.url.toString();
-            if (u.contains(QStringLiteral("/releases"))) {
-                resp.body = QByteArray(R"([{"id":1,"tag_name":"v1.0.0","name":"v1.0.0","body":"ok","prerelease":false,"draft":false,"assets":[{"id":1,"name":"demo-1.0.0-py3-none-any.whl","size":256,"browser_download_url":"https://github.com/BuilderH7X/endstone-optimizer/releases/download/v1.0.0/demo.whl"}]}])");
-            } else {
-                resp.body = QByteArray(R"({"description":"Mock repo","owner":{"login":"BuilderH7X"},"license":{"spdx_id":"Apache-2.0"}})");
-            }
-            QTimer::singleShot(140, owner, [done, resp] { done(resp); });
-        });
-
-        TopLevelWindowGuard mpGuard;
-        mpGuard.allow(&mp);
-        mpGuard.setAllowDialogs(false);
-        mpGuard.attach(qApp);
-
-        QElapsedTimer coldCallTimer;
-        coldCallTimer.start();
-        mp.resize(1140, 760);
-        mp.show();
-        QApplication::processEvents();
-        const qint64 mpOpenMs = coldCallTimer.elapsed();
-
-        if (mpOpenMs > 120)
-            return failStage1(QStringLiteral("Cold MarketplacePage::show blocked GUI thread (%1 ms)").arg(mpOpenMs));
-        if (mp.visibleCardCount() == 0)
-            return failStage1("Cold MarketplacePage did not render loading skeleton cards while searching");
-        if (!waitUntil([&] { return !mp.busy() && !mp.filteredListings().isEmpty(); }, 6000))
-            return failStage1("MarketplacePage async search did not replace skeleton with results");
-        if (!mpGuard.incidents().isEmpty())
-            return failStage1("MarketplacePage created unexpected top-level window(s)");
-
-        std::fprintf(stderr, "Stage 1 Marketplace async open: %lld ms, final listings=%lld\n",
-            static_cast<long long>(mpOpenMs),
-            static_cast<long long>(mp.filteredListings().size()));
-        mp.close();
     }
 
     return 0;

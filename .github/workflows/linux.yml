@@ -33,10 +33,6 @@ on:
         type: choice
         options: ['0', '15', '30', '60', '120', '240']
         default: '0'
-      catalogue:
-        description: Verify the official LeviMC catalogue and variant data
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -121,11 +117,6 @@ jobs:
           fi
           if [[ "${{ inputs.download_resume }}" == true ]]; then export ENDSTONE_TEST_DOWNLOAD_RESUME=1; fi
           build/linux/EndstoneManager --endstone-test "$(command -v python3)" --bedrock "${args[@]}"
-      - name: Verify official LeviMC catalogue
-        if: github.event_name == 'workflow_dispatch' && inputs.catalogue
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: build/linux/EndstoneManager --catalogue-test
       - name: Package and test Linux x86-64
         run: |
           mkdir -p preview/lib preview/plugins preview/companion/0.11.18

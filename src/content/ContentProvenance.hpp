@@ -2,10 +2,10 @@
 
 #include "content/BedrockPacks.hpp"
 #include "content/Plugins.hpp"
-#include "marketplace/MarketplaceModels.hpp"
 #include "server/ServerDefinition.hpp"
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QHash>
 #include <QList>
 #include <QSet>
@@ -38,11 +38,30 @@ struct BaselineInventory {
     QHash<QString, QByteArray> manifestHashes; // lower("<uuid>|<behavior|resource>") -> sha256 hex
 };
 
+struct ProvenanceReceipt {
+    QString providerKey;
+    QString listingId;
+    QString title;
+    QString version;
+    QString manifestUuid;
+    QString packageId;
+    QString lipPackageId;
+    QString installMethod;       // "marketplace", "import", "manual", "manager"
+    QString targetServerId;
+    QStringList relatedPackIds;  // Linked companion pack UUIDs from same bundle/source
+    QString installedPath;
+    QString downloadUrl;
+    QByteArray publisherSha256;
+    QByteArray installedSha256;
+    bool publisherHashVerified = false;
+    QDateTime installedAt;
+};
+
 struct ClassifiedPack {
     Pack pack;
     ContentOrigin origin = ContentOrigin::UnverifiedOrigin;
     QString originDetail;
-    marketplace::ProvenanceReceipt receipt;
+    ProvenanceReceipt receipt;
     bool hasReceipt = false;
     bool protectedBuiltin = false;
     QStringList activeWorlds;
@@ -86,10 +105,14 @@ bool isVerifiedBuiltinPack(const Pack &pack, const QString &bedrockVersion, cons
 BaselineInventory loadServerBaseline(const QString &serverDirectory);
 QString saveServerBaseline(const QString &serverDirectory, const BaselineInventory &baseline);
 
+QList<ProvenanceReceipt> loadProvenanceReceipts(const QString &serverDirectory);
+QString recordProvenanceReceipt(const QString &serverDirectory, const ProvenanceReceipt &receipt);
+QString removeProvenanceReceipts(const QString &serverDirectory, const QStringList &keysOrPaths);
+
 QList<ClassifiedPack> classifyPacks(
     const ServerDefinition &server,
     const QList<Pack> &packs,
-    const QList<marketplace::ProvenanceReceipt> &receipts,
+    const QList<ProvenanceReceipt> &receipts,
     const QHash<QString, WorldPacks> &worlds,
     const BaselineInventory *baseline = nullptr);
 

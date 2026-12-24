@@ -1,5 +1,4 @@
 #include "content/ContentInventory.hpp"
-#include "marketplace/MarketplaceCache.hpp"
 
 #include <QDateTime>
 #include <QDir>
@@ -179,7 +178,7 @@ ServerInventorySnapshot ContentInventoryService::scanServerBlocking(const Server
             out.worldsData.insert(w, worldPacks(def.directory, w));
 
         reconcileProvenanceReceipts(def, out.packs, out.plugins);
-        out.receipts = marketplace::loadProvenanceReceipts(def.directory);
+        out.receipts = loadProvenanceReceipts(def.directory);
         out.classifiedPacks = classifyPacks(def, out.packs, out.receipts, out.worldsData);
         out.addonGroups = groupRelatedPacks(out.classifiedPacks);
 
@@ -204,21 +203,7 @@ ServerInventorySnapshot ContentInventoryService::scanServerBlocking(const Server
         }
     }
 
-    if (!cacheDir.isEmpty()) {
-        marketplace::MetadataCache mc(cacheDir);
-        for (const auto pid : {marketplace::ProviderId::GitHubReleases,
-                               marketplace::ProviderId::LeviMc,
-                               marketplace::ProviderId::CurseForge,
-                               marketplace::ProviderId::Bedrinth}) {
-            const auto cached = mc.load(pid);
-            for (const auto &l : cached.listings) {
-                if (!l.id.isEmpty()) out.marketCatalog.insert(l.id.toCaseFolded(), l);
-                if (!l.manifestUuid.isEmpty()) out.marketCatalog.insert(l.manifestUuid.toCaseFolded(), l);
-                if (!l.lipPackageId.isEmpty()) out.marketCatalog.insert(l.lipPackageId.toCaseFolded(), l);
-                if (!l.canonicalSlug.isEmpty()) out.marketCatalog.insert(l.canonicalSlug.toCaseFolded(), l);
-            }
-        }
-    }
+    Q_UNUSED(cacheDir);
 
     out.scannedAtMs = QDateTime::currentMSecsSinceEpoch();
     out.valid = true;

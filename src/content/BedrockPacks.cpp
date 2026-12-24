@@ -530,7 +530,7 @@ QString installPacks(const ServerDefinition &server, const PackImport &bundle, c
         for (const auto &pack : proposed)
             if (!pack.uuid.isEmpty()) uuids.append(pack.uuid);
         for (const auto &pack : proposed) {
-            marketplace::ProvenanceReceipt r;
+            ProvenanceReceipt r;
             r.providerKey = QStringLiteral("import");
             r.installMethod = bundle.source.startsWith("https://", Qt::CaseInsensitive) ? QStringLiteral("marketplace") : QStringLiteral("import");
             r.listingId = pack.uuid;
@@ -544,7 +544,7 @@ QString installPacks(const ServerDefinition &server, const PackImport &bundle, c
             r.targetServerId = server.id;
             r.relatedPackIds = uuids;
             r.installedAt = QDateTime::currentDateTimeUtc();
-            marketplace::recordProvenanceReceipt(server.directory, r);
+            recordProvenanceReceipt(server.directory, r);
         }
     }
     return commitErr;
@@ -576,7 +576,7 @@ QString removePack(const ServerDefinition &server, const Pack &pack)
         return QStringLiteral("The pack changed on disk or its path is unsafe.");
     const auto commitErr = transaction.commit();
     if (commitErr.isEmpty())
-        marketplace::removeProvenanceReceipts(server.directory, {pack.uuid, pack.path});
+        removeProvenanceReceipts(server.directory, {pack.uuid, pack.path});
     return commitErr;
 }
 

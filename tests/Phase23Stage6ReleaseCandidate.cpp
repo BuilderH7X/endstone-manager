@@ -340,8 +340,8 @@ int runPhase23Stage6ReleaseCandidate(const QStringList &arguments)
         saveShot(&window, screenshotDir, QStringLiteral("stage6-dashboard-dark.png"));
         window.navigate(Page::Performance, QStringLiteral("overview"));
         saveShot(&window, screenshotDir, QStringLiteral("stage6-performance-dark.png"));
-        window.navigate(Page::Content, QStringLiteral("marketplace"));
-        saveShot(&window, screenshotDir, QStringLiteral("stage6-marketplace-dark.png"));
+        window.navigate(Page::Content, QStringLiteral("compatibility"));
+        saveShot(&window, screenshotDir, QStringLiteral("stage6-compatibility-dark.png"));
     }
 
     window.hide();

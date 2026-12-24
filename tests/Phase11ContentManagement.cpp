@@ -187,7 +187,7 @@ int runPhase11ContentManagement()
             return fail("Pack on unsupported/unbaselined BDS version was not marked UnverifiedOrigin.");
         if (!content::confirmPackOrigin(unk, packs.first(), content::ContentOrigin::ManuallyInstalled).isEmpty())
             return fail("confirmPackOrigin failed.");
-        auto receipts = marketplace::loadProvenanceReceipts(unk.directory);
+        auto receipts = content::loadProvenanceReceipts(unk.directory);
         classified = content::classifyPacks(unk, packs, receipts, {});
         if (classified.first().origin != content::ContentOrigin::ManuallyInstalled)
             return fail("Confirmed custom origin did not persist via ProvenanceReceipt.");
@@ -230,7 +230,7 @@ int runPhase11ContentManagement()
         content::saveBytes(QDir(grp.directory).filePath("resource_packs/magic2/manifest.json"), packManifestJson("MagicMod", "resources", sim2));
 
         const auto allPacks = content::installedPacks(grp);
-        const auto receipts = marketplace::loadProvenanceReceipts(grp.directory);
+        const auto receipts = content::loadProvenanceReceipts(grp.directory);
         QHash<QString, content::WorldPacks> wm{
             {"WorldA", content::worldPacks(grp.directory, "WorldA")},
             {"WorldB", content::worldPacks(grp.directory, "WorldB")}
@@ -254,7 +254,7 @@ int runPhase11ContentManagement()
         if (!content::Transaction::rollbackLatest(grp.directory).isEmpty())
             return fail("Rollback failed for combined pack bundle.");
         content::reconcileProvenanceReceipts(grp, content::installedPacks(grp), {});
-        if (!marketplace::loadProvenanceReceipts(grp.directory).isEmpty())
+        if (!content::loadProvenanceReceipts(grp.directory).isEmpty())
             return fail("Stale provenance receipts were not reconciled after rollback.");
     }
 

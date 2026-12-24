@@ -1,7 +1,7 @@
 #include "services/UpdateRegistry.hpp"
 #include "content/BedrockPacks.hpp"
 #include "content/Plugins.hpp"
-#include "marketplace/MarketplaceModels.hpp"
+#include "content/ContentProvenance.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "services/ExtensionRegistry.hpp"
 #include "services/OptimizerIntegration.hpp"
@@ -233,7 +233,7 @@ QList<UpdateEntry> inspectServerUpdates(
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = p.name;
         e.installedVersion = p.version.isEmpty() ? trU("Unknown") : p.version;
-        e.availableVersion = p.source.isEmpty() ? trU("Manual check") : trU("Refresh Marketplace");
+        e.availableVersion = p.source.isEmpty() ? trU("Manual check") : trU("Local content");
         e.status = UpdateStatus::VersionUnknown;
         e.compatibility = p.error.isEmpty() ? p.compatibility : p.error;
         e.changelogSummary = p.description.left(120);
@@ -244,17 +244,16 @@ QList<UpdateEntry> inspectServerUpdates(
         out.append(e);
     }
 
-    // 8. Marketplace receipts / Add-ons
+    // 8. Local content provenance receipts / Add-ons
     if (!server.directory.isEmpty()) {
-        const auto receipts = marketplace::loadProvenanceReceipts(server.directory);
+        const auto receipts = content::loadProvenanceReceipts(server.directory);
         for (const auto &r : receipts) {
             UpdateEntry e;
             e.category = UpdateCategory::MarketplaceAddon;
             e.categoryLabel = updateCategoryLabel(e.category);
             e.itemName = r.title.isEmpty() ? r.manifestUuid : r.title;
             e.installedVersion = r.version.isEmpty() ? trU("Installed") : r.version;
-            e.availableVersion = r.providerKey == "github" || r.providerKey == "levimc" || r.providerKey == "mcpedl"
-                ? trU("Refresh Marketplace") : trU("Manual provider check");
+            e.availableVersion = trU("Manual check");
             e.status = UpdateStatus::VersionUnknown;
             e.compatibility = r.providerKey;
             e.changelogSummary = trU("Receipt SHA-256 verified (%1)").arg(QString::fromLatin1(r.installedSha256.left(12)));
@@ -267,7 +266,7 @@ QList<UpdateEntry> inspectServerUpdates(
 
     // 9. Bundled Extensions
     for (const auto &desc : extensions::ExtensionRegistry::allDescriptors()) {
-        const auto st = extensions::ExtensionRegistry::evaluateState(desc.id, nullptr);
+        const auto st = extensions::ExtensionRegistry::evaluateState(desc.id);
         UpdateEntry e;
         e.category = UpdateCategory::BundledExtension;
         e.categoryLabel = updateCategoryLabel(e.category);

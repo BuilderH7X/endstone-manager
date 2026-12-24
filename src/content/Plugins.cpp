@@ -1,7 +1,7 @@
 #include "content/Plugins.hpp"
 #include "content/ContentTransaction.hpp"
+#include "content/ContentProvenance.hpp"
 #include "content/PackageArchive.hpp"
-#include "marketplace/MarketplaceModels.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "services/CompatibilityBridge.hpp"
 
@@ -473,7 +473,7 @@ QString installPlugin(const ServerDefinition &server, const PluginInfo &preview,
         return QStringLiteral("Could not stage plugin and installation metadata.");
     const auto commitErr = transaction.commit();
     if (commitErr.isEmpty()) {
-        marketplace::ProvenanceReceipt r;
+        ProvenanceReceipt r;
         r.providerKey = source.startsWith("https://", Qt::CaseInsensitive) ? QStringLiteral("marketplace") : QStringLiteral("import");
         r.installMethod = r.providerKey;
         r.listingId = pluginIdentity(preview.name);
@@ -485,7 +485,7 @@ QString installPlugin(const ServerDefinition &server, const PluginInfo &preview,
         r.installedSha256 = preview.hash;
         r.targetServerId = server.id;
         r.installedAt = QDateTime::currentDateTimeUtc();
-        marketplace::recordProvenanceReceipt(server.directory, r);
+        recordProvenanceReceipt(server.directory, r);
     }
     return commitErr;
 }
@@ -529,7 +529,7 @@ QString changePlugin(const ServerDefinition &server, const PluginInfo &plugin, b
         return QStringLiteral("Could not stage installation metadata.");
     const auto commitErr = transaction.commit();
     if (commitErr.isEmpty() && remove)
-        marketplace::removeProvenanceReceipts(server.directory, {plugin.packageId, pluginIdentity(plugin.name), plugin.path});
+        removeProvenanceReceipts(server.directory, {plugin.packageId, pluginIdentity(plugin.name), plugin.path});
     return commitErr;
 }
 }

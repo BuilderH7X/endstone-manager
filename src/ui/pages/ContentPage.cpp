@@ -196,8 +196,7 @@ struct ScannedInventory {
     QList<content::AddonGroup> groups;
     QHash<QString, content::WorldPacks> worldsData;
     QList<content::PluginInfo> plugins;
-    QList<marketplace::ProvenanceReceipt> receipts;
-    QHash<QString, marketplace::MarketplaceListing> marketCatalog;
+    QList<content::ProvenanceReceipt> receipts;
     QStringList worlds;
 };
 
@@ -440,10 +439,10 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, content::ContentInv
     emptyState_ = new EmptyState(packs ? "addons" : "plugins",
         packs ? tr("No custom add-ons installed") : tr("No plugins or mods installed"),
         packs ? tr("Built-in Minecraft packs are hidden by default. Enable 'Show built-in Minecraft packs' above or import an add-on.")
-              : tr("Install compatible Endstone plugins, import a local package, or browse the Marketplace."));
+              : tr("Install compatible Endstone plugins or import a local package to get started."));
     emptyState_->setObjectName(packs ? "addonsEmptyState" : "pluginsEmptyState");
-    emptyState_->setPrimaryAction(tr("Browse Marketplace"), "search", [this] {
-        if (openMarketplace) openMarketplace();
+    emptyState_->setPrimaryAction(tr("Import Content"), "download", [this] {
+        if (openImport) openImport();
     });
     hostLayout->addWidget(emptyState_);
 
@@ -813,22 +812,6 @@ void ContentPage::setBusy(bool busy, const QString &status)
     }
 }
 
-QString ContentPage::findUpdateVersion(const QString &identity, const QString &uuid, const QString &installedVer) const
-{
-    const auto check = [&](const QString &key) -> QString {
-        if (key.isEmpty()) return {};
-        const auto it = marketCatalogIndex_.constFind(key.toCaseFolded());
-        if (it == marketCatalogIndex_.cend() || it->releases.isEmpty()) return {};
-        const QString &avail = it->releases.first().version;
-        if (!avail.isEmpty() && !installedVer.isEmpty()
-            && QVersionNumber::fromString(avail) > QVersionNumber::fromString(installedVer))
-            return avail;
-        return {};
-    };
-    if (const QString u = check(uuid); !u.isEmpty()) return u;
-    return check(identity);
-}
-
 void ContentPage::applyInventorySnapshot(const content::ServerInventorySnapshot &res)
 {
     auto *current = manager_.active();
@@ -845,7 +828,6 @@ void ContentPage::applyInventorySnapshot(const content::ServerInventorySnapshot 
     plugins_ = res.plugins;
     pluginConfigFiles_ = res.pluginConfigFiles;
     receipts_ = res.receipts;
-    marketCatalogIndex_ = res.marketCatalog;
     worlds_ = res.worlds;
     lastRenderSignature_.clear();
 
@@ -913,23 +895,11 @@ void ContentPage::refresh(bool force)
     setBusy(true, tr("Scanning %1…").arg(def.name));
 
     runAsync(this, [def, companionPlugins, cacheDir, packs = packs_, gen] {
+        Q_UNUSED(cacheDir);
         ScannedInventory out;
         out.generation = gen;
         out.serverId = def.id;
-        out.receipts = marketplace::loadProvenanceReceipts(def.directory);
-
-        // Load cached marketplace metadata for non-blocking update badges
-        marketplace::MetadataCache mc(cacheDir);
-        for (const auto pid : {marketplace::ProviderId::GitHubReleases, marketplace::ProviderId::LeviMc,
-                               marketplace::ProviderId::CurseForge, marketplace::ProviderId::Bedrinth}) {
-            const auto cached = mc.load(pid);
-            for (const auto &l : cached.listings) {
-                if (!l.id.isEmpty()) out.marketCatalog.insert(l.id.toCaseFolded(), l);
-                if (!l.manifestUuid.isEmpty()) out.marketCatalog.insert(l.manifestUuid.toCaseFolded(), l);
-                if (!l.lipPackageId.isEmpty()) out.marketCatalog.insert(l.lipPackageId.toCaseFolded(), l);
-                if (!l.canonicalSlug.isEmpty()) out.marketCatalog.insert(l.canonicalSlug.toCaseFolded(), l);
-            }
-        }
+        out.receipts = content::loadProvenanceReceipts(def.directory);
 
         if (packs) {
             out.packs = content::installedPacks(def);
@@ -937,13 +907,13 @@ void ContentPage::refresh(bool force)
             for (const auto &w : out.worlds)
                 out.worldsData.insert(w, content::worldPacks(def.directory, w));
             content::reconcileProvenanceReceipts(def, out.packs, {});
-            out.receipts = marketplace::loadProvenanceReceipts(def.directory);
+            out.receipts = content::loadProvenanceReceipts(def.directory);
             out.classified = content::classifyPacks(def, out.packs, out.receipts, out.worldsData);
             out.groups = content::groupRelatedPacks(out.classified);
         } else {
             out.plugins = content::installedPlugins(def, companionPlugins);
             content::reconcileProvenanceReceipts(def, {}, out.plugins);
-            out.receipts = marketplace::loadProvenanceReceipts(def.directory);
+            out.receipts = content::loadProvenanceReceipts(def.directory);
         }
         return out;
     }, [this, def](const ScannedInventory &res) {
@@ -966,7 +936,6 @@ void ContentPage::refresh(bool force)
         for (const auto &p : plugins_)
             pluginConfigFiles_.insert(p.path, content::detectPluginConfigFiles(def, p));
         receipts_ = res.receipts;
-        marketCatalogIndex_ = res.marketCatalog;
         worlds_ = res.worlds;
         lastRenderSignature_.clear();
 
@@ -1136,7 +1105,7 @@ void ContentPage::applyFiltersAndRender()
                 if (!m) continue;
             }
             const bool runtimeLoaded = p.status.contains("Loaded", Qt::CaseInsensitive);
-            const bool hasUpdate = !findUpdateVersion(p.packageId.isEmpty() ? content::pluginIdentity(p.name) : p.packageId, {}, p.version).isEmpty();
+            const bool hasUpdate = false;
             if (fIdx == 1 && p.disabled) continue;
             if (fIdx == 2 && !runtimeLoaded) continue;
             if (fIdx == 3 && !p.disabled) continue;
@@ -1368,7 +1337,7 @@ void ContentPage::rebuildCards()
             const bool optimizer = isOptimizerPlugin(p);
             const bool companion = p.protectedPlugin;
             const QString idKey = p.packageId.isEmpty() ? content::pluginIdentity(p.name) : p.packageId;
-            const QString updateVer = companion ? QString{} : findUpdateVersion(idKey, {}, p.version);
+            const QString updateVer;
             const QStringList cfgFiles = pluginConfigFiles_.contains(p.path)
                 ? pluginConfigFiles_.value(p.path)
                 : ((syntheticMode_ || def.directory.isEmpty()) ? QStringList{} : content::detectPluginConfigFiles(def, p));
@@ -1663,7 +1632,7 @@ void ContentPage::renderDetails()
         const bool companion = p.protectedPlugin;
         const bool mods = displayingMods();
         const QString idKey = p.packageId.isEmpty() ? content::pluginIdentity(p.name) : p.packageId;
-        const QString updateVer = companion ? QString{} : findUpdateVersion(idKey, {}, p.version);
+        const QString updateVer;
         const QStringList cfgFiles = def.directory.isEmpty() ? QStringList{} : content::detectPluginConfigFiles(def, p);
 
         detailIcon_->setPixmap(interfaceIcon(optimizer ? "performance" : "plugins", theme_.accent).pixmap(QSize(32, 32), devicePixelRatioF()));
@@ -1690,8 +1659,7 @@ void ContentPage::renderDetails()
         detailWorldsRuntime_->setPlainText(QStringList{
             tr("Disk state: %1").arg(p.disabled ? tr("Disabled") : tr("Enabled")),
             tr("Runtime companion state: %1").arg(p.status),
-            tr("Source: %1").arg(p.source.isEmpty() ? tr("Unknown / pre-receipt") : p.source),
-            updateVer.isEmpty() ? tr("Marketplace updates: None cached") : tr("Available update: %1").arg(updateVer)
+            tr("Source: %1").arg(p.source.isEmpty() ? tr("Unknown / pre-receipt") : p.source)
         }.join('\n'));
 
         const auto addDetBtn = [&](const QString &txt, const QString &icon, bool primary, auto cb) {
@@ -1732,8 +1700,6 @@ void ContentPage::renderDetails()
         }
         if (optimizer && openOptimization)
             addDetBtn(tr("Optimization Center"), "performance", true, [this] { openOptimization(); });
-        if (!updateVer.isEmpty() && openMarketplace)
-            addDetBtn(tr("View Marketplace update (%1)").arg(updateVer), "search", true, [this] { openMarketplace(); });
         detailActionsLayout_->addStretch();
 
         if (cfgFiles.isEmpty()) {

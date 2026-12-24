@@ -3,7 +3,6 @@
 #include "content/BedrockPacks.hpp"
 #include "content/ContentProvenance.hpp"
 #include "content/Plugins.hpp"
-#include "marketplace/MarketplaceModels.hpp"
 #include "server/ServerDefinition.hpp"
 
 #include <QFileSystemWatcher>
@@ -30,8 +29,7 @@ struct ServerInventorySnapshot {
     QList<AddonGroup> addonGroups;
     QStringList worlds;
     QHash<QString, WorldPacks> worldsData;
-    QList<marketplace::ProvenanceReceipt> receipts;
-    QHash<QString, marketplace::MarketplaceListing> marketCatalog;
+    QList<ProvenanceReceipt> receipts;
 
     QStringList installedPackageIds;
     QHash<QString, QString> pluginVersions;

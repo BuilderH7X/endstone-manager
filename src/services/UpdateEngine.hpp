@@ -1,6 +1,6 @@
 #pragma once
 
-#include "marketplace/MarketplaceProviders.hpp"
+#include "services/HttpTransport.hpp"
 #include "server/ServerDefinition.hpp"
 #include "services/LipManager.hpp"
 #include "services/UpdateRegistry.hpp"
@@ -210,7 +210,7 @@ class UpdateEngine final : public QObject {
 public:
     explicit UpdateEngine(QString cacheDirectory = {}, QObject *parent = nullptr);
 
-    void setHttpTransport(marketplace::AsyncHttpTransport transport);
+    void setHttpTransport(net::AsyncHttpTransport transport);
     const UpstreamSnapshot &snapshot() const { return snapshot_; }
     bool busy() const { return pendingRequests_ > 0; }
     int totalSources() const { return 6; }
@@ -231,15 +231,15 @@ signals:
     void checkFinished(bool anySuccess);
 
 private:
-    void defaultHttpGet(const marketplace::HttpRequest &req, QObject *owner, marketplace::HttpCallback done);
+    void defaultHttpGet(const net::HttpRequest &req, QObject *owner, net::HttpCallback done);
     void saveCache() const;
     void fetchManagerChecksumsIfNeeded(quint64 gen, const ManagerReleaseInfo *latest,
-                                       const marketplace::AsyncHttpTransport &transport);
+                                       const net::AsyncHttpTransport &transport);
     void completeSource(quint64 gen, const QString &sourceName);
 
     QString cacheDir_;
     QNetworkAccessManager *network_ = nullptr;
-    marketplace::AsyncHttpTransport customTransport_;
+    net::AsyncHttpTransport customTransport_;
     UpstreamSnapshot snapshot_;
     quint64 generation_ = 0;
     int pendingRequests_ = 0;

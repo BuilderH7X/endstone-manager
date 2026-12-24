@@ -5,8 +5,6 @@
 #include "content/ContentProvenance.hpp"
 #include "content/DependencyGraph.hpp"
 #include "content/Plugins.hpp"
-#include "marketplace/MarketplaceCache.hpp"
-#include "marketplace/MarketplaceModels.hpp"
 #include "ui/themes/Theme.hpp"
 
 #include <QFileSystemWatcher>
@@ -62,7 +60,7 @@ public:
     std::function<void()> openOptimization;
     std::function<void()> editPluginConfig;
     std::function<void()> retryCompanion;
-    std::function<void()> openMarketplace;
+    std::function<void()> openImport;
     std::function<void(const QString &message)> notify;
 
 protected:
@@ -104,7 +102,6 @@ private:
     bool displayingMods() const;
     int responsiveColumns() const;
     int selected() const;
-    QString findUpdateVersion(const QString &identity, const QString &uuid, const QString &installedVer) const;
 
     ServerManager &manager_;
     content::ContentInventoryService *inventory_ = nullptr;
@@ -129,8 +126,7 @@ private:
     QHash<QString, content::WorldPacks> worldsData_;
     QList<content::PluginInfo> plugins_;
     QHash<QString, QStringList> pluginConfigFiles_;
-    QList<marketplace::ProvenanceReceipt> receipts_;
-    QHash<QString, marketplace::MarketplaceListing> marketCatalogIndex_;
+    QList<content::ProvenanceReceipt> receipts_;
     content::InventoryCounts addonCounts_;
     QStringList worlds_;
     QList<int> filteredIndices_;

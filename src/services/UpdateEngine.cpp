@@ -1,7 +1,7 @@
 #include "services/UpdateEngine.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/Plugins.hpp"
-#include "marketplace/MarketplaceSecurity.hpp"
+#include "services/HttpTransport.hpp"
 #include "services/CompanionInstaller.hpp"
 #include "services/OptimizerIntegration.hpp"
 #include "services/ReleaseNotesSanitizer.hpp"
@@ -1113,7 +1113,7 @@ void UpdateHistoryStore::append(UpdateHistoryEntry entry)
         entry.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (!entry.timestampUtc.isValid())
         entry.timestampUtc = QDateTime::currentDateTimeUtc();
-    entry.detail = marketplace::redactCredentials(entry.detail);
+    entry.detail = net::redactCredentials(entry.detail);
 
     QList<UpdateHistoryEntry> list = entries();
     list.prepend(std::move(entry));
@@ -1151,15 +1151,15 @@ UpdateEngine::UpdateEngine(QString cacheDirectory, QObject *parent)
     network_ = new QNetworkAccessManager(this);
 }
 
-void UpdateEngine::setHttpTransport(marketplace::AsyncHttpTransport transport)
+void UpdateEngine::setHttpTransport(net::AsyncHttpTransport transport)
 {
     customTransport_ = std::move(transport);
 }
 
-void UpdateEngine::defaultHttpGet(const marketplace::HttpRequest &req, QObject *owner, marketplace::HttpCallback done)
+void UpdateEngine::defaultHttpGet(const net::HttpRequest &req, QObject *owner, net::HttpCallback done)
 {
     if (!isTrustedUpdateUrl(req.url)) {
-        marketplace::HttpResponse bad;
+        net::HttpResponse bad;
         bad.error = trE("Blocked non-official update URL.");
         done(bad);
         return;
@@ -1175,7 +1175,7 @@ void UpdateEngine::defaultHttpGet(const marketplace::HttpRequest &req, QObject *
     auto *reply = network_->get(netReq);
     const QPointer<QObject> guard(owner);
     connect(reply, &QNetworkReply::finished, this, [reply, guard, done = std::move(done)]() mutable {
-        marketplace::HttpResponse resp;
+        net::HttpResponse resp;
         resp.statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         resp.finalUrl = reply->url();
         resp.networkTimeout = reply->error() == QNetworkReply::TimeoutError
@@ -1184,7 +1184,7 @@ void UpdateEngine::defaultHttpGet(const marketplace::HttpRequest &req, QObject *
             resp.error = trE("Update request redirected outside approved hosts.");
             resp.statusCode = 0;
         } else if (reply->error() != QNetworkReply::NoError) {
-            resp.error = marketplace::redactCredentials(reply->errorString());
+            resp.error = net::redactCredentials(reply->errorString());
         } else {
             const QByteArray body = reply->read(maxUpdateMetadataBytes + 1);
             if (body.size() > maxUpdateMetadataBytes) {
@@ -1297,15 +1297,15 @@ void UpdateEngine::completeSource(quint64 gen, const QString &sourceName)
 }
 
 void UpdateEngine::fetchManagerChecksumsIfNeeded(
-    quint64 gen, const ManagerReleaseInfo *latest, const marketplace::AsyncHttpTransport &transport)
+    quint64 gen, const ManagerReleaseInfo *latest, const net::AsyncHttpTransport &transport)
 {
     if (!latest || !latest->sha256SumsUrl.isValid())
         return;
-    marketplace::HttpRequest sumReq;
+    net::HttpRequest sumReq;
     sumReq.url = latest->sha256SumsUrl;
     sumReq.timeoutMs = 10000;
     ++pendingRequests_;
-    transport(sumReq, this, [this, gen](const marketplace::HttpResponse &resp) {
+    transport(sumReq, this, [this, gen](const net::HttpResponse &resp) {
         if (gen != generation_)
             return;
         if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty())
@@ -1330,14 +1330,14 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
     QDir().mkpath(cacheDir_);
     emit checkStarted();
 
-    const marketplace::AsyncHttpTransport transport = customTransport_
+    const net::AsyncHttpTransport transport = customTransport_
         ? customTransport_
-        : [this](const marketplace::HttpRequest &req, QObject *o, marketplace::HttpCallback cb) {
+        : [this](const net::HttpRequest &req, QObject *o, net::HttpCallback cb) {
               defaultHttpGet(req, o, std::move(cb));
           };
 
     const auto makeReq = [](const QString &url, const QByteArray &accept = QByteArrayLiteral("application/vnd.github+json")) {
-        marketplace::HttpRequest r;
+        net::HttpRequest r;
         r.url = QUrl(url);
         r.headers = {{QByteArrayLiteral("Accept"), accept}};
         r.timeoutMs = 15000;
@@ -1346,7 +1346,7 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
 
     // 1. Endstone Manager releases
     transport(makeReq(QStringLiteral("https://api.github.com/repos/BuilderH7X/endstone-manager/releases?per_page=30")), this,
-        [this, gen, channel, transport](const marketplace::HttpResponse &resp) {
+        [this, gen, channel, transport](const net::HttpResponse &resp) {
             if (gen != generation_) return;
             snapshot_.managerSha256Sums.clear();
             snapshot_.managerState.checked = true;
@@ -1374,7 +1374,7 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
 
     // 2. Endstone GitHub releases
     transport(makeReq(QStringLiteral("https://api.github.com/repos/EndstoneMC/endstone/releases?per_page=25")), this,
-        [this, gen](const marketplace::HttpResponse &resp) {
+        [this, gen](const net::HttpResponse &resp) {
             if (gen != generation_) return;
             snapshot_.endstoneState.checked = true;
             snapshot_.endstoneState.checkedAt = QDateTime::currentDateTimeUtc();
@@ -1412,7 +1412,7 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
 
     // 3. Endstone PyPI wheels
     transport(makeReq(QStringLiteral("https://pypi.org/pypi/endstone/json"), QByteArrayLiteral("application/json")), this,
-        [this, gen](const marketplace::HttpResponse &resp) {
+        [this, gen](const net::HttpResponse &resp) {
             if (gen != generation_) return;
             snapshot_.endstoneState.checked = true;
             snapshot_.endstoneState.checkedAt = QDateTime::currentDateTimeUtc();
@@ -1439,7 +1439,7 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
     // 4. Microsoft Bedrock Dedicated Server download links
     transport(makeReq(QStringLiteral("https://net-secondary.web.minecraft-services.net/api/v1.0/download/links"),
                       QByteArrayLiteral("application/json")), this,
-        [this, gen](const marketplace::HttpResponse &resp) {
+        [this, gen](const net::HttpResponse &resp) {
             if (gen != generation_) return;
             snapshot_.bdsState.checked = true;
             snapshot_.bdsState.checkedAt = QDateTime::currentDateTimeUtc();
@@ -1464,7 +1464,7 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
 
     // 5. LeviLamina releases
     transport(makeReq(QStringLiteral("https://api.github.com/repos/LiteLDev/LeviLamina/releases?per_page=15")), this,
-        [this, gen](const marketplace::HttpResponse &resp) {
+        [this, gen](const net::HttpResponse &resp) {
             if (gen != generation_) return;
             snapshot_.leviLaminaState.checked = true;
             snapshot_.leviLaminaState.checkedAt = QDateTime::currentDateTimeUtc();
@@ -1489,7 +1489,7 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
 
     // 6. Endstone Optimizer releases
     transport(makeReq(QStringLiteral("https://api.github.com/repos/BuilderH7X/endstone-optimizer/releases?per_page=15")), this,
-        [this, gen](const marketplace::HttpResponse &resp) {
+        [this, gen](const net::HttpResponse &resp) {
             if (gen != generation_) return;
             snapshot_.optimizerState.checked = true;
             snapshot_.optimizerState.checkedAt = QDateTime::currentDateTimeUtc();

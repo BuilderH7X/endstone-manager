@@ -1,7 +1,7 @@
 #include "content/Backups.hpp"
 #include "content/ContentTransaction.hpp"
 #include "content/PackageArchive.hpp"
-#include "marketplace/MarketplaceSecurity.hpp"
+#include "services/HttpTransport.hpp"
 #include "server/ServerManager.hpp"
 #include "server/ServerProcess.hpp"
 #include "services/ReleaseNotesSanitizer.hpp"
@@ -445,8 +445,8 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     if (preEntries.isEmpty() || preEntries.first().status != UpdateStatus::VersionUnknown)
         return failS3("Unchecked Manager entry must report VersionUnknown, not UpToDate");
 
-    engine.setHttpTransport([&](const marketplace::HttpRequest &req, QObject *, marketplace::HttpCallback cb) {
-        marketplace::HttpResponse r;
+    engine.setHttpTransport([&](const net::HttpRequest &req, QObject *, net::HttpCallback cb) {
+        net::HttpResponse r;
         r.statusCode = 200;
         r.finalUrl = req.url;
         const QString u = req.url.toString();
@@ -794,8 +794,8 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     updatesPage->selfUpdater().useTestNetwork(uiNetwork);
 
     // Seed with mocked releases synchronously via transport
-    updatesPage->engine().setHttpTransport([&](const marketplace::HttpRequest &req, QObject *o, marketplace::HttpCallback cb) {
-        marketplace::HttpResponse r;
+    updatesPage->engine().setHttpTransport([&](const net::HttpRequest &req, QObject *o, net::HttpCallback cb) {
+        net::HttpResponse r;
         r.statusCode = 200;
         r.finalUrl = req.url;
         const QString u = req.url.toString();

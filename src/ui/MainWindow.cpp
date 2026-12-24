@@ -99,7 +99,7 @@ Page MainWindow::migrateLegacyPageName(const QString &legacyName, QString *secti
         case 12: return Page::Dashboard;
         case 13: setSection(QStringLiteral("import")); return Page::Content;
         case 14: setSection(QStringLiteral("extensions")); return Page::Content;
-        case 15: setSection(QStringLiteral("marketplace")); return Page::Content;
+        case 15: setSection(QStringLiteral("plugins")); return Page::Content;
         case 16: setSection(QStringLiteral("optimization")); return Page::Performance;
         case 17: setSection(QStringLiteral("gamerules")); return Page::Configuration;
         default: return Page::Dashboard;
@@ -117,7 +117,7 @@ Page MainWindow::migrateLegacyPageName(const QString &legacyName, QString *secti
     if (lower == "extensions") { setSection(QStringLiteral("extensions")); return Page::Content; }
     if (lower == "importcenter" || lower == "import") { setSection(QStringLiteral("import")); return Page::Content; }
     if (lower == "levicatalogue" || lower == "catalogue" || lower == "marketplace") {
-        setSection(QStringLiteral("marketplace"));
+        setSection(QStringLiteral("plugins"));
         return Page::Content;
     }
     if (lower == "configuration") { setSection(QStringLiteral("general")); return Page::Configuration; }
@@ -129,18 +129,38 @@ Page MainWindow::migrateLegacyPageName(const QString &legacyName, QString *secti
     return Page::Dashboard;
 }
 
+void MainWindow::migrateObsoleteMarketplaceSettings(QSettings &settings)
+{
+    // Narrowly scoped cleanup of obsolete provider-only settings and API keys.
+    // Never logs credential values and never touches servers, packs, plugins, worlds, or unrelated preferences.
+    settings.remove(QStringLiteral("marketplace"));
+    settings.remove(QStringLiteral("extensions/leviCatalogue"));
+    for (const char *legacyKey : {"curseforge", "mcpedl", "marketplace", "levimc", "github", "bedrinth"})
+        settings.remove(QStringLiteral("extensions/registry/%1").arg(QLatin1String(legacyKey)));
+    const QString lastSection = settings.value(QStringLiteral("ui/lastSection")).toString().toLower();
+    if (lastSection == QLatin1String("marketplace") || lastSection == QLatin1String("levicatalogue")
+        || lastSection == QLatin1String("catalogue")) {
+        settings.setValue(QStringLiteral("ui/lastSection"), QStringLiteral("plugins"));
+    }
+}
+
 void MainWindow::migrateLegacySettings()
 {
-    if (settings_.value("ui/schemaVersion", 1).toInt() >= 2)
-        return;
-    if (settings_.contains("ui/lastPage")) {
-        QString section;
-        const Page migrated = migrateLegacyPageName(settings_.value("ui/lastPage").toString(), &section);
-        settings_.setValue("ui/lastPage", pageIcon(migrated));
-        if (!section.isEmpty())
-            settings_.setValue("ui/lastSection", section);
+    const int schema = settings_.value("ui/schemaVersion", 1).toInt();
+    if (schema < 2) {
+        if (settings_.contains("ui/lastPage")) {
+            QString section;
+            const Page migrated = migrateLegacyPageName(settings_.value("ui/lastPage").toString(), &section);
+            settings_.setValue("ui/lastPage", pageIcon(migrated));
+            if (!section.isEmpty())
+                settings_.setValue("ui/lastSection", section);
+        }
+        settings_.setValue("ui/schemaVersion", 2);
     }
-    settings_.setValue("ui/schemaVersion", 2);
+    if (schema < 3) {
+        migrateObsoleteMarketplaceSettings(settings_);
+        settings_.setValue("ui/schemaVersion", 3);
+    }
 }
 
 MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWindow(parent), manager_(dataDirectory)

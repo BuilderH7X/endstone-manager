@@ -1,35 +1,18 @@
 #pragma once
 
-#include "marketplace/MarketplaceModels.hpp"
-
 #include <QDateTime>
 #include <QList>
 #include <QString>
-#include <QStringList>
-
-namespace marketplace {
-class MarketplaceService;
-}
 
 namespace extensions {
 
 enum class ExtensionId {
-    AddonManager,
-    MinecraftMarketplace,
-    CurseForge,
-    Mcpedl,
-    LeviMc,
-    GitHubReleases,
-    BedrinthLip
+    AddonManager
 };
 
 enum class ExtensionHealth {
     Enabled,
     Disabled,
-    AuthRequired,
-    Offline,
-    ExternalPortal,
-    Unavailable,
     Failed
 };
 
@@ -40,11 +23,8 @@ struct ExtensionDescriptor {
     QString iconName;
     QString summary;
     QString capabilitySummary;
-    QString targetSection; // "import" or "marketplace"
-    QString providerKey;   // "" for Add-on Manager, or provider key for Marketplace providers
+    QString targetSection; // "import"
     QString version;
-    bool requiresAuth = false;
-    bool externalPortalOnly = false;
     bool defaultEnabled = true;
 };
 
@@ -55,8 +35,6 @@ struct ExtensionRuntimeState {
     QString badgeText;
     QString statusText;
     QString lastError;
-    int listingCount = 0;
-    qint64 cacheBytes = 0;
     QDateTime lastRefresh;
 };
 
@@ -66,12 +44,12 @@ public:
     static ExtensionDescriptor descriptor(ExtensionId id);
 
     static bool isEnabled(ExtensionId id);
-    static void setEnabled(ExtensionId id, bool enabled, marketplace::MarketplaceService *service = nullptr);
+    static void setEnabled(ExtensionId id, bool enabled);
 
-    static ExtensionRuntimeState evaluateState(ExtensionId id, marketplace::MarketplaceService *service = nullptr);
-    static bool clearCache(ExtensionId id, marketplace::MarketplaceService *service = nullptr);
-    static QString repair(ExtensionId id, marketplace::MarketplaceService *service = nullptr);
-    static QString diagnosticsReport(ExtensionId id, marketplace::MarketplaceService *service = nullptr);
+    static ExtensionRuntimeState evaluateState(ExtensionId id);
+    static bool clearCache(ExtensionId id);
+    static QString repair(ExtensionId id);
+    static QString diagnosticsReport(ExtensionId id);
     static QString healthLabel(ExtensionHealth health);
 };
 
