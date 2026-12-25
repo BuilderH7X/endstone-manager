@@ -110,14 +110,15 @@ ProviderMetadata CurseForgeProvider::metadata() const
     ProviderMetadata m;
     m.id = QStringLiteral("curseforge");
     m.displayName = QStringLiteral("CurseForge Bedrock");
-    m.description = QStringLiteral("Browse Minecraft Bedrock add-ons, textures, worlds, and scripts via CurseForge API v1 using your personal API key.");
-    m.version = QStringLiteral("1.5.0");
-    m.licenseNotice = QStringLiteral("Apache-2.0 (original client; BYO CurseForge API key)");
+    m.description = QStringLiteral("Browse and install Minecraft Bedrock add-ons, textures, worlds, and scripts via CurseForge API v1 (built-in gateway enabled by default; optional personal API key override).");
+    m.version = QStringLiteral("1.7.1");
+    m.licenseNotice = QStringLiteral("Apache-2.0 (original client; built-in Bedrock gateway or optional BYO key)");
     m.capabilities = ProviderCapability::Search
                    | ProviderCapability::Categories
                    | ProviderCapability::Versions
-                   | ProviderCapability::DirectDownload
-                   | ProviderCapability::RequiresAuth;
+                   | ProviderCapability::DirectDownload;
+    if (!isReady())
+        m.capabilities = m.capabilities | ProviderCapability::RequiresAuth;
     return m;
 }
 
@@ -132,6 +133,36 @@ QString CurseForgeProvider::configuredApiKey()
 bool CurseForgeProvider::hasApiKey()
 {
     return !configuredApiKey().isEmpty();
+}
+
+QString CurseForgeProvider::configuredGatewayUrl()
+{
+    QString raw = qEnvironmentVariable(kEnvGatewayUrl).trimmed();
+    if (raw.isEmpty())
+        raw = QSettings().value(QLatin1String(kSettingsGatewayUrl)).toString().trimmed();
+    if (raw.compare(QLatin1String("off"), Qt::CaseInsensitive) == 0
+        || raw.compare(QLatin1String("none"), Qt::CaseInsensitive) == 0
+        || raw.compare(QLatin1String("disabled"), Qt::CaseInsensitive) == 0) {
+        return {};
+    }
+    if (raw.isEmpty())
+        return QString::fromLatin1(kDefaultGatewayBase);
+    while (raw.endsWith(QLatin1Char('/')))
+        raw.chop(1);
+    const QUrl u(raw);
+    if (!isSafeHttpsUrl(u))
+        return {};
+    return raw;
+}
+
+bool CurseForgeProvider::usingBuiltInGateway()
+{
+    return !hasApiKey() && !configuredGatewayUrl().isEmpty();
+}
+
+bool CurseForgeProvider::isReady()
+{
+    return hasApiKey() || !configuredGatewayUrl().isEmpty();
 }
 
 void CurseForgeProvider::saveApiKey(const QString &apiKey)
@@ -174,11 +205,14 @@ void CurseForgeProvider::testConnection(const QString &candidateApiKey, QObject 
     if (!callback)
         return;
     const QString key = candidateApiKey.trimmed();
-    if (key.isEmpty()) {
+    const QString gatewayBase = configuredGatewayUrl();
+    if (key.isEmpty() && gatewayBase.isEmpty()) {
         callback(false, QObject::tr("Enter a CurseForge API key first."));
         return;
     }
-    QUrl url(QString::fromLatin1(kCurseForgeApiBase) + QStringLiteral("/categories"));
+    const bool useDirectKey = !key.isEmpty();
+    const QString base = useDirectKey ? QString::fromLatin1(kCurseForgeApiBase) : gatewayBase;
+    QUrl url(base + QStringLiteral("/categories"));
     QUrlQuery uq;
     uq.addQueryItem(QStringLiteral("gameId"), QString::number(kBedrockGameId));
     url.setQuery(uq);
@@ -186,9 +220,10 @@ void CurseForgeProvider::testConnection(const QString &candidateApiKey, QObject 
     net::HttpRequest req;
     req.url = url;
     req.timeoutMs = 15000;
-    req.headers.append({"x-api-key", key.toUtf8()});
+    if (useDirectKey)
+        req.headers.append({"x-api-key", key.toUtf8()});
     QPointer<QObject> ownerPtr(owner ? owner : &fallbackOwner_);
-    transport_(req, ownerPtr.data(), [ownerPtr, callback](const net::HttpResponse &resp) {
+    transport_(req, ownerPtr.data(), [ownerPtr, useDirectKey, callback](const net::HttpResponse &resp) {
         if (ownerPtr.isNull())
             return;
         const ProviderError err = classifyHttpError(resp, QStringLiteral("CurseForge"));
@@ -196,7 +231,9 @@ void CurseForgeProvider::testConnection(const QString &candidateApiKey, QObject 
             callback(false, err.message);
             return;
         }
-        callback(true, QObject::tr("Connected to CurseForge Bedrock API v1."));
+        callback(true, useDirectKey
+            ? QObject::tr("Connected directly to CurseForge Bedrock API v1.")
+            : QObject::tr("Connected to the built-in CurseForge Bedrock gateway."));
     });
 }
 
@@ -434,19 +471,22 @@ void CurseForgeProvider::searchPortal(const PortalQuery &query, QObject *owner,
     if (!callback)
         return;
     const QString apiKey = configuredApiKey();
-    if (apiKey.isEmpty()) {
+    const QString gatewayBase = configuredGatewayUrl();
+    if (apiKey.isEmpty() && gatewayBase.isEmpty()) {
         PortalResult out;
         out.error.code = ProviderErrorCode::AuthRequired;
-        out.error.message = QObject::tr("Add your personal CurseForge API key to browse and install CurseForge Bedrock packs.");
+        out.error.message = QObject::tr("Add your personal CurseForge API key or re-enable the built-in gateway to browse and install CurseForge Bedrock packs.");
         callback(out);
         return;
     }
+    const bool useDirectKey = !apiKey.isEmpty();
+    const QString base = useDirectKey ? QString::fromLatin1(kCurseForgeApiBase) : gatewayBase;
     const quint64 gen = generation_->fetch_add(1) + 1;
     const int page = qMax(1, query.page);
     const int pageSize = qBound(1, query.pageSize, 50);
     const int index = (page - 1) * pageSize;
 
-    QUrl url(QString::fromLatin1(kCurseForgeApiBase) + QStringLiteral("/mods/search"));
+    QUrl url(base + QStringLiteral("/mods/search"));
     QUrlQuery uq;
     uq.addQueryItem(QStringLiteral("gameId"), QString::number(kBedrockGameId));
     uq.addQueryItem(QStringLiteral("sortOrder"), QStringLiteral("desc"));
@@ -478,7 +518,8 @@ void CurseForgeProvider::searchPortal(const PortalQuery &query, QObject *owner,
     net::HttpRequest req;
     req.url = url;
     req.timeoutMs = kDefaultHttpTimeoutMs;
-    req.headers.append({"x-api-key", apiKey.toUtf8()});
+    if (useDirectKey)
+        req.headers.append({"x-api-key", apiKey.toUtf8()});
     QPointer<QObject> ownerPtr(owner ? owner : &fallbackOwner_);
     const auto genPtr = generation_;
 
@@ -506,10 +547,11 @@ void CurseForgeProvider::fetchFiles(const PortalItem &item, QObject *owner,
     if (!callback)
         return;
     const QString apiKey = configuredApiKey();
-    if (apiKey.isEmpty()) {
+    const QString gatewayBase = configuredGatewayUrl();
+    if (apiKey.isEmpty() && gatewayBase.isEmpty()) {
         ProviderError err;
         err.code = ProviderErrorCode::AuthRequired;
-        err.message = QObject::tr("CurseForge API key is required to load file lists.");
+        err.message = QObject::tr("CurseForge API key or built-in gateway is required to load file lists.");
         callback({}, err);
         return;
     }
@@ -521,7 +563,9 @@ void CurseForgeProvider::fetchFiles(const PortalItem &item, QObject *owner,
         callback({}, err);
         return;
     }
-    QUrl url(QString::fromLatin1(kCurseForgeApiBase) + QStringLiteral("/mods/%1/files").arg(modId));
+    const bool useDirectKey = !apiKey.isEmpty();
+    const QString base = useDirectKey ? QString::fromLatin1(kCurseForgeApiBase) : gatewayBase;
+    QUrl url(base + QStringLiteral("/mods/%1/files").arg(modId));
     QUrlQuery uq;
     uq.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("20"));
     url.setQuery(uq);
@@ -529,7 +573,8 @@ void CurseForgeProvider::fetchFiles(const PortalItem &item, QObject *owner,
     net::HttpRequest req;
     req.url = url;
     req.timeoutMs = kDefaultHttpTimeoutMs;
-    req.headers.append({"x-api-key", apiKey.toUtf8()});
+    if (useDirectKey)
+        req.headers.append({"x-api-key", apiKey.toUtf8()});
     QPointer<QObject> ownerPtr(owner ? owner : &fallbackOwner_);
     const QUrl pageUrl = item.pageUrl;
 

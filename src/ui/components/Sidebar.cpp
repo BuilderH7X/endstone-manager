@@ -230,7 +230,16 @@ protected:
         const int centeredX = (width() - 20) / 2;
         const int expandedX = rtl ? (width() - 30) : 10;
         const double iconX = centeredX + (expandedX - centeredX) * expandProgress_;
-        icon().paint(&painter, static_cast<int>(std::lround(iconX)), (height() - 20) / 2, 20, 20);
+        const double iconScale = 1.0 + 0.10 * hoverAmount_ - 0.04 * pressAmount_;
+        if (std::abs(iconScale - 1.0) > 0.005) {
+            painter.save();
+            painter.translate(iconX + 10.0, height() * 0.5);
+            painter.scale(iconScale, iconScale);
+            icon().paint(&painter, -10, -10, 20, 20);
+            painter.restore();
+        } else {
+            icon().paint(&painter, static_cast<int>(std::lround(iconX)), (height() - 20) / 2, 20, 20);
+        }
 
         const double labelAlpha = std::clamp((expandProgress_ - 0.35) / 0.65, 0.0, 1.0);
         if (labelAlpha > 0.01 && width() >= 96) {

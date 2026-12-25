@@ -309,6 +309,10 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     toastLayout->addWidget(toastDetails_);
     toastDetails_->hide();
     connect(toastDetails_, &QPushButton::clicked, this, &MainWindow::openDiagnostics);
+    toastCountdown_ = new QWidget(toast_);
+    toastCountdown_->setObjectName(QStringLiteral("toastCountdownBar"));
+    toastCountdown_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    toastCountdown_->setFixedHeight(2);
     toast_->hide();
     toastAnimation_.setTargetObject(toast_);
     toastAnimation_.setPropertyName("pos");
@@ -357,8 +361,6 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     connect(&maintenance_, &Maintenance::databaseProgressChanged, this, [this](const QString &id, int percent) {
         if (!manager_.active() || id != manager_.active()->definition().id || percent != 100) return;
         const auto anchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
-        if (animationsEnabled() && particleCount_ > 0)
-            particles_->burst(anchor, theme_.accent, particleCount_, false);
         triggerVfx(VfxKind::BackupConfetti, anchor, theme_.accent);
     });
     connect(&maintenance_, &Maintenance::event, this, [this](const QString &id, const QString &text) {
@@ -565,7 +567,7 @@ QWidget *MainWindow::makeStatusBar()
     statusName_ = label({}, "caption");
     layout->addWidget(statusName_);
     layout->addStretch();
-    layout->addWidget(label(tr("Local management  ·  C++ / Qt 6  ·  v%1").arg(ENDSTONE_VERSION), "caption"));
+    layout->addWidget(label(tr("Endstone Manager  ·  v%1").arg(ENDSTONE_VERSION), "caption"));
     return bar;
 }
 
@@ -1623,10 +1625,7 @@ void MainWindow::lifecycleFeedback(ServerProcess::State state)
     sounds_->play(effect);
     if (state == State::Error || state == State::Crashed)
         showDiagnosticToast(tr("Server operation failed. Review the console and diagnostics."), theme_.error);
-    if (animationsEnabled() && particleCount_ > 0) {
-        const auto anchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
-        particles_->burst(anchor, serverStatusColor(state, theme_), particleCount_, inward);
-    }
+    Q_UNUSED(inward);
     const auto vfxAnchor = stack_->mapTo(shell_, QPoint(stack_->width() - 94, 91));
     switch (state) {
     case State::Starting:
@@ -1847,7 +1846,35 @@ void MainWindow::showToast(const QString &text)
         toast_->raise();
         toast_->show();
     }
+    const auto startCountdown = [this](int durationMs, const QColor &barColor) {
+        if (!toastCountdown_ || !toast_)
+            return;
+        AnimationEngine::instance().cancel(toastCountdown_, QStringLiteral("toastCountdown"));
+        toastCountdown_->setStyleSheet(QStringLiteral("background: %1; border-radius: 1px;").arg(barColor.name()));
+        const int w = qMax(0, toast_->width() - 4);
+        toastCountdown_->setGeometry(2, qMax(0, toast_->height() - 3), w, 2);
+        toastCountdown_->show();
+        toastCountdown_->raise();
+        if (animationsEnabled() && durationMs > 0) {
+            QPointer<QWidget> bar(toastCountdown_);
+            QPointer<QWidget> host(toast_);
+            AnimationEngine::instance().animateScalar(
+                toastCountdown_, QStringLiteral("toastCountdown"), 1.0, 0.0,
+                MotionController::Scope::MicroInteraction, durationMs,
+                [bar, host](double frac) {
+                    if (!bar || !host)
+                        return;
+                    const int curW = qMax(0, static_cast<int>(std::lround((host->width() - 4) * std::clamp(frac, 0.0, 1.0))));
+                    bar->setGeometry(2, qMax(0, host->height() - 3), curW, 2);
+                },
+                [bar] {
+                    if (bar)
+                        bar->hide();
+                });
+        }
+    };
     toastTimer_.start(2400);
+    startCountdown(2400, theme_.accent);
 }
 
 void MainWindow::showDiagnosticToast(const QString &text, const QColor &color)
@@ -1862,6 +1889,28 @@ void MainWindow::showDiagnosticToast(const QString &text, const QColor &color)
     toastAnimation_.stop();
     AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
     toast_->move(toastPosition());
+    if (toastCountdown_) {
+        AnimationEngine::instance().cancel(toastCountdown_, QStringLiteral("toastCountdown"));
+        toastCountdown_->setStyleSheet(QStringLiteral("background: %1; border-radius: 1px;").arg(color.name()));
+        toastCountdown_->setGeometry(2, qMax(0, toast_->height() - 3), qMax(0, toast_->width() - 4), 2);
+        if (animationsEnabled()) {
+            QPointer<QWidget> bar(toastCountdown_);
+            QPointer<QWidget> host(toast_);
+            AnimationEngine::instance().animateScalar(
+                toastCountdown_, QStringLiteral("toastCountdown"), 1.0, 0.0,
+                MotionController::Scope::MicroInteraction, 6500,
+                [bar, host](double frac) {
+                    if (!bar || !host)
+                        return;
+                    const int curW = qMax(0, static_cast<int>(std::lround((host->width() - 4) * std::clamp(frac, 0.0, 1.0))));
+                    bar->setGeometry(2, qMax(0, host->height() - 3), curW, 2);
+                },
+                [bar] {
+                    if (bar)
+                        bar->hide();
+                });
+        }
+    }
     toastTimer_.start(6500);
 }
 
@@ -1926,6 +1975,15 @@ bool MainWindow::eventFilter(QObject *object, QEvent *event)
             shell_->setCursor(Qt::SizeVerCursor);
         else
             shell_->unsetCursor();
+    } else if (object == shell_ && event->type() == QEvent::Leave) {
+        shell_->unsetCursor();
+    } else if (event->type() == QEvent::MouseMove && shell_ && shell_->testAttribute(Qt::WA_SetCursor)) {
+        if (auto *w = qobject_cast<QWidget *>(object); w && w != shell_ && shell_->isAncestorOf(w)) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            const QPoint inShell = w->mapTo(shell_, mouse->position().toPoint());
+            if (!resizeEdges(inShell))
+                shell_->unsetCursor();
+        }
     }
     return QMainWindow::eventFilter(object, event);
 }

@@ -24,31 +24,31 @@ struct VfxMeta {
 };
 
 constexpr std::array<VfxMeta, static_cast<size_t>(VfxKind::Count)> kMeta{{
-    {VfxKind::ClickRipple,          "click-ripple",          "Button Click Ripple",          320,  0},
-    {VfxKind::ServerLaunchBurst,    "server-launch-burst",   "Server Launch Ember Burst",    720, 20},
-    {VfxKind::ServerOnlineHalo,     "server-online-halo",    "Server Online Dual Halo",      820, 12},
-    {VfxKind::ServerRestartArc,     "server-restart-arc",    "Server Restart Orbit Arc",     760, 10},
-    {VfxKind::ServerStopImplosion,  "server-stop-implosion", "Server Stop Implosion",        580, 16},
-    {VfxKind::ServerCrashShockwave, "server-crash-shockwave","Server Crash Shockwave",       780, 18},
-    {VfxKind::BackupConfetti,       "backup-confetti",       "Backup Voxel Confetti",        900, 24},
-    {VfxKind::BackupVerifyCheck,    "backup-verify-check",   "Backup Verify Check Ring",     680,  8},
-    {VfxKind::BackupRestoreWave,    "backup-restore-wave",   "Backup Restore Wave",          760, 12},
-    {VfxKind::CompanionLinkBeam,    "companion-link-beam",   "Companion Link Spark Beam",    620, 14},
-    {VfxKind::CompanionDropPulse,   "companion-drop-pulse",  "Companion Disconnect Pulse",   620,  8},
-    {VfxKind::PlayerJoinSpark,      "player-join-spark",     "Player Join Rising Sparks",    640, 12},
-    {VfxKind::PlayerLeaveFade,      "player-leave-fade",     "Player Leave Drift Fade",      580, 10},
-    {VfxKind::TabSwitchSweep,       "tab-switch-sweep",      "Tab Switch Highlight Sweep",   340,  0},
-    {VfxKind::PageArrivalGlow,      "page-arrival-glow",     "Page Arrival Accent Glow",     460,  0},
-    {VfxKind::ThemeCrossfade,       "theme-crossfade",       "Theme Toggle Radial Wash",     520,  0},
-    {VfxKind::AccentBloom,          "accent-bloom",          "Accent Change Ripple Bloom",   620, 14},
-    {VfxKind::AddonInstallPop,      "addon-install-pop",     "Add-on Install Voxel Pop",     760, 20},
-    {VfxKind::CompatScanRadar,      "compat-scan-radar",     "Compatibility Scan Radar",     820,  0},
-    {VfxKind::CompatCleanShield,    "compat-clean-shield",   "Compatibility Clean Shield",   700, 12},
-    {VfxKind::AlertCriticalPing,    "alert-critical-ping",   "Critical Alert Beacon Ping",   860,  0},
-    {VfxKind::CopyFlash,            "copy-flash",            "Clipboard Copy Flash",         380,  8},
-    {VfxKind::SaveShimmer,          "save-shimmer",          "Save Gloss Diagonal Shimmer",  480,  6},
-    {VfxKind::UpdateReadySparkles,  "update-ready-sparkles", "Update Available Sparkles",    920, 22},
-    {VfxKind::CommandPaletteAura,   "command-palette-aura",  "Command Palette Focus Aura",   420,  0},
+    {VfxKind::ClickRipple,          "click-ripple",          "Button Click Ripple",          300, 0},
+    {VfxKind::ServerLaunchBurst,    "server-launch-burst",   "Server Launch Pulse",          560, 0},
+    {VfxKind::ServerOnlineHalo,     "server-online-halo",    "Server Online Dual Halo",      720, 0},
+    {VfxKind::ServerRestartArc,     "server-restart-arc",    "Server Restart Orbit Arc",     680, 0},
+    {VfxKind::ServerStopImplosion,  "server-stop-implosion", "Server Stop Contraction",      480, 0},
+    {VfxKind::ServerCrashShockwave, "server-crash-shockwave","Server Crash Alert Ring",      680, 0},
+    {VfxKind::BackupConfetti,       "backup-confetti",       "Backup Complete Halo",         620, 0},
+    {VfxKind::BackupVerifyCheck,    "backup-verify-check",   "Backup Verify Check Ring",     600, 0},
+    {VfxKind::BackupRestoreWave,    "backup-restore-wave",   "Backup Restore Sheen",         620, 0},
+    {VfxKind::CompanionLinkBeam,    "companion-link-beam",   "Companion Link Pulse",         520, 0},
+    {VfxKind::CompanionDropPulse,   "companion-drop-pulse",  "Companion Disconnect Ring",    540, 0},
+    {VfxKind::PlayerJoinSpark,      "player-join-spark",     "Player Join Halo",             480, 0},
+    {VfxKind::PlayerLeaveFade,      "player-leave-fade",     "Player Leave Fade Ring",       440, 0},
+    {VfxKind::TabSwitchSweep,       "tab-switch-sweep",      "Tab Switch Highlight Sweep",   300, 0},
+    {VfxKind::PageArrivalGlow,      "page-arrival-glow",     "Page Arrival Accent Glow",     420, 0},
+    {VfxKind::ThemeCrossfade,       "theme-crossfade",       "Theme Toggle Radial Wash",     480, 0},
+    {VfxKind::AccentBloom,          "accent-bloom",          "Accent Change Ripple Bloom",   540, 0},
+    {VfxKind::AddonInstallPop,      "addon-install-pop",     "Add-on Install Ring",          580, 0},
+    {VfxKind::CompatScanRadar,      "compat-scan-radar",     "Compatibility Scan Radar",     740, 0},
+    {VfxKind::CompatCleanShield,    "compat-clean-shield",   "Compatibility Clean Shield",   620, 0},
+    {VfxKind::AlertCriticalPing,    "alert-critical-ping",   "Critical Alert Beacon Ping",   760, 0},
+    {VfxKind::CopyFlash,            "copy-flash",            "Clipboard Copy Flash",         320, 0},
+    {VfxKind::SaveShimmer,          "save-shimmer",          "Save Gloss Diagonal Shimmer",  420, 0},
+    {VfxKind::UpdateReadySparkles,  "update-ready-sparkles", "Update Ready Halo",            680, 0},
+    {VfxKind::CommandPaletteAura,   "command-palette-aura",  "Command Palette Focus Aura",   380, 0},
 }};
 
 const VfxMeta &metaFor(VfxKind kind)
@@ -232,128 +232,108 @@ void VfxOverlay::paintEffect(QPainter &p, const ActiveEffect &fx, double t) cons
         p.drawEllipse(c, radius, radius);
     };
 
-    auto drawParticles = [&](bool inward, bool upward, bool voxelRect, double spreadScale = 1.0) {
-        p.setPen(Qt::NoPen);
-        for (int i = 0; i < fx.particleCount; ++i) {
-            const auto &pt = fx.particles[static_cast<size_t>(i)];
-            const double dist = (inward ? (1.0 - e) : e) * pt.speed * spreadScale;
-            double dx = std::cos(pt.angle) * dist;
-            double dy = std::sin(pt.angle) * dist;
-            if (upward) {
-                dy = -std::abs(pt.speed) * e * 1.15 - pt.phase * 14.0 * e;
-                dx *= 0.55;
-            }
-            QColor pc = col;
-            if (fx.kind == VfxKind::BackupConfetti || fx.kind == VfxKind::AddonInstallPop) {
-                const QColor palette[] = {col, QColor("#10B981"), QColor("#3B82F6"), QColor("#F59E0B"), QColor("#A855F7")};
-                pc = palette[i % 5];
-            }
-            pc.setAlphaF(static_cast<float>(std::clamp(fade * (0.55 + 0.45 * pt.phase), 0.0, 1.0)));
-            p.setBrush(pc);
-            const double sz = pt.size * (1.0 - 0.35 * t);
-            p.save();
-            p.translate(c.x() + dx, c.y() + dy);
-            if (voxelRect) {
-                p.rotate(pt.spin * t * 90.0);
-                p.drawRoundedRect(QRectF(-sz * 0.5, -sz * 0.5, sz, sz), 1.2, 1.2);
-            } else {
-                p.drawEllipse(QPointF(0, 0), sz * 0.55, sz * 0.55);
-            }
-            p.restore();
-        }
+    auto drawSoftGlow = [&](double radius, double alpha, const QColor &gc) {
+        if (alpha <= 0.005 || radius <= 2.0)
+            return;
+        QRadialGradient rg(c, radius);
+        QColor inner = gc; inner.setAlphaF(static_cast<float>(std::clamp(alpha, 0.0, 1.0)));
+        QColor outer = gc; outer.setAlphaF(0.0f);
+        rg.setColorAt(0.0, inner);
+        rg.setColorAt(1.0, outer);
+        p.fillRect(QRectF(c.x() - radius, c.y() - radius, radius * 2.0, radius * 2.0), rg);
+    };
+
+    auto drawCheck = [&](double scaleFactor, double alpha, const QColor &cc) {
+        QColor chk = cc.lighter(120);
+        chk.setAlphaF(static_cast<float>(std::clamp(alpha, 0.0, 1.0)));
+        p.setPen(QPen(chk, 2.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        QPainterPath path;
+        path.moveTo(c + QPointF(-9 * scaleFactor, 1 * scaleFactor));
+        path.lineTo(c + QPointF(-3 * scaleFactor, 7 * scaleFactor));
+        path.lineTo(c + QPointF(10 * scaleFactor, -6 * scaleFactor));
+        p.drawPath(path);
     };
 
     switch (fx.kind) {
     case VfxKind::ClickRipple:
-        drawRing(8.0 + e * 42.0, 2.0 * fade + 0.5, fade * 0.65, col);
+        drawRing(8.0 + e * 38.0, 1.8 * fade + 0.4, fade * 0.55, col);
         break;
     case VfxKind::ServerLaunchBurst:
-        drawRing(10.0 + e * 48.0, 2.2, fade * 0.7, col);
-        drawParticles(false, true, true, 1.0);
+        drawSoftGlow(44.0 + e * 36.0, fade * 0.22, col);
+        drawRing(10.0 + e5 * 54.0, 2.2 * fade + 0.6, fade * 0.72, col);
         break;
     case VfxKind::ServerOnlineHalo:
-        drawRing(14.0 + e5 * 78.0, 2.8 * fade + 0.8, fade * 0.85, col);
-        drawRing(8.0 + e * 50.0, 1.6, std::clamp((1.0 - t * 1.15) * 0.7, 0.0, 1.0), col.lighter(130));
-        drawParticles(false, false, false, 0.85);
+        drawSoftGlow(48.0 + e5 * 40.0, fade * 0.20, col);
+        drawRing(14.0 + e5 * 74.0, 2.4 * fade + 0.6, fade * 0.78, col);
+        drawRing(8.0 + e * 46.0, 1.5, std::clamp((1.0 - t * 1.15) * 0.62, 0.0, 1.0), col.lighter(130));
         break;
     case VfxKind::ServerRestartArc: {
         QColor arcCol = col;
-        arcCol.setAlphaF(static_cast<float>(fade * 0.9));
-        p.setPen(QPen(arcCol, 3.0, Qt::SolidLine, Qt::RoundCap));
+        arcCol.setAlphaF(static_cast<float>(fade * 0.85));
+        p.setPen(QPen(arcCol, 2.6, Qt::SolidLine, Qt::RoundCap));
         p.setBrush(Qt::NoBrush);
-        const double r = 24.0 + e * 22.0;
+        const double r = 20.0 + e * 22.0;
         const QRectF box(c.x() - r, c.y() - r, r * 2.0, r * 2.0);
         const int startDeg = static_cast<int>(t * 360.0 * 16.0);
-        p.drawArc(box, startDeg, 110 * 16);
-        p.drawArc(box, startDeg + 180 * 16, 110 * 16);
-        drawParticles(false, false, false, 0.7);
+        p.drawArc(box, startDeg, 108 * 16);
+        p.drawArc(box, startDeg + 180 * 16, 108 * 16);
         break;
     }
     case VfxKind::ServerStopImplosion:
-        drawRing((1.0 - e) * 56.0 + 4.0, 2.0, fade * 0.75, col);
-        drawParticles(true, false, true, 0.9);
+        drawRing((1.0 - e) * 48.0 + 4.0, 1.8, fade * 0.65, col);
         break;
     case VfxKind::ServerCrashShockwave:
-        drawRing(12.0 + e5 * 95.0, 4.0 * fade + 1.0, fade * 0.9, col);
-        drawRing(6.0 + e * 62.0, 2.0, fade * 0.6, QColor("#F97316"));
-        drawParticles(false, false, true, 1.25);
+        drawSoftGlow(56.0 + e5 * 48.0, fade * 0.18, col);
+        drawRing(12.0 + e5 * 86.0, 3.2 * fade + 0.8, fade * 0.85, col);
+        drawRing(6.0 + e * 56.0, 1.8, fade * 0.55, QColor("#F97316"));
         break;
     case VfxKind::BackupConfetti:
-        drawRing(10.0 + e * 44.0, 1.8, fade * 0.5, col);
-        drawParticles(false, false, true, 1.15);
+        // Clean professional completion halo + check stroke (no confetti particles).
+        drawSoftGlow(38.0 + e * 24.0, fade * 0.18, col);
+        drawRing(10.0 + e * 44.0, 2.0, fade * 0.72, col);
+        drawCheck(0.75 + e5 * 0.35, fade * 0.88, col);
         break;
-    case VfxKind::BackupVerifyCheck: {
-        drawRing(12.0 + e * 38.0, 2.4, fade * 0.8, col);
-        QColor chk = col.lighter(120);
-        chk.setAlphaF(static_cast<float>(fade * 0.95));
-        p.setPen(QPen(chk, 3.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.setBrush(Qt::NoBrush);
-        const double sc = 0.6 + e5 * 0.6;
-        QPainterPath path;
-        path.moveTo(c + QPointF(-10 * sc, 1 * sc));
-        path.lineTo(c + QPointF(-3 * sc, 8 * sc));
-        path.lineTo(c + QPointF(11 * sc, -7 * sc));
-        p.drawPath(path);
+    case VfxKind::BackupVerifyCheck:
+        drawRing(12.0 + e * 38.0, 2.2, fade * 0.78, col);
+        drawCheck(0.7 + e5 * 0.5, fade * 0.92, col);
         break;
-    }
     case VfxKind::BackupRestoreWave: {
         const double bandY = c.y();
-        const double bandW = qMax(80.0, width() * 0.65 * e);
+        const double bandW = qMax(80.0, width() * 0.6 * e);
         const double leftX = c.x() - bandW * 0.5;
         QLinearGradient g(leftX, bandY, leftX + bandW, bandY);
         QColor c0 = col; c0.setAlphaF(0.0f);
-        QColor c1 = col; c1.setAlphaF(static_cast<float>(fade * 0.55));
+        QColor c1 = col; c1.setAlphaF(static_cast<float>(fade * 0.5));
         g.setColorAt(0.0, c0); g.setColorAt(0.5, c1); g.setColorAt(1.0, c0);
-        p.fillRect(QRectF(leftX, bandY - 2.0, bandW, 4.0), g);
-        drawParticles(false, true, false, 0.8);
+        p.fillRect(QRectF(leftX, bandY - 1.5, bandW, 3.0), g);
+        drawSoftGlow(44.0 + e * 28.0, fade * 0.14, col);
         break;
     }
     case VfxKind::CompanionLinkBeam: {
-        const double span = (1.0 - e) * 70.0;
+        const double span = (1.0 - e) * 64.0;
         QColor beam = col;
-        beam.setAlphaF(static_cast<float>(fade * 0.85));
-        p.setPen(QPen(beam, 2.4, Qt::SolidLine, Qt::RoundCap));
+        beam.setAlphaF(static_cast<float>(fade * 0.78));
+        p.setPen(QPen(beam, 2.2, Qt::SolidLine, Qt::RoundCap));
         p.drawLine(c - QPointF(span, 0), c + QPointF(span, 0));
-        drawRing(6.0 + e * 32.0, 2.0, fade * 0.75, col.lighter(125));
-        drawParticles(true, false, false, 0.75);
+        drawRing(6.0 + e * 30.0, 1.8, fade * 0.68, col.lighter(125));
         break;
     }
     case VfxKind::CompanionDropPulse:
-        drawRing(10.0 + e * 48.0, 2.0, fade * 0.7, col);
-        drawParticles(false, false, false, 0.65);
+        drawRing(10.0 + e * 44.0, 1.8, fade * 0.68, col);
         break;
     case VfxKind::PlayerJoinSpark:
-        drawParticles(false, true, false, 0.75);
-        drawRing(6.0 + e * 24.0, 1.4, fade * 0.55, col);
+        drawSoftGlow(28.0 + e * 18.0, fade * 0.16, col);
+        drawRing(6.0 + e * 24.0, 1.4, fade * 0.52, col);
         break;
     case VfxKind::PlayerLeaveFade:
-        drawParticles(false, false, false, 0.8);
+        drawRing(10.0 + e * 20.0, 1.2, fade * 0.40, col);
         break;
     case VfxKind::TabSwitchSweep: {
         const double sx = c.x() - 75.0 + e * 150.0;
         QLinearGradient g(sx - 40.0, c.y(), sx + 40.0, c.y());
         QColor clear = col; clear.setAlphaF(0.0f);
-        QColor mid = col; mid.setAlphaF(static_cast<float>(fade * 0.42));
+        QColor mid = col; mid.setAlphaF(static_cast<float>(fade * 0.36));
         g.setColorAt(0.0, clear); g.setColorAt(0.5, mid); g.setColorAt(1.0, clear);
         p.fillRect(QRectF(sx - 40.0, c.y() - 12.0, 80.0, 24.0), g);
         break;
@@ -364,7 +344,7 @@ void VfxOverlay::paintEffect(QPainter &p, const ActiveEffect &fx, double t) cons
         const double halfW = qMin(static_cast<double>(width()) * 0.48, 460.0);
         // Softly feathered radial top wash (no sharp left/right rectangular edge).
         QRadialGradient rg(QPointF(c.x(), topY), qMax(80.0, halfW), QPointF(c.x(), topY));
-        QColor inner = col; inner.setAlphaF(static_cast<float>(fade * 0.22));
+        QColor inner = col; inner.setAlphaF(static_cast<float>(fade * 0.20));
         QColor outer = col; outer.setAlphaF(0.0f);
         rg.setColorAt(0.0, inner);
         rg.setColorAt(1.0, outer);
@@ -381,19 +361,20 @@ void VfxOverlay::paintEffect(QPainter &p, const ActiveEffect &fx, double t) cons
         break;
     }
     case VfxKind::AccentBloom:
-        drawRing(16.0 + e5 * 140.0, 3.0 * fade + 1.0, fade * 0.7, col);
-        drawParticles(false, false, false, 1.15);
+        drawSoftGlow(72.0 + e5 * 90.0, fade * 0.18, col);
+        drawRing(16.0 + e5 * 130.0, 2.4 * fade + 0.8, fade * 0.62, col);
         break;
     case VfxKind::AddonInstallPop:
-        drawRing(10.0 + e * 54.0, 2.4, fade * 0.85, col);
-        drawParticles(false, false, true, 1.05);
+        drawSoftGlow(36.0 + e * 22.0, fade * 0.18, col);
+        drawRing(10.0 + e * 48.0, 2.2, fade * 0.78, col);
+        drawCheck(0.7 + e5 * 0.35, fade * 0.88, col);
         break;
     case VfxKind::CompatScanRadar:
-        drawRing(18.0 + e * 90.0, 2.0, fade * 0.75, col);
-        drawRing(8.0 + e * 48.0, 1.2, fade * 0.45, col.lighter(130));
+        drawRing(18.0 + e * 90.0, 2.0, fade * 0.72, col);
+        drawRing(8.0 + e * 48.0, 1.2, fade * 0.42, col.lighter(130));
         break;
     case VfxKind::CompatCleanShield: {
-        drawRing(12.0 + e * 42.0, 2.4, fade * 0.85, col);
+        drawRing(12.0 + e * 42.0, 2.2, fade * 0.82, col);
         QColor sh = col.lighter(120);
         sh.setAlphaF(static_cast<float>(fade * 0.9));
         p.setPen(QPen(sh, 2.2));
@@ -411,27 +392,25 @@ void VfxOverlay::paintEffect(QPainter &p, const ActiveEffect &fx, double t) cons
         break;
     }
     case VfxKind::AlertCriticalPing:
-        drawRing(10.0 + e * 72.0, 3.0 * fade + 1.0, fade * 0.95, col);
+        drawRing(10.0 + e * 72.0, 2.8 * fade + 0.8, fade * 0.90, col);
         if (t > 0.25)
-            drawRing(6.0 + (t - 0.25) * 60.0, 1.8, fade * 0.75, col);
+            drawRing(6.0 + (t - 0.25) * 60.0, 1.6, fade * 0.70, col);
         break;
     case VfxKind::CopyFlash:
-        drawRing(5.0 + e * 22.0, 1.6, fade * 0.75, col);
-        drawParticles(false, false, true, 0.45);
+        drawRing(5.0 + e * 22.0, 1.5, fade * 0.65, col);
         break;
     case VfxKind::SaveShimmer: {
         const double offset = (e * 2.0 - 0.5) * 260.0;
         QLinearGradient g(c.x() + offset - 60, c.y() - 30, c.x() + offset + 60, c.y() + 30);
         QColor clear = col; clear.setAlphaF(0.0f);
-        QColor mid = col; mid.setAlphaF(static_cast<float>(fade * 0.45));
+        QColor mid = col; mid.setAlphaF(static_cast<float>(fade * 0.40));
         g.setColorAt(0.0, clear); g.setColorAt(0.5, mid); g.setColorAt(1.0, clear);
         p.fillRect(QRectF(c.x() - 150, c.y() - 28, 300, 56), g);
-        drawParticles(false, true, true, 0.55);
         break;
     }
     case VfxKind::UpdateReadySparkles:
-        drawRing(12.0 + e * 56.0, 2.0, fade * 0.75, col);
-        drawParticles(false, true, false, 1.25);
+        drawSoftGlow(50.0 + e * 32.0, fade * 0.18, col);
+        drawRing(12.0 + e * 56.0, 2.0, fade * 0.72, col);
         break;
     case VfxKind::CommandPaletteAura: {
         // Soft diffused radial focus halo behind the Command Palette (never a detached wireframe border).

@@ -301,6 +301,7 @@ private:
 SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent)
 {
     setObjectName("sectionTabsBar");
+    setCursor(Qt::ArrowCursor);
     setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     layout_ = new QHBoxLayout(this);
@@ -323,7 +324,7 @@ int SectionTabs::addTab(const QString &id, const QString &title, const QString &
     button->setObjectName("sectionTab");
     button->setProperty("sectionId", id);
     button->setProperty("activeTab", false);
-    button->setCursor(Qt::PointingHandCursor);
+    button->setCursor(Qt::ArrowCursor);
     button->setFocusPolicy(Qt::StrongFocus);
     button->setIconSize(QSize(15, 15));
     if (!tooltip.isEmpty()) button->setToolTip(tooltip);
@@ -654,7 +655,16 @@ void ContentCard::paintEvent(QPaintEvent *)
     } else {
         painter.setBrush(base);
     }
-    painter.setPen(QPen(currentBorder_.isValid() ? currentBorder_ : theme_.border, 1.0));
+    const QColor borderCol = currentBorder_.isValid() ? currentBorder_ : theme_.border;
+    if (theme_.gradients && borderCol != theme_.border && theme_.accent.isValid()) {
+        // Subtle LeviLamina-style accent rim halo when card is hovered (fixed widget geometry).
+        QColor halo = theme_.accent;
+        halo.setAlpha(theme_.light ? 30 : 42);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(halo, 3.0));
+        painter.drawRoundedRect(bounds.adjusted(0.5, 0.5, -0.5, -0.5), design::radius::lg, design::radius::lg);
+    }
+    painter.setPen(QPen(borderCol, 1.0));
     painter.drawRoundedRect(bounds, design::radius::lg, design::radius::lg);
 
     // Subtle Fluent top-edge elevation sheen (no hitbox movement on hover).

@@ -7,9 +7,12 @@
 #include <QAbstractItemView>
 #include <QEvent>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QProgressBar>
+#include <QRadialGradient>
+#include <QSlider>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QTableView>
@@ -128,6 +131,250 @@ private:
     double visualRatio_ = 0.0;
 };
 
+class LeviSliderFilter final : public QObject {
+public:
+    LeviSliderFilter(QSlider *slider, const Theme &theme)
+        : QObject(slider), slider_(slider), theme_(theme)
+    {
+        if (slider_) {
+            slider_->setAttribute(Qt::WA_Hover, true);
+            slider_->setMouseTracking(true);
+            slider_->setCursor(Qt::PointingHandCursor);
+            if (slider_->minimumHeight() < 32)
+                slider_->setMinimumHeight(32);
+            visualRatio_ = targetRatio();
+            slider_->installEventFilter(this);
+            connect(slider_, &QSlider::valueChanged, this, [this] { onValueChanged(); });
+        }
+    }
+
+    void setTheme(const Theme &theme)
+    {
+        theme_ = theme;
+        if (slider_)
+            slider_->update();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched != slider_ || !slider_)
+            return false;
+        switch (event->type()) {
+        case QEvent::Paint:
+            paintSlider();
+            return true;
+        case QEvent::Enter:
+        case QEvent::HoverEnter:
+            animateScale(1.0, design::motion::hoverMs);
+            break;
+        case QEvent::Leave:
+        case QEvent::HoverLeave:
+            animateScale(0.0, design::motion::hoverMs);
+            animatePress(0.0);
+            break;
+        case QEvent::MouseButtonPress: {
+            const auto *me = static_cast<QMouseEvent *>(event);
+            if (me->button() == Qt::LeftButton && slider_->isEnabled()) {
+                animatePress(1.0);
+                setValueFromX(me->position().x());
+                dragging_ = true;
+                return true;
+            }
+            break;
+        }
+        case QEvent::MouseMove: {
+            if (dragging_ && slider_->isEnabled()) {
+                const auto *me = static_cast<QMouseEvent *>(event);
+                setValueFromX(me->position().x());
+                return true;
+            }
+            break;
+        }
+        case QEvent::MouseButtonRelease: {
+            if (dragging_) {
+                dragging_ = false;
+                animatePress(0.0);
+                return true;
+            }
+            break;
+        }
+        case QEvent::Hide:
+            dragging_ = false;
+            AnimationEngine::instance().stopForTarget(this);
+            hover_ = 0.0;
+            press_ = 0.0;
+            visualRatio_ = targetRatio();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    double targetRatio() const
+    {
+        if (!slider_ || slider_->maximum() <= slider_->minimum())
+            return 0.0;
+        return std::clamp(
+            static_cast<double>(slider_->value() - slider_->minimum())
+                / static_cast<double>(slider_->maximum() - slider_->minimum()),
+            0.0, 1.0);
+    }
+
+    QRectF trackRect() const
+    {
+        constexpr qreal padX = 16.0;
+        constexpr qreal trackH = 8.0;
+        const qreal w = std::max<qreal>(8.0, slider_->width() - padX * 2.0);
+        return QRectF(padX, (slider_->height() - trackH) * 0.5, w, trackH);
+    }
+
+    void setValueFromX(qreal x)
+    {
+        const QRectF tr = trackRect();
+        const double ratio = std::clamp((x - tr.left()) / std::max<qreal>(1.0, tr.width()), 0.0, 1.0);
+        const int nextVal = slider_->minimum()
+            + static_cast<int>(std::lround(ratio * (slider_->maximum() - slider_->minimum())));
+        if (slider_->value() != nextVal)
+            slider_->setValue(nextVal);
+    }
+
+    void onValueChanged()
+    {
+        if (!slider_)
+            return;
+        const double next = targetRatio();
+        if (dragging_ || !slider_->isVisible()
+            || !MotionController::instance().shouldAnimateWidget(slider_, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().cancel(this, QStringLiteral("sliderRatio"));
+            visualRatio_ = next;
+            slider_->update();
+            return;
+        }
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("sliderRatio"), visualRatio_, next,
+            MotionController::Scope::MicroInteraction, design::motion::toggleMs,
+            [this](double v) {
+                visualRatio_ = v;
+                if (slider_) slider_->update();
+            });
+    }
+
+    void animateScale(double target, int ms)
+    {
+        if (!slider_ || !MotionController::instance().shouldAnimateWidget(slider_, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().cancel(this, QStringLiteral("sliderHover"));
+            hover_ = target;
+            if (slider_) slider_->update();
+            return;
+        }
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("sliderHover"), hover_, target,
+            MotionController::Scope::MicroInteraction, ms,
+            [this](double v) {
+                hover_ = v;
+                if (slider_) slider_->update();
+            });
+    }
+
+    void animatePress(double target)
+    {
+        if (!slider_ || !MotionController::instance().shouldAnimateWidget(slider_, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().cancel(this, QStringLiteral("sliderPress"));
+            press_ = target;
+            if (slider_) slider_->update();
+            return;
+        }
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("sliderPress"), press_, target,
+            MotionController::Scope::MicroInteraction, design::motion::pressMs,
+            [this](double v) {
+                press_ = v;
+                if (slider_) slider_->update();
+            });
+    }
+
+    void paintSlider()
+    {
+        QPainter p(slider_);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const bool enabled = slider_->isEnabled();
+        const QRectF track = trackRect();
+        const qreal radius = track.height() * 0.5;
+
+        // Track background (LeviLamina custom-slider rounded 8px pill)
+        const QColor trackBg = theme_.light ? QColor(QStringLiteral("#E2E8F0")) : QColor(QStringLiteral("#1E2433"));
+        const QColor trackBorder = theme_.light ? QColor(203, 213, 225, 190) : QColor(255, 255, 255, 18);
+        p.setBrush(trackBg);
+        p.setPen(QPen(trackBorder, 1.0));
+        p.drawRoundedRect(track, radius, radius);
+
+        const QColor accent = enabled
+            ? (theme_.accent.isValid() ? theme_.accent : QColor(QStringLiteral("#8B5CF6")))
+            : (theme_.disabled.isValid() ? theme_.disabled : theme_.muted);
+
+        const qreal thumbX = track.left() + track.width() * visualRatio_;
+        const qreal thumbY = track.center().y();
+
+        // Active filled track segment
+        if (visualRatio_ > 0.004) {
+            const qreal fillW = std::max(track.height(), thumbX - track.left());
+            const QRectF fillRect(track.left(), track.top(), std::min(fillW, track.width()), track.height());
+            p.setPen(Qt::NoPen);
+            if (enabled && theme_.gradients) {
+                QLinearGradient fg(fillRect.left(), fillRect.top(), fillRect.right(), fillRect.top());
+                fg.setColorAt(0.0, accent.darker(110));
+                fg.setColorAt(1.0, accent.lighter(110));
+                p.setBrush(fg);
+            } else {
+                p.setBrush(accent);
+            }
+            p.drawRoundedRect(fillRect, radius, radius);
+        }
+
+        // Thumb scale: 1.0x idle -> 1.18x hover -> 1.28x active press
+        const double scale = 1.0 + 0.18 * hover_ + 0.10 * press_;
+        const qreal thumbR = 9.0 * scale;
+
+        // Soft diffused radial accent glow halo around the thumb
+        if (enabled) {
+            const qreal glowR = thumbR + 7.5 + 3.0 * hover_ + 2.5 * press_;
+            QRadialGradient rg(QPointF(thumbX, thumbY), glowR);
+            QColor inner = accent;
+            inner.setAlphaF(static_cast<float>(0.36 + 0.24 * hover_ + 0.20 * press_));
+            QColor outer = accent;
+            outer.setAlphaF(0.0f);
+            rg.setColorAt(0.0, inner);
+            rg.setColorAt(1.0, outer);
+            p.setPen(Qt::NoPen);
+            p.setBrush(rg);
+            p.drawEllipse(QPointF(thumbX, thumbY), glowR, glowR);
+        }
+
+        // Solid accent circular thumb with 3px dark cutout border (light-mode adaptive)
+        const QColor cutout = theme_.light ? QColor(QStringLiteral("#FFFFFF")) : QColor(QStringLiteral("#0B0F17"));
+        p.setBrush(accent);
+        p.setPen(QPen(cutout, 2.8));
+        p.drawEllipse(QPointF(thumbX, thumbY), thumbR, thumbR);
+
+        if (slider_->hasFocus()) {
+            const QColor focusCol = theme_.focus.isValid() ? theme_.focus : accent;
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(focusCol, 1.5));
+            p.drawEllipse(QPointF(thumbX, thumbY), thumbR + 3.0, thumbR + 3.0);
+        }
+    }
+
+    QPointer<QSlider> slider_;
+    Theme theme_ = Theme::make(false);
+    double visualRatio_ = 0.0;
+    double hover_ = 0.0;
+    double press_ = 0.0;
+    bool dragging_ = false;
+};
+
 } // namespace
 
 InteractiveItemDelegate::InteractiveItemDelegate(QObject *parent)
@@ -223,6 +470,11 @@ void enhanceTree(QWidget *root, const Theme &theme)
         if (bar)
             attachSmoothProgress(bar, theme);
     }
+    const auto sliders = root->findChildren<QSlider *>();
+    for (auto *slider : sliders) {
+        if (slider && slider->orientation() == Qt::Horizontal)
+            attachLeviSlider(slider, theme);
+    }
 }
 
 void attachSmoothProgress(QProgressBar *bar, const Theme &theme)
@@ -236,6 +488,19 @@ void attachSmoothProgress(QProgressBar *bar, const Theme &theme)
     }
     auto *filter = new SmoothProgressFilter(bar, theme);
     filter->setObjectName(QStringLiteral("emSmoothProgress"));
+}
+
+void attachLeviSlider(QSlider *slider, const Theme &theme)
+{
+    if (!slider || slider->orientation() != Qt::Horizontal)
+        return;
+    if (auto *existing = static_cast<LeviSliderFilter *>(
+            slider->findChild<QObject *>(QStringLiteral("emLeviSlider"), Qt::FindDirectChildrenOnly))) {
+        existing->setTheme(theme);
+        return;
+    }
+    auto *filter = new LeviSliderFilter(slider, theme);
+    filter->setObjectName(QStringLiteral("emLeviSlider"));
 }
 
 void setValidationState(QWidget *widget, const QString &state)

@@ -19,6 +19,9 @@ public:
 
     static constexpr const char *kSettingsApiKey = "contentProviders/curseforge/apiKey";
     static constexpr const char *kEnvApiKey = "ENDSTONE_CURSEFORGE_API_KEY";
+    static constexpr const char *kSettingsGatewayUrl = "contentProviders/curseforge/gatewayUrl";
+    static constexpr const char *kEnvGatewayUrl = "ENDSTONE_CURSEFORGE_GATEWAY_URL";
+    static constexpr const char *kDefaultGatewayBase = "https://endstone-curseforge-proxy.builderh7x.workers.dev/v1";
 
     explicit CurseForgeProvider(net::AsyncHttpTransport transport = {});
 
@@ -30,9 +33,13 @@ public:
                          std::function<void(const DownloadOutcome &)> callback) override;
     void cancel() override;
 
-    // BYO API key management (zero hardcoded third-party keys)
+    // Optional personal API key override & built-in caching gateway configuration
+    // (zero hardcoded third-party API keys anywhere in source control or binaries).
     static QString configuredApiKey();
     static bool hasApiKey();
+    static QString configuredGatewayUrl();
+    static bool usingBuiltInGateway();
+    static bool isReady();
     static void saveApiKey(const QString &apiKey);
     static void clearApiKey();
     void testConnection(const QString &candidateApiKey, QObject *owner,

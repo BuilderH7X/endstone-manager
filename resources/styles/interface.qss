@@ -16,12 +16,13 @@ QDialog#runtimeUpdateReviewDialog, QDialog#runtimeRollbackDialog, QDialog#releas
 QDialog#soundSettings QTimeEdit, QLineEdit#diagnosticsSearch {
     background: @INSET@; border: 1px solid @BORDER@; border-radius: 6px; padding: 6px 9px;
 }
-QSlider::groove:horizontal { background: @BORDER@; height: 5px; border-radius: 2px; }
-QSlider::sub-page:horizontal { background: @ACCENT@; border-radius: 2px; }
+QSlider::groove:horizontal { background: @BORDER@; height: 6px; border-radius: 3px; }
+QSlider::sub-page:horizontal { background: @ACCENT@; border-radius: 3px; }
 QSlider::handle:horizontal {
-    background: @TEXT@; border: 2px solid @ACCENT@; width: 13px; height: 13px; margin: -5px 0; border-radius: 7px;
+    background: @TEXT@; border: 2px solid @ACCENT@; width: 14px; height: 14px; margin: -5px 0; border-radius: 8px;
 }
-QSlider::handle:horizontal:hover { background: @HOVER_ACCENT@; }
+QSlider::handle:horizontal:hover { background: @HOVER_ACCENT@; border-width: 3px; width: 16px; height: 16px; margin: -6px 0; border-radius: 9px; }
+QSlider::handle:horizontal:pressed { background: @ACCENT@; border: 3px solid @TEXT@; width: 17px; height: 17px; margin: -6px 0; border-radius: 9px; }
 QDialog#diagnosticsCenter QTabBar::tab {
     background: transparent; color: @MUTED@; padding: 6px 14px; border: 1px solid transparent;
     border-radius: 8px; margin-right: 4px; font-weight: @NAV_WEIGHT@;

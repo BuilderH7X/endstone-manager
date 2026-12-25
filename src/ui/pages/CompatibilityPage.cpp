@@ -178,7 +178,7 @@ void CompatibilityPage::buildUi()
     disclaimerNotice_->setNotice(
         NoticeTone::Info,
         tr("Static Compatibility Analysis — Runtime Behavior Unverified"),
-        tr("Checks manifests, versions, dependencies, duplicate UUID/ID conflicts, file overlaps, and world activation references without executing content. Always test packs in a disposable world before production use."));
+        tr("Checks manifests, versions, dependencies, duplicate UUID/ID conflicts, file overlaps, and world activation references without running any pack code. Test new packs on a backup world before live use."));
     root->addWidget(disclaimerNotice_);
 
     // Filters bar

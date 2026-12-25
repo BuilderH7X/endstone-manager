@@ -20,20 +20,30 @@ void PageTransition::scheduleCardSettle(QWidget *page)
         if (!guarded || !guarded->isVisible())
             return;
         QList<QWidget *> cards;
+        QList<QWidget *> headers;
         const auto frames = guarded->findChildren<QFrame *>();
         for (QFrame *f : frames) {
-            if (!f || !f->isVisible() || f->height() < 56 || f->width() < 80)
+            if (!f || !f->isVisible() || f->height() < 40 || f->width() < 80)
                 continue;
             const QString name = f->objectName();
+            if (name == QLatin1String("workspaceHeader")) {
+                if (headers.size() < 2)
+                    headers.push_back(f);
+                continue;
+            }
+            if (f->height() < 56)
+                continue;
             if (name == QLatin1String("card") || name == QLatin1String("dashboardKpiCard")
                 || name == QLatin1String("serverCard") || name == QLatin1String("marketplaceCard")
                 || name == QLatin1String("portalHeaderCard") || name == QLatin1String("portalControlBar")
-                || name == QLatin1String("extHeaderCard")) {
+                || name == QLatin1String("portalItemCard") || name == QLatin1String("extHeaderCard")
+                || name == QLatin1String("serverHeroCard") || name == QLatin1String("metricCard")) {
                 // Skip nested cards inside another animated card (keep motion clean).
                 bool nested = false;
                 for (QWidget *p = f->parentWidget(); p && p != guarded.data(); p = p->parentWidget()) {
                     const QString pn = p->objectName();
-                    if (pn == QLatin1String("card") || pn == QLatin1String("serverCard") || pn == QLatin1String("marketplaceCard")) {
+                    if (pn == QLatin1String("card") || pn == QLatin1String("serverCard")
+                        || pn == QLatin1String("marketplaceCard") || pn == QLatin1String("portalItemCard")) {
                         nested = true;
                         break;
                     }
@@ -44,8 +54,11 @@ void PageTransition::scheduleCardSettle(QWidget *page)
             if (cards.size() >= design::motion::maxCardEntranceStaggerItems)
                 break;
         }
+        // LeviLamina-style directional slide-left entrance on headers + spring settle on cards.
+        if (!headers.isEmpty())
+            AnimationEngine::instance().staggeredEntrance(headers, MotionController::Scope::CardEntrance, QPoint(-12, 0));
         if (!cards.isEmpty())
-            AnimationEngine::instance().staggeredEntrance(cards, MotionController::Scope::CardEntrance, QPoint(0, 16));
+            AnimationEngine::instance().staggeredEntrance(cards, MotionController::Scope::CardEntrance, QPoint(0, 20));
     });
 }
 

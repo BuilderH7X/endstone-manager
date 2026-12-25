@@ -101,11 +101,11 @@ inline constexpr int toastMs = 240;
 inline constexpr int counterMs = 280;
 inline constexpr int graphMs = 280;
 inline constexpr int skeletonPulseMs = 1200;
-inline constexpr int statusPulseMs = 1400;
+inline constexpr int statusPulseMs = 1500;
 inline constexpr int progressMs = 220;
-inline constexpr int cardEntranceMs = 340;
-inline constexpr int cardEntranceStaggerMs = 36;
-inline constexpr int maxCardEntranceStaggerItems = 10;
+inline constexpr int cardEntranceMs = 380;
+inline constexpr int cardEntranceStaggerMs = 42;
+inline constexpr int maxCardEntranceStaggerItems = 12;
 
 inline constexpr QEasingCurve::Type standardEase = QEasingCurve::OutCubic;
 inline constexpr QEasingCurve::Type emphasisEase = QEasingCurve::OutQuint;

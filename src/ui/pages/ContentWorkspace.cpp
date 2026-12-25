@@ -85,7 +85,7 @@ ContentWorkspace::ContentWorkspace(ServerManager &manager, QWidget *parent)
     tabs_->addTab("plugins", tr("Plugins & Mods"), "plugins", tr("Manage Endstone plugins or LeviLamina mods"));
     tabs_->addTab("addons", tr("Add-ons"), "addons", tr("Manage Bedrock behavior and resource packs"));
     tabs_->addTab("mcpedl", tr("MCPEDL"), "catalogue", tr("Browse and install Bedrock add-ons from api.mcpedl.com"));
-    tabs_->addTab("curseforge", tr("CurseForge"), "plugins", tr("Browse CurseForge Bedrock packs using your personal API key"));
+    tabs_->addTab("curseforge", tr("CurseForge"), "plugins", tr("Browse and install Bedrock add-ons from CurseForge"));
     tabs_->addTab("compatibility", tr("Compatibility"), "check", tr("Run static compatibility, dependency, and conflict checks"));
     tabs_->addTab("extensions", tr("Extensions"), "extensions", tr("Install, enable, disable, or manage Manager extensions"));
     tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
@@ -198,7 +198,7 @@ QWidget *ContentWorkspace::buildExtensionsView()
     enLay->setContentsMargins(14, 10, 14, 10);
     enLay->setSpacing(4);
     auto *enTitleRow = new QHBoxLayout();
-    auto *enTitle = new QLabel(tr("Open Source & Compliance Notice"), extNoticeCard_);
+    auto *enTitle = new QLabel(tr("About Content Sources"), extNoticeCard_);
     QFont etf = enTitle->font();
     etf.setPixelSize(12);
     etf.setWeight(QFont::Bold);
@@ -209,8 +209,8 @@ QWidget *ContentWorkspace::buildExtensionsView()
     enTitleRow->addStretch();
     enLay->addLayout(enTitleRow);
     auto *enBody = label(
-        tr("MCPEDL and CurseForge Bedrock are modular, user-toggleable extensions built cleanly on Endstone Manager's provider boundary. "
-           "CurseForge uses your own personal API key (never hardcoded). Protected Marketplace bundles and DRM decryption are intentionally excluded."),
+        tr("MCPEDL and CurseForge Bedrock are toggleable extensions built on Endstone Manager's provider system. "
+           "CurseForge works automatically through the built-in caching gateway, with an optional personal API key override."),
         "caption", extNoticeCard_);
     enBody->setWordWrap(true);
     enLay->addWidget(enBody);

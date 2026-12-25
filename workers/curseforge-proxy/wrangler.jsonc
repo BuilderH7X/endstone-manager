@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "endstone-curseforge-proxy",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-25",
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  }
+  // Secret required at runtime (never commit values here):
+  //   npx wrangler secret put CURSEFORGE_API_KEY
+}

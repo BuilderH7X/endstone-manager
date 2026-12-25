@@ -439,7 +439,7 @@ void AddonPortalPage::buildUi()
 
     headerSubtitle_ = new QLabel(kind_ == PortalKind::Mcpedl
         ? tr("Discover, browse, and safely install community-created Minecraft Bedrock add-ons directly into your server.")
-        : tr("Explore community add-ons, worlds, and texture packs with your personal CurseForge API key."),
+        : tr("Explore Minecraft Bedrock add-ons, worlds, texture packs, and scripts — no API key required."),
         headerCard_);
     headerSubtitle_->setWordWrap(true);
     headerSubtitle_->setObjectName(QStringLiteral("caption"));
@@ -788,7 +788,7 @@ void AddonPortalPage::buildSetupPanel(QWidget *parent)
     lay->setContentsMargins(16, 14, 16, 14);
     lay->setSpacing(10);
 
-    auto *title = new QLabel(tr("Connect Your Personal CurseForge API Key"), setupPanel_);
+    auto *title = new QLabel(tr("CurseForge Connection & Optional Personal API Key"), setupPanel_);
     QFont tf = title->font();
     tf.setPixelSize(14);
     tf.setWeight(QFont::Bold);
@@ -796,7 +796,7 @@ void AddonPortalPage::buildSetupPanel(QWidget *parent)
     lay->addWidget(title);
 
     auto *desc = new QLabel(
-        tr("Endstone Manager never ships a hardcoded third-party CurseForge key. Paste your own free personal key from console.curseforge.com to browse and install CurseForge Bedrock packs. Your key is stored locally for this feature and never included in diagnostics reports."),
+        tr("The built-in CurseForge Bedrock gateway works automatically with zero setup and keeps API credentials off GitHub and out of the app binary. Optionally paste your own personal key from console.curseforge.com below to connect directly using your own quota."),
         setupPanel_);
     desc->setWordWrap(true);
     desc->setObjectName(QStringLiteral("caption"));
@@ -808,7 +808,7 @@ void AddonPortalPage::buildSetupPanel(QWidget *parent)
     apiKeyInput_->setObjectName(QStringLiteral("cfApiKeyInput"));
     apiKeyInput_->setEchoMode(QLineEdit::Password);
     apiKeyInput_->setMinimumHeight(34);
-    apiKeyInput_->setPlaceholderText(tr("Paste your x-api-key here (stored locally, never logged)"));
+    apiKeyInput_->setPlaceholderText(tr("Optional personal CurseForge API key (stored locally)"));
     apiKeyInput_->setText(content::provider::CurseForgeProvider::configuredApiKey());
     inputRow->addWidget(apiKeyInput_, 1);
 
@@ -835,19 +835,16 @@ void AddonPortalPage::buildSetupPanel(QWidget *parent)
     connect(getKeyBtn_, &QPushButton::clicked, this, [] {
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://console.curseforge.com/")));
     });
-    clearKeyBtn_ = new ActionButton(tr("Disconnect"), "trash");
+    clearKeyBtn_ = new ActionButton(tr("Use Built-In Gateway"), "trash");
     clearKeyBtn_->setVariant(ActionButton::Variant::Destructive);
     connect(clearKeyBtn_, &QPushButton::clicked, this, [this] {
         content::provider::CurseForgeProvider::clearApiKey();
         apiKeyInput_->clear();
-        items_.clear();
-        totalCount_ = 0;
-        hasMore_ = false;
-        forceShowSetup_ = true;
-        renderItems();
+        forceShowSetup_ = false;
         updateSetupVisibility();
+        reloadLive(true);
         if (setupStatusLabel_)
-            setupStatusLabel_->setText(tr("API key cleared locally."));
+            setupStatusLabel_->setText(tr("Personal key cleared. Switched back to built-in gateway."));
     });
     btnRow->addWidget(saveKeyBtn_);
     btnRow->addWidget(testKeyBtn_);
@@ -865,14 +862,15 @@ void AddonPortalPage::updateSetupVisibility()
 {
     if (kind_ != PortalKind::CurseForge)
         return;
+    const bool ready = content::provider::CurseForgeProvider::isReady();
     const bool hasKey = content::provider::CurseForgeProvider::hasApiKey();
-    const bool showSetup = !hasKey || forceShowSetup_;
+    const bool showSetup = !ready || forceShowSetup_;
     if (setupPanel_)
         setupPanel_->setVisible(showSetup);
     if (clearKeyBtn_)
         clearKeyBtn_->setVisible(hasKey);
     if (apiKeyBtn_)
-        apiKeyBtn_->setVisible(hasKey && !forceShowSetup_);
+        apiKeyBtn_->setVisible(ready && !forceShowSetup_);
     // Avoid duplicate error banner, loading skeletons, quick tags, and Load More while setup panel is open
     if (showSetup) {
         hideErrorNotice();
@@ -880,8 +878,8 @@ void AddonPortalPage::updateSetupVisibility()
         if (quickTagsRow_) quickTagsRow_->hide();
         if (emptyState_) emptyState_->hide();
         if (footerBar_) footerBar_->hide();
-        if (controlBar_) controlBar_->setVisible(hasKey);
-        if (gridHost_) gridHost_->setVisible(hasKey && !items_.isEmpty());
+        if (controlBar_) controlBar_->setVisible(ready);
+        if (gridHost_) gridHost_->setVisible(ready && !items_.isEmpty());
     } else {
         if (controlBar_) controlBar_->show();
         if (quickTagsRow_) quickTagsRow_->show();
@@ -949,7 +947,7 @@ void AddonPortalPage::reloadLive(bool forceRefresh)
         if (mcpedl_) mcpedl_->clearCache();
         if (curseforge_) curseforge_->clearCache();
     }
-    if (kind_ == PortalKind::CurseForge && !content::provider::CurseForgeProvider::hasApiKey()) {
+    if (kind_ == PortalKind::CurseForge && !content::provider::CurseForgeProvider::isReady()) {
         updateSetupVisibility();
         return;
     }
@@ -1008,7 +1006,7 @@ void AddonPortalPage::renderSkeletons(bool show)
 
 void AddonPortalPage::loadPage(int page, bool append, bool forceRefresh)
 {
-    if (kind_ == PortalKind::CurseForge && !content::provider::CurseForgeProvider::hasApiKey()) {
+    if (kind_ == PortalKind::CurseForge && !content::provider::CurseForgeProvider::isReady()) {
         updateSetupVisibility();
         return;
     }

@@ -344,7 +344,8 @@ int runPhase34ContentProviders(const QStringList &arguments)
         QStringLiteral("contentProviders/mcpedl/installed"),
         QStringLiteral("contentProviders/curseforge/enabled"),
         QStringLiteral("contentProviders/curseforge/installed"),
-        QStringLiteral("contentProviders/curseforge/apiKey")
+        QStringLiteral("contentProviders/curseforge/apiKey"),
+        QStringLiteral("contentProviders/curseforge/gatewayUrl")
     };
     QHash<QString, QVariant> saved;
     for (const auto &k : trackedKeys)
@@ -471,10 +472,37 @@ int runPhase34ContentProviders(const QStringList &arguments)
         if (gotCode != ProviderErrorCode::RateLimited)
             return failP34("HTTP 429 did not classify as RateLimited.");
 
+        // Default keyless gateway mode calls the caching Bedrock Worker with zero x-api-key header
+        {
+            QUrl seenUrl;
+            bool sawApiKey = false;
+            CurseForgeProvider cfGw([&](const net::HttpRequest &req, QObject *, net::HttpCallback done) {
+                seenUrl = req.url;
+                for (const auto &hdr : req.headers) {
+                    if (hdr.first.compare("x-api-key", Qt::CaseInsensitive) == 0)
+                        sawApiKey = true;
+                }
+                net::HttpResponse r;
+                r.statusCode = 200;
+                r.body = sampleCurseForgeJson();
+                done(r);
+            });
+            PortalResult gwRes;
+            cfGw.searchPortal({.forceRefresh = true}, &owner, [&](const PortalResult &r) { gwRes = r; });
+            if (gwRes.error.isError() || gwRes.items.size() != 2 || sawApiKey
+                || seenUrl.host() != QLatin1String("endstone-curseforge-proxy.builderh7x.workers.dev")) {
+                return failP34(QStringLiteral("Default CurseForge gateway mode failed: host=%1 sawKey=%2 items=%3 err=%4")
+                    .arg(seenUrl.host()).arg(sawApiKey).arg(gwRes.items.size()).arg(gwRes.error.message));
+            }
+        }
+
+        // Disabling the gateway with no personal key yields AuthRequired
+        settings.setValue(QStringLiteral("contentProviders/curseforge/gatewayUrl"), QStringLiteral("off"));
         CurseForgeProvider cf(respondWith(403, false, {}));
         cf.searchPortal({.forceRefresh = true}, &owner, [&](const PortalResult &r) { gotCode = r.error.code; });
+        settings.remove(QStringLiteral("contentProviders/curseforge/gatewayUrl"));
         if (gotCode != ProviderErrorCode::AuthRequired)
-            return failP34("Missing CurseForge key did not yield AuthRequired.");
+            return failP34("Missing CurseForge key with gateway disabled did not yield AuthRequired.");
 
         // Stale response / cancel test
         net::HttpCallback staleCb;
@@ -680,7 +708,8 @@ int runPhase34ContentProviders(const QStringList &arguments)
         mpPage->triggerQuickTagForTesting(QStringLiteral("furniture"));
         pumpMs(80);
 
-        // CurseForge setup panel (no API key yet — hides duplicate notice, skeletons, quick tags)
+        // CurseForge setup panel (when gateway disabled & no API key — hides duplicate notice, skeletons, quick tags)
+        settings.setValue(QStringLiteral("contentProviders/curseforge/gatewayUrl"), QStringLiteral("off"));
         window.navigate(Page::Content, QStringLiteral("curseforge"));
         pumpMs(120);
         auto *cfPage = window.contentWorkspace_->curseForgePage();
@@ -709,6 +738,7 @@ int runPhase34ContentProviders(const QStringList &arguments)
         if (cfPage->displayedCardCount() != 2)
             return failP34(QStringLiteral("CurseForge displayed %1 cards, expected 2.").arg(cfPage->displayedCardCount()));
         saveShot(&window, screenshotDir, QStringLiteral("05-curseforge-cards-dark.png"));
+        settings.remove(QStringLiteral("contentProviders/curseforge/gatewayUrl"));
 
         // Light mode screenshots
         window.light_ = true;

@@ -6,6 +6,7 @@
 
 class QAbstractItemView;
 class QProgressBar;
+class QSlider;
 class QWidget;
 
 namespace controls {
@@ -39,6 +40,12 @@ void enhanceTree(QWidget *root, const Theme &theme);
  *        ever altering QProgressBar::value() (indeterminate bars pass through natively).
  */
 void attachSmoothProgress(QProgressBar *bar, const Theme &theme);
+
+/**
+ * @brief Styles a horizontal QSlider with LeviLamina-inspired rounded track, solid accent fill,
+ *        glowing dark-bordered circular thumb, and animated hover (1.18x) / press (1.28x) scale.
+ */
+void attachLeviSlider(QSlider *slider, const Theme &theme);
 
 /**
  * @brief Sets the standardized validation state property ("error", "warning", "valid", or "")

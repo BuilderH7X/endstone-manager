@@ -191,6 +191,7 @@ private:
     QLabel *statusName_;
     QFrame *toast_ = nullptr;
     QLabel *toastMessage_;
+    QWidget *toastCountdown_ = nullptr;
     ActionButton *toastDetails_ = nullptr;
     QElapsedTimer lastDiagnosticToast_;
     QPropertyAnimation toastAnimation_;

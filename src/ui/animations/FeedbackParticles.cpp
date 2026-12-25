@@ -20,29 +20,10 @@ FeedbackParticles::FeedbackParticles(QWidget *parent) : QWidget(parent)
     hide();
 }
 
-void FeedbackParticles::burst(QPoint anchor, const QColor &color, int count, bool inward)
+void FeedbackParticles::burst(QPoint, const QColor &, int, bool)
 {
-    if (!parentWidget()->isVisible() || window()->isMinimized() || count <= 0) return;
-    count_ = qMin(count, static_cast<int>(particles_.size()));
-    inward_ = inward;
-    color_ = color;
-    origin_ = QPointF(85, 85);
-    setGeometry(QRect(anchor - QPoint(85, 85), QSize(170, 170)));
-    auto *rng = QRandomGenerator::global();
-    for (int i = 0; i < count_; ++i) {
-        const auto angle = (i + .6 * rng->generateDouble()) * 2 * std::numbers::pi / count_;
-        particles_[i] = {{std::cos(angle), std::sin(angle)}, 38 + 38 * rng->generateDouble(),
-                         1.5 + 2 * rng->generateDouble(), rng->generateDouble()};
-    }
-    animation_.stop();
-    raise();
-    show();
-    animation_.start();
-    QPointer<FeedbackParticles> self(this);
-    QTimer::singleShot(animation_.duration() + 180, this, [self] {
-        if (self && self->isVisible())
-            self->stop();
-    });
+    // Particle bursts removed for a cleaner, professional launcher aesthetic.
+    stop();
 }
 
 void FeedbackParticles::stop()

@@ -55,11 +55,11 @@ QList<ExtensionDescriptor> ExtensionRegistry::allDescriptors()
             QStringLiteral("Endstone Manager"),
             QStringLiteral("plugins"),
             QStringLiteral("#F97316"),
-            trE("Explore Bedrock add-ons, texture packs, worlds, and scripts via CurseForge API v1 using your own personal API key. Supports category filtering, sorting, file lists, and safe import."),
-            trE("CurseForge API v1 · BYO x-api-key · Multi-file picker · Static scan"),
-            {trE("Bedrock"), trE("Textures"), trE("Worlds"), trE("BYO API Key")},
+            trE("Explore Bedrock add-ons, texture packs, worlds, and scripts via CurseForge API v1 — built-in caching gateway enabled with no API key required (optional personal key override supported)."),
+            trE("CurseForge API v1 · Built-in gateway · Optional BYO key · Static scan"),
+            {trE("Bedrock"), trE("Textures"), trE("Worlds"), trE("No Key Required")},
             QStringLiteral("curseforge"),
-            QStringLiteral("1.5.0"),
+            QStringLiteral("1.7.1"),
             true
         },
         {
@@ -189,15 +189,17 @@ ExtensionRuntimeState ExtensionRegistry::evaluateState(ExtensionId id)
     }
 
     if (id == ExtensionId::CurseForge) {
-        if (!content::provider::CurseForgeProvider::hasApiKey()) {
+        if (!content::provider::CurseForgeProvider::isReady()) {
             st.health = ExtensionHealth::AuthRequired;
             st.badgeText = healthLabel(st.health);
-            st.statusText = trE("Tab active · configure your personal CurseForge API key (BYO) to fetch live packs.");
+            st.statusText = trE("Gateway disabled · configure a personal CurseForge API key to fetch live packs.");
             return st;
         }
         st.health = ExtensionHealth::Enabled;
         st.badgeText = healthLabel(st.health);
-        st.statusText = trE("Connected · personal API key configured (never exported in diagnostics).");
+        st.statusText = content::provider::CurseForgeProvider::usingBuiltInGateway()
+            ? trE("Active · built-in caching CurseForge Bedrock gateway (no API key required).")
+            : trE("Connected · personal API key configured (never exported in diagnostics).");
         return st;
     }
     if (id == ExtensionId::Mcpedl) {

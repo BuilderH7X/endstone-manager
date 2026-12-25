@@ -165,7 +165,7 @@ PerformanceWorkspace::PerformanceWorkspace(ServerManager &manager, MonitoringSer
     tabs_->addTab("metrics", tr("Live Metrics"), "performance", tr("Detailed CPU, RAM, TPS, MSPT zoom charts and CSV export"));
     tabs_->addTab("multicore", tr("Multicore"), "cpu", tr("Host per-core load, server thread process CPU and affinity controls"));
     tabs_->addTab("optimization", tr("Optimization"), "optimization", tr("Endstone Optimizer advisor, profiles and world preparation"));
-    tabs_->addTab("benchmarks", tr("Benchmarks"), "search", tr("Capture disposable baseline vs. candidate runs and compare safely"));
+    tabs_->addTab("benchmarks", tr("Benchmarks"), "search", tr("Compare baseline and candidate runs on a test server"));
     tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
     layout->addWidget(tabs_);
 
@@ -369,8 +369,8 @@ QWidget *PerformanceWorkspace::buildMulticore()
     layout->addWidget(multicoreCard_);
 
     // Reviewed Affinity & Priority Controls
-    multicoreControlsCard_ = new ContentCard(tr("Reviewed Process Affinity & OS Scheduling Priority"),
-        tr("Optional controls requiring running server & explicit confirmation. Real-time priority is intentionally excluded for system stability."));
+    multicoreControlsCard_ = new ContentCard(tr("Process Affinity & Priority"),
+        tr("Optional controls for running servers. Real-time priority is omitted to keep the system responsive."));
     auto *cForm = new QFormLayout;
     cForm->setHorizontalSpacing(14);
     cForm->setVerticalSpacing(8);
@@ -415,8 +415,8 @@ QWidget *PerformanceWorkspace::buildBenchmarks()
 
     benchmarkAttributionNotice_ = new InlineNotice(NoticeTone::Info);
     benchmarkAttributionNotice_->setNotice(NoticeTone::Info,
-        tr("Controlled disposable benchmark policy"),
-        tr("Capture comparable telemetry windows only on disposable or test servers. Never credit a plugin for gains when loader, BDS version, or server.properties changed."));
+        tr("Benchmark tip"),
+        tr("Run benchmarks on a test server with identical settings before and after changes for accurate comparisons."));
     layout->addWidget(benchmarkAttributionNotice_);
 
     benchmarkCard_ = new ContentCard(tr("Benchmark Center · Baseline vs. Candidate Comparison"),
@@ -441,11 +441,11 @@ QWidget *PerformanceWorkspace::buildBenchmarks()
     benchmarkTrialsSpin_->setValue(1);
     bForm->addRow(tr("Recorded trial index"), benchmarkTrialsSpin_);
 
-    benchmarkDisposableCheck_ = new QCheckBox(tr("Confirmed disposable server / non-production world for benchmark capture"));
+    benchmarkDisposableCheck_ = new QCheckBox(tr("Confirmed test server / non-production world"));
     benchmarkDisposableCheck_->setObjectName("benchmarkDisposableCheck");
     bForm->addRow(QString{}, benchmarkDisposableCheck_);
 
-    benchmarkSummary_ = label(tr("Capture Baseline first, adjust one controlled variable on a disposable server, then Capture Candidate."), "caption");
+    benchmarkSummary_ = label(tr("Capture a baseline first, change one setting on a test server, then capture a candidate run."), "caption");
     benchmarkSummary_->setWordWrap(true);
     bForm->addRow(QString{}, benchmarkSummary_);
 
@@ -779,7 +779,7 @@ void PerformanceWorkspace::captureBenchmark(bool baseline)
         return;
     }
     if (!benchmarkDisposableCheck_->isChecked()) {
-        benchmarkSummary_->setText(tr("Confirm that this target is a disposable / non-production server before capturing a benchmark run."));
+        benchmarkSummary_->setText(tr("Confirm that this target is a test / non-production server before capturing a benchmark run."));
         return;
     }
     const auto *perfData = monitor_.data(server->definition().id);

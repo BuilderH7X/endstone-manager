@@ -2,6 +2,7 @@
 
 #include "services/Diagnostics.hpp"
 #include "ui/animations/DialogTransition.hpp"
+#include "ui/components/ControlFeedback.hpp"
 #include "ui/components/WorkspaceKit.hpp"
 #include "ui/themes/Theme.hpp"
 
@@ -56,7 +57,7 @@ struct CategoryMeta {
 
 constexpr std::array<CategoryMeta, static_cast<size_t>(SoundCategory::Count)> kCategoryMeta{{
     {SoundCategory::Interface,       "ui",            "Interface",                        "ui/click",             45, true},
-    {SoundCategory::Navigation,      "navigation",    "Navigation & tabs",                "ui/navigation",        50, true},
+    {SoundCategory::Navigation,      "navigation",    "Navigation & tabs",                "ui/navigation",        50, false},
     {SoundCategory::Dialogs,         "dialogs",       "Dialogs & prompts",                "ui/dialog_open",       45, true},
     {SoundCategory::Success,         "success",       "Save & completion feedback",       "notifications/success",65, true},
     {SoundCategory::WarningsErrors,  "warnings",      "Warnings & errors",                "notifications/warning",85, true},
@@ -677,8 +678,6 @@ SoundManager::SoundManager(QWidget *window, std::unique_ptr<ISoundBackend> custo
         impl_->backend->preload({
             QStringLiteral("ui/click"),
             QStringLiteral("ui/click_soft"),
-            QStringLiteral("ui/navigation"),
-            QStringLiteral("ui/tab"),
             QStringLiteral("notifications/notice"),
         });
     }
@@ -917,10 +916,9 @@ bool SoundManager::eventFilter(QObject *object, QEvent *event)
         if (mouse->button() == Qt::LeftButton && button->rect().contains(mouse->position().toPoint())) {
             if (qobject_cast<const QCheckBox *>(button))
                 playEvent(button->isChecked() ? SoundEvent::ToggleOff : SoundEvent::ToggleOn);
-            else if (button->objectName().endsWith(QLatin1String("Nav")))
-                playEvent(SoundEvent::NavSwitch);
-            else if (button->objectName().contains(QLatin1String("Tab")))
-                playEvent(SoundEvent::TabSwitch);
+            else if (button->objectName().endsWith(QLatin1String("Nav"))
+                     || button->objectName().contains(QLatin1String("Tab")))
+                return false; // Keep tab and sidebar navigation crisp and silent.
             else if (button->objectName() == QLatin1String("sidebarToggle"))
                 playEvent(button->accessibleName().contains(tr("Expand")) ? SoundEvent::Expand : SoundEvent::Collapse);
             else
@@ -1042,5 +1040,6 @@ void SoundManager::settings()
     auto *close = new QPushButton(tr("Done"), &dialog);
     outer->addWidget(close, 0, Qt::AlignRight);
     connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
+    controls::enhanceTree(&dialog, Theme::makeFromSettings(QSettings().value(QStringLiteral("appearance/light"), false).toBool()));
     dialog.exec();
 }

@@ -298,15 +298,22 @@ void ActionButton::paintEvent(QPaintEvent *)
             : (variant_ == Variant::Subtle ? AnimationEngine::lerpColor(QColor(0, 0, 0, 0), theme_.border, hoverAmount_)
                 : blend(theme_.border, theme_.accent, hoverAmount_ * 0.85)));
     const QRectF btnRect = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
-    // Subtle outer glow rim on hover (keeps border crisp without heavy shadows).
+    // Subtle outer glow rim on hover (stronger halo on primary/hero buttons, zero geometry jitter).
     if (active && hoverAmount_ > 0.05 && (filledVariant || variant_ != Variant::Subtle)) {
         QColor glow = filledVariant ? accentBase : theme_.accent;
-        glow.setAlphaF(static_cast<float>(hoverAmount_ * (filledVariant ? 0.28 : 0.16)));
+        glow.setAlphaF(static_cast<float>(hoverAmount_ * (filledVariant ? 0.34 : 0.18)));
         painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(glow, 3.0));
+        painter.setPen(QPen(glow, filledVariant ? 4.0 : 3.0));
         painter.drawRoundedRect(btnRect.adjusted(0.5, 0.5, -0.5, -0.5), design::radius::md, design::radius::md);
     }
-    painter.setBrush(fill);
+    if (active && filledVariant && theme_.gradients) {
+        QLinearGradient heroGrad(btnRect.topLeft(), btnRect.bottomRight());
+        heroGrad.setColorAt(0.0, fill.lighter(100 + static_cast<int>(hoverAmount_ * 12)));
+        heroGrad.setColorAt(1.0, fill.darker(108));
+        painter.setBrush(heroGrad);
+    } else {
+        painter.setBrush(fill);
+    }
     painter.setPen(QPen(border, hasFocus() ? design::components::focusRingWidth : 1.0));
     painter.drawRoundedRect(btnRect, design::radius::md, design::radius::md);
 
@@ -356,7 +363,9 @@ void ActionButton::paintEvent(QPaintEvent *)
     } else if (!iconName_.isEmpty()) {
         const bool spinIcon = (iconName_ == QLatin1String("restart") || iconName_ == QLatin1String("refresh"));
         if (spinIcon && (hoverAmount_ > 0.01 || pressMix > 0.01)) {
-            const double angle = hoverAmount_ * 180.0 + pressMix * 180.0;
+            const QEasingCurve spring = design::motion::fluentEntranceCurve(0.8);
+            const double easedHover = spring.valueForProgress(std::clamp(hoverAmount_, 0.0, 1.0));
+            const double angle = easedHover * 180.0 + pressMix * 180.0;
             painter.save();
             painter.translate(left + 8.5, height() * 0.5);
             painter.rotate(angle);
