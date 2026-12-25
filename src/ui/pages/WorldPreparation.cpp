@@ -208,7 +208,7 @@ void showRuntime(QWidget *parent, ServerProcess &server)
         }
     });
     auto *close = new QDialogButtonBox(QDialogButtonBox::Close);
-    auto *credit = new QLabel(tr("Chunkize was originally created by ozz (ozorical) — MIT License. Gate B remains OPEN (durable_generation_verified: null)."));
+    auto *credit = new QLabel(tr("Chunkize was originally created by ozz (ozorical) — MIT License. Special thanks to ozz for providing Chunkize free for everyone! Gate B remains OPEN (durable_generation_verified: null)."));
     credit->setWordWrap(true);
     form->addRow(credit);
     form->addRow(close);

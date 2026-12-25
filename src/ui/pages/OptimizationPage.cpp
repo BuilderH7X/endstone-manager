@@ -42,7 +42,7 @@ QPlainTextEdit *makeReadOnlyLog(const QString &objectName)
     auto *edit = new QPlainTextEdit;
     edit->setObjectName(objectName);
     edit->setReadOnly(true);
-    edit->setMinimumHeight(140);
+    edit->setMinimumHeight(96);
     return edit;
 }
 } // namespace
@@ -507,8 +507,15 @@ QWidget *OptimizationPage::buildWorkersTab()
 
 QWidget *OptimizationPage::buildWorldPrepTab()
 {
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+
     auto *w = new QWidget;
     auto *lay = new QVBoxLayout(w);
+    lay->setContentsMargins(0, 0, 0, 4);
+    lay->setSpacing(8);
 
     auto *head = new QHBoxLayout;
     wpPersistenceBadge_ = new QLabel(tr("Gate B: OPEN — Loaded chunks observed != durable LevelDB persistence (durable_generation_verified: null)"));
@@ -677,11 +684,13 @@ QWidget *OptimizationPage::buildWorldPrepTab()
     wpDetailText_ = makeReadOnlyLog("worldPrepDetailText");
     lay->addWidget(wpDetailText_, 1);
 
-    wpAttributionLabel_ = label(tr("Chunkize was originally created by ozz (ozorical) — https://github.com/ozorical/Chunkize (MIT License). Independent native C++20 port; no implied endorsement."), "muted");
+    wpAttributionLabel_ = label(tr("Chunkize was originally created by ozz (ozorical) — https://github.com/ozorical/Chunkize (MIT License). Special thanks to ozz for providing Chunkize free for everyone!"), "muted");
     wpAttributionLabel_->setObjectName("chunkizeAttribution");
     wpAttributionLabel_->setWordWrap(true);
+    wpAttributionLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     lay->addWidget(wpAttributionLabel_);
-    return w;
+    scroll->setWidget(w);
+    return scroll;
 }
 
 QWidget *OptimizationPage::buildReportsTab()
