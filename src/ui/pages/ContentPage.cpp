@@ -1404,8 +1404,25 @@ void ContentPage::rebuildCards()
                 : tr("Enabled on disk (not loaded)");
             NoticeTone stTone = p.disabled ? NoticeTone::Muted : runtimeLoaded ? NoticeTone::Accent : NoticeTone::Info;
             if (companion) {
-                stateStr = companionConnected ? tr("Companion Connected") : tr("Bridge DLL Installed (Offline)");
-                stTone = companionConnected ? NoticeTone::Accent : NoticeTone::Warning;
+                auto *activeSrv = manager_.active();
+                const auto srvState = activeSrv ? activeSrv->state() : ServerProcess::State::Offline;
+                const auto cState = activeSrv ? activeSrv->companion().state() : CompanionConnection::State::NotInstalled;
+                if (companionConnected) {
+                    stateStr = tr("Companion Connected");
+                    stTone = NoticeTone::Accent;
+                } else if (srvState == ServerProcess::State::Starting || srvState == ServerProcess::State::Restarting
+                           || cState == CompanionConnection::State::Waiting
+                           || cState == CompanionConnection::State::Connecting
+                           || cState == CompanionConnection::State::Authenticating) {
+                    stateStr = tr("Companion Connecting…");
+                    stTone = NoticeTone::Info;
+                } else if (srvState == ServerProcess::State::Online) {
+                    stateStr = tr("Companion Offline (Click Retry)");
+                    stTone = NoticeTone::Warning;
+                } else {
+                    stateStr = tr("Bridge DLL Ready (Server Offline)");
+                    stTone = NoticeTone::Muted;
+                }
             }
             auto *stBadge = new StatusBadge(stateStr, stTone, card);
             stBadge->setAppearance(theme_);

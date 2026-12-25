@@ -24,4 +24,6 @@ bool companionEnabled(const ServerDefinition &server);
 void setCompanionEnabled(const ServerDefinition &server, bool enabled);
 QString installCompanion(ServerProcess &server, const QString &source, const QByteArray &expectedHash);
 QString installBundledCompanionByDefault(ServerProcess &server);
+/// Installs the bundled companion when the caller already holds the server directory lock (e.g. ServerProcess::start).
+QString installBundledCompanionLocked(const ServerDefinition &def);
 QString removeCompanion(ServerProcess &server);

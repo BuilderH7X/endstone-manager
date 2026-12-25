@@ -41,6 +41,10 @@ MotionPreferences MotionPreferences::load()
     p.speedMultiplier = std::clamp(s.value(QStringLiteral("speedMultiplier"), p.speedMultiplier).toDouble(), 0.5, 2.0);
     p.respectOsPreference = s.value(QStringLiteral("respectOsPreference"), p.respectOsPreference).toBool();
     p.adaptiveQuality = s.value(QStringLiteral("adaptiveQuality"), p.adaptiveQuality).toBool();
+    const int ts = std::clamp(s.value(QStringLiteral("transitionStyle"), static_cast<int>(p.transitionStyle)).toInt(), 0, 2);
+    p.transitionStyle = static_cast<TransitionStyle>(ts);
+    const int sf = std::clamp(s.value(QStringLiteral("springFeel"), static_cast<int>(p.springFeel)).toInt(), 0, 3);
+    p.springFeel = static_cast<SpringFeel>(sf);
     p.pageTransitions = s.value(QStringLiteral("pageTransitions"), p.pageTransitions).toBool();
     p.sidebarMotion = s.value(QStringLiteral("sidebarMotion"), p.sidebarMotion).toBool();
     p.microInteractions = s.value(QStringLiteral("microInteractions"), p.microInteractions).toBool();
@@ -75,6 +79,8 @@ void MotionPreferences::save() const
     s.setValue(QStringLiteral("speedMultiplier"), std::clamp(speedMultiplier, 0.5, 2.0));
     s.setValue(QStringLiteral("respectOsPreference"), respectOsPreference);
     s.setValue(QStringLiteral("adaptiveQuality"), adaptiveQuality);
+    s.setValue(QStringLiteral("transitionStyle"), static_cast<int>(transitionStyle));
+    s.setValue(QStringLiteral("springFeel"), static_cast<int>(springFeel));
     s.setValue(QStringLiteral("pageTransitions"), pageTransitions);
     s.setValue(QStringLiteral("sidebarMotion"), sidebarMotion);
     s.setValue(QStringLiteral("microInteractions"), microInteractions);

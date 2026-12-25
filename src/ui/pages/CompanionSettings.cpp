@@ -122,8 +122,8 @@ void manageCompanion(ServerProcess &server, QWidget *parent)
     QMessageBox window(QMessageBox::Information, tr("Endstone Manager companion"), companionMsg, QMessageBox::Close, parent);
     window.setTextFormat(Qt::PlainText);
     auto *install = window.addButton(installed ? tr("Update bridge…") : tr("Install bridge…"), QMessageBox::ActionRole);
-    auto *download = window.addButton(tr("Install official bridge…"), QMessageBox::ActionRole);
-    download->setEnabled(!server.busy() && companionSdkSupported(def.endstone));
+    auto *download = window.addButton(installed ? tr("Already Installed") : tr("Install official bridge…"), QMessageBox::ActionRole);
+    download->setEnabled(!server.busy() && companionSdkSupported(def.endstone) && !installed);
     auto *remove = window.addButton(tr("Remove DLL"), QMessageBox::DestructiveRole);
     auto *toggle = window.addButton(enabled ? tr("Disable connection") : tr("Enable connection"), QMessageBox::ActionRole);
     auto *directory = window.addButton(tr("Open plugins folder"), QMessageBox::ActionRole);

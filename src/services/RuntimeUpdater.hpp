@@ -112,6 +112,17 @@ RuntimeUpdateOutcome applyRuntimeUpdatePlan(
     bool startAndVerifyAfterUpdate = false,
     const QString &backupRootDir = {});
 
+/// Stages real Endstone (pip/uv upgrade in server venv) and official BDS updates automatically
+/// while strictly preserving worlds/, plugins/, and server configuration files.
+RuntimeUpdateOutcome stageAndApplyRuntimeUpdate(
+    ServerManager &manager,
+    const QString &serverId,
+    const RuntimeUpdatePlan &plan,
+    const UpstreamSnapshot &snapshot,
+    bool userApproved,
+    bool startAndVerifyAfterUpdate = false,
+    const QString &backupRootDir = {});
+
 RuntimeUpdateOutcome rollbackRuntimeUpdate(
     ServerManager &manager,
     const QString &serverId,

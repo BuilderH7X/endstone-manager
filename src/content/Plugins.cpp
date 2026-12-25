@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QtEndian>
 #include <algorithm>
@@ -314,9 +315,19 @@ void inspectDll(PluginInfo &info)
 
 QString keyFor(const QString &root, const QString &path)
 {
-    const auto relative = QDir(root).relativeFilePath(path);
-    const auto prefix = relative.section('/', 0, -2);
-    return (prefix == "plugins" || prefix == disabledPath) && safeRelativePath(relative) ? relative : QString{};
+    if (root.isEmpty() || path.isEmpty()) return {};
+    const auto relative = QDir::fromNativeSeparators(QDir(root).relativeFilePath(path));
+    if (relative.isEmpty() || relative.startsWith(QLatin1String("../")) || relative.contains(QLatin1String("/../"))
+        || QDir::isAbsolutePath(relative))
+        return {};
+    const QString disabledPrefix = QString::fromLatin1(disabledPath) + QLatin1Char('/');
+    const bool inPlugins = relative.startsWith(QStringLiteral("plugins/"), Qt::CaseInsensitive);
+    const bool inDisabled = relative.startsWith(disabledPrefix, Qt::CaseInsensitive);
+    if (!inPlugins && !inDisabled) return {};
+    const QString normalizedRel = inPlugins
+        ? (QStringLiteral("plugins/") + relative.mid(8))
+        : (disabledPrefix + relative.mid(disabledPrefix.size()));
+    return safeRelativePath(normalizedRel) ? normalizedRel : QString{};
 }
 }
 
@@ -529,9 +540,55 @@ QList<PluginDependency> pluginDependencies(const PluginInfo &plugin)
 QString changePlugin(const ServerDefinition &server, const PluginInfo &plugin, bool remove)
 {
     if (!server.leviLamina.isEmpty()) return QStringLiteral("Use Lip for LeviLamina mods.");
+    if (plugin.protectedPlugin || (!plugin.path.isEmpty() && inspectPlugin(plugin.path, server, false).protectedPlugin))
+        return QStringLiteral("Use the companion workflow for bridge changes.");
     const auto relative = keyFor(server.directory, plugin.path);
-    if (relative.isEmpty() || plugin.protectedPlugin || inspectPlugin(plugin.path, server, false).protectedPlugin)
-        return QStringLiteral("Use the companion workflow for bridge changes. Other actions require a known package path.");
+    if (relative.isEmpty()) {
+        // Fallback for plugins reported from the companion runtime without a local plugins/ file (e.g. pip packages).
+        if (remove && !plugin.name.trimmed().isEmpty()) {
+            QString pyExe;
+            for (const QString &cand : {server.runtime, server.executable}) {
+                const QFileInfo fi(cand);
+                if (!cand.isEmpty() && fi.isFile()) {
+                    const QString base = fi.baseName().toLower();
+                    if (base == QLatin1String("python") || base == QLatin1String("python3") || base.startsWith(QLatin1String("python3."))) {
+                        pyExe = fi.absoluteFilePath();
+                        break;
+                    }
+                    for (const QString &sib : {QStringLiteral("python.exe"), QStringLiteral("python3"), QStringLiteral("python")}) {
+                        const QString p = fi.absoluteDir().filePath(sib);
+                        if (QFileInfo(p).isFile()) { pyExe = QFileInfo(p).absoluteFilePath(); break; }
+                    }
+                    if (!pyExe.isEmpty()) break;
+                }
+            }
+            if (!pyExe.isEmpty()) {
+                QString pkg = plugin.name.trimmed();
+                if (!pkg.startsWith(QLatin1String("endstone"), Qt::CaseInsensitive))
+                    pkg = QStringLiteral("endstone-") + pkg;
+                QProcess proc;
+                proc.setProcessChannelMode(QProcess::MergedChannels);
+                proc.start(pyExe, {QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("uninstall"), QStringLiteral("-y"), pkg});
+                if (proc.waitForStarted(5000) && proc.waitForFinished(60000) && proc.exitCode() == 0) {
+                    removeProvenanceReceipts(server.directory, {plugin.packageId, pluginIdentity(plugin.name), plugin.name});
+                    return {};
+                }
+                const QString out = QString::fromUtf8(proc.readAll()).trimmed().left(240);
+                return QStringLiteral("Could not uninstall Python plugin %1: %2").arg(pkg, out.isEmpty() ? proc.errorString() : out);
+            }
+        }
+        return QStringLiteral("This plugin has no removable file path in plugins/. Stop the server or uninstall it from its Python environment.");
+    }
+
+    // Clear Windows read-only attribute on the target file so disable/remove never fails unexpectedly.
+    const QString fullSrc = QDir(server.directory).filePath(relative);
+    if (QFileInfo(fullSrc).isFile()) {
+        QFile f(fullSrc);
+        const auto perms = f.permissions();
+        if (!(perms & QFileDevice::WriteOwner))
+            f.setPermissions(perms | QFileDevice::WriteOwner | QFileDevice::ReadOwner);
+    }
+
     Transaction transaction(server.directory, QStringLiteral("%1 Endstone plugin %2")
         .arg(remove ? "Removed" : plugin.disabled ? "Enabled" : "Disabled", plugin.name));
     if (!transaction.error().isEmpty()) return transaction.error();
@@ -542,14 +599,29 @@ QString changePlugin(const ServerDefinition &server, const PluginInfo &plugin, b
     } else {
         const auto target = (plugin.disabled ? QStringLiteral("plugins/") : QString::fromLatin1(disabledPath) + '/')
             + QFileInfo(plugin.path).fileName();
+        // If a stale copy already sits at the destination (e.g. re-disabling after reinstall), journal-remove it first.
+        const QString fullDst = QDir(server.directory).filePath(target);
+        if (QFileInfo::exists(fullDst) && target.compare(relative, Qt::CaseInsensitive) != 0) {
+            if (!transaction.remove(target))
+                return transaction.error();
+            saved.remove(target);
+        }
         if (!transaction.move(relative, target)) return transaction.error();
         if (saved.contains(relative)) saved.insert(target, saved.take(relative));
     }
     if (!transaction.replaceFile(pluginRecords, QJsonDocument(saved).toJson()))
         return QStringLiteral("Could not stage installation metadata.");
     const auto commitErr = transaction.commit();
-    if (commitErr.isEmpty() && remove)
+    if (!commitErr.isEmpty()) {
+        if (commitErr.contains(QStringLiteral("rename"), Qt::CaseInsensitive)
+            || commitErr.contains(QStringLiteral("move"), Qt::CaseInsensitive)
+            || commitErr.contains(QStringLiteral("lock"), Qt::CaseInsensitive)) {
+            return commitErr + QStringLiteral(" If the server is currently running, stop it first so the file lock is released.");
+        }
+        return commitErr;
+    }
+    if (remove)
         removeProvenanceReceipts(server.directory, {plugin.packageId, pluginIdentity(plugin.name), plugin.path});
-    return commitErr;
+    return {};
 }
 }

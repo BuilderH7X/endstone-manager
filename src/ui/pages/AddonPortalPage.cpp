@@ -907,11 +907,14 @@ void AddonPortalPage::renderItems()
         footer->setSpacing(6);
         const bool canDirect = !item.externalOnly && !item.primaryFile.downloadUrl.isEmpty();
         const QString primaryText = item.installed
-            ? tr("Installed")
+            ? tr("Already Installed")
             : (canDirect ? tr("Install")
                 : (kind_ == PortalKind::CurseForge ? tr("Open on CurseForge") : tr("Open Page")));
-        auto *installBtn = new ActionButton(primaryText, canDirect ? QStringLiteral("download") : QStringLiteral("worlds"), true);
+        auto *installBtn = new ActionButton(primaryText, canDirect ? QStringLiteral("download") : QStringLiteral("worlds"), !item.installed);
         installBtn->setObjectName(QStringLiteral("portalInstallBtn_%1").arg(i));
+        installBtn->setEnabled(!item.installed);
+        if (item.installed)
+            installBtn->setToolTip(tr("This item is already installed on the active server."));
         Theme btnTheme = theme_;
         if (canDirect && !item.installed) {
             btnTheme.accent = accent;

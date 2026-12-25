@@ -703,8 +703,13 @@ void UpdatesPage::rebuildOverviewCards()
             } else if ((e.category == UpdateCategory::EndstoneRuntime || e.category == UpdateCategory::BedrockServer
                         || e.category == UpdateCategory::CompanionPackage || e.category == UpdateCategory::EndstoneOptimizer)
                        && !srv.id.isEmpty()) {
-                auto *revBtn = new ActionButton(tr("Review Runtime Update…"), QStringLiteral("updates"), e.updateAvailable);
+                const bool isAddonComp = (e.category == UpdateCategory::CompanionPackage || e.category == UpdateCategory::EndstoneOptimizer);
+                const bool alreadyUpToDate = isAddonComp && e.status == UpdateStatus::UpToDate;
+                auto *revBtn = new ActionButton(
+                    alreadyUpToDate ? tr("Already Installed") : tr("Review Runtime Update…"),
+                    QStringLiteral("updates"), e.updateAvailable);
                 revBtn->setObjectName(QStringLiteral("reviewRuntimeUpdateButton_%1").arg(srv.id));
+                revBtn->setEnabled(!alreadyUpToDate);
                 revBtn->setAppearance(theme_, animated_);
                 connect(revBtn, &QPushButton::clicked, this, [this, sid = srv.id] { openRuntimeUpdateReviewDialog(sid); });
                 card->addAction(revBtn);
@@ -1182,7 +1187,7 @@ void UpdatesPage::openRuntimeUpdateReviewDialog(const QString &serverId)
     startAfterCheck->setChecked(true);
     lay->addWidget(startAfterCheck);
 
-    auto *resultLabel = label(tr("Applying a runtime change requires a verified staged launcher. Use the setup and upgrade guide for existing servers."), "caption", dlg);
+    auto *resultLabel = label(tr("Endstone Manager will automatically stop the server, create a verified backup, download and verify the update, and preserve your worlds and plugins."), "caption", dlg);
     resultLabel->setWordWrap(true);
     lay->addWidget(resultLabel);
 
@@ -1196,11 +1201,11 @@ void UpdatesPage::openRuntimeUpdateReviewDialog(const QString &serverId)
     });
     connect(applyBtn, &QPushButton::clicked, dlg, [this, serverId, plan, startAfterCheck, approveCheck, applyBtn, resultLabel] {
         applyBtn->setEnabled(false);
-        resultLabel->setText(tr("Stopping server, creating verified backup, and applying runtime plan…"));
+        resultLabel->setText(tr("Stopping server, creating verified backup, downloading & applying runtime update…"));
         QCoreApplication::processEvents();
-        updates::RuntimeUpdateArtifacts arts;
-        const auto outcome = updates::applyRuntimeUpdatePlan(
-            servers_, serverId, plan, arts, approveCheck->isChecked(), startAfterCheck->isChecked());
+        const auto snapshot = engine_.snapshot();
+        const auto outcome = updates::stageAndApplyRuntimeUpdate(
+            servers_, serverId, plan, snapshot, approveCheck->isChecked(), startAfterCheck->isChecked());
         resultLabel->setText(outcome.ok ? outcome.detail : outcome.error);
         rebuildOverviewCards();
         rebuildOperationLog();

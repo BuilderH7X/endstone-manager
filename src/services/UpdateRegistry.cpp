@@ -173,9 +173,9 @@ QList<UpdateEntry> inspectServerUpdates(
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = QStringLiteral("Endstone Manager Companion");
         e.installedVersion = compVerified
-            ? QStringLiteral("0.7.0 (%1)").arg(compTargetSdk)
+            ? QStringLiteral("0.8.0 (%1)").arg(compTargetSdk)
             : companionInstallationStatus(comp);
-        e.latestVerifiedVersion = QStringLiteral("0.7.0 (%1)").arg(compTargetSdk);
+        e.latestVerifiedVersion = QStringLiteral("0.8.0 (%1)").arg(compTargetSdk);
         e.latestCompatibleVersion = e.latestVerifiedVersion;
         e.availableVersion = e.latestVerifiedVersion;
         e.updateAvailable = !compVerified;
@@ -196,15 +196,15 @@ QList<UpdateEntry> inspectServerUpdates(
         opt.itemName = QStringLiteral("Endstone Optimizer");
         const bool present = optimizerBinaryPresent(server);
         const bool optCompat = optimizerRuntimeSupported(server);
-        opt.installedVersion = present ? (optCompat ? QStringLiteral("1.0.0") : trU("Installed")) : trU("Not installed");
-        opt.latestVerifiedVersion = QStringLiteral("1.0.0");
-        opt.latestCompatibleVersion = optCompat ? QStringLiteral("1.0.0") : QString{};
-        opt.availableVersion = QStringLiteral("v1.0.0");
+        opt.installedVersion = present ? (optCompat ? QStringLiteral("1.1.0") : trU("Installed")) : trU("Not installed");
+        opt.latestVerifiedVersion = QStringLiteral("1.1.0");
+        opt.latestCompatibleVersion = optCompat ? QStringLiteral("1.1.0") : QString{};
+        opt.availableVersion = QStringLiteral("v1.1.0");
         opt.updateAvailable = !present && optCompat;
         opt.status = present ? (optCompat ? UpdateStatus::UpToDate : UpdateStatus::VersionUnknown) : UpdateStatus::NotInstalled;
         opt.compatibility = optimizerRuntimeSupported(server)
-            ? trU("Compatible with Endstone 0.11.17 / BDS 26.70")
-            : trU("Requires Endstone 0.11.17 / BDS 26.70");
+            ? trU("Compatible with Endstone 0.11.17 (26.70) / 0.11.18 (26.71)")
+            : trU("Requires Endstone 0.11.17 (26.70) or 0.11.18 (26.71)");
         opt.changelogSummary = trU("Official companion C++ optimization & telemetry plugin (GitHub SHA-256 verified).");
         opt.checksumAvailable = true;
         opt.serverId = server.id;

@@ -173,6 +173,23 @@ void CompanionConnection::retry()
         timer_.start();
 }
 
+void CompanionConnection::notifyServerOnline()
+{
+    if (endpoint_.empty()) return;
+    if (state_ == State::Connected || state_ == State::Connecting || state_ == State::Authenticating
+        || state_ == State::Incompatible || state_ == State::AuthenticationFailed)
+        return;
+    // Server just finished booting; give the newly initialized companion plugin an immediate connect attempt.
+    gaveUp_ = false;
+    active_ = true;
+    reconnectAttempts_ = 0;
+    backoff_ = 250;
+    nextConnect_ = clock_.elapsed();
+    setState(State::Waiting);
+    if (!timer_.isActive())
+        timer_.start();
+}
+
 void CompanionConnection::setState(State state)
 {
     if (state_ == state) return;

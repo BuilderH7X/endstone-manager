@@ -17,7 +17,11 @@
 
 ![Endstone Manager v1.2.0 simplified workspace](docs/showcase/screenshots/simplicity-dashboard.png)
 
-## 1.6.0 — Fluent Motion, 25 VFX & Reliability *(Current Release)*
+## 1.8.0 — Spring Motion, Backups Overhaul, Companion Auto-Connect & Optimizer v1.1.0 *(Current Release)*
+
+Endstone Manager v1.8.0 introduces an all-new RK4 spring-physics animation engine and three selectable page transitions (`Depth Parallax`, `Fluid Curtain`, `Spatial Slide`), fixes `"Companion unreachable · stopped retrying"` and `"Bridge DLL Installed (Offline)"` with automatic companion install and activation on server start, resolves plugin disable/delete collisions and file locks, wires up real BDS & Endstone in-app updating, overhauls the **Backups** tab with a hero banner and 4-tile animated stat grid, fixes EndKeep installation with consistent **`Already Installed`** states everywhere, bumps the Companion to `0.8.0`, and integrates **Endstone Optimizer v1.1.0**. [Download v1.8.0](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.8.0) · [Changelog](CHANGELOG.md)
+
+## 1.6.0 — Fluent Motion, 25 VFX & Reliability
 
 Endstone Manager v1.6.0 upgrades tab geometry and transitions with MIT-licensed **Fluent-Qt** design tokens (sliding active pill + 3 px bottom accent capsule) and theme-preserving **Impeccable** layout polish, adds **25 click-safe pooled visual effects** with a live preview stage in **Settings → Motion & Effects**, checks for updates on startup with a sanitized **Update Available** popup dialog, installs and SHA-256 auto-trusts bundled **Companion** bridges by default, caps infinite reconnect loops, fixes stale `Endstone_Manager_Bridge`/`Optimizer` runtime status labels, and resolves interrupted-fade button freeze and Dashboard clipping bugs. [Download v1.6.0](https://github.com/BuilderH7X/endstone-manager/releases/tag/v1.6.0) · [Release notes](docs/release-notes.md)
 

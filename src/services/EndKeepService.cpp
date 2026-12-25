@@ -117,10 +117,20 @@ QString resolveServerPython(const ServerProcess *server)
                 return exeInfo.absoluteFilePath();
         }
         const QDir exeDir = exeInfo.absoluteDir();
-        for (const QString &rel : {QStringLiteral("python.exe"), QStringLiteral("python3"), QStringLiteral("python")}) {
+        for (const QString &rel : {QStringLiteral("python.exe"), QStringLiteral("python3"), QStringLiteral("python"),
+                                    QStringLiteral("Scripts/python.exe"), QStringLiteral("bin/python3"), QStringLiteral("bin/python")}) {
             const QString cand = exeDir.filePath(rel);
             if (QFileInfo(cand).isFile())
                 return QFileInfo(cand).absoluteFilePath();
+        }
+        // Check parent pyvenv.cfg (e.g. launcher script placed in .venv/Scripts/endstone.exe)
+        QDir parent = exeDir;
+        for (int up = 0; up < 2; ++up, parent.cdUp()) {
+            for (const QString &rel : {QStringLiteral("Scripts/python.exe"), QStringLiteral("bin/python3"), QStringLiteral("bin/python")}) {
+                const QString cand = parent.filePath(rel);
+                if (QFileInfo(cand).isFile())
+                    return QFileInfo(cand).absoluteFilePath();
+            }
         }
     }
 
@@ -130,8 +140,12 @@ QString resolveServerPython(const ServerProcess *server)
         for (const QString &rel : {
                  QStringLiteral(".venv/Scripts/python.exe"),
                  QStringLiteral("venv/Scripts/python.exe"),
+                 QStringLiteral("python/python.exe"),
                  QStringLiteral(".venv/bin/python"),
-                 QStringLiteral("venv/bin/python")
+                 QStringLiteral(".venv/bin/python3"),
+                 QStringLiteral("venv/bin/python"),
+                 QStringLiteral("venv/bin/python3"),
+                 QStringLiteral("python/bin/python3")
              }) {
             const QString cand = root.filePath(rel);
             if (QFileInfo(cand).isFile())
@@ -322,9 +336,9 @@ EndKeepCompatibility evaluateCompatibility(const EnvironmentProbe &probe)
 
 bool isOfficialEndKeepUrl(const QUrl &url)
 {
-    if (!url.isValid() || url.scheme() != QLatin1String("https"))
+    if (!url.isValid() || url.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) != 0)
         return false;
-    return url.toString(QUrl::FullyEncoded).startsWith(QLatin1String(kDownloadBaseUrl));
+    return url.toString(QUrl::FullyEncoded).startsWith(QLatin1String(kDownloadBaseUrl), Qt::CaseInsensitive);
 }
 
 QHash<QString, QString> parseSha256Sums(const QByteArray &data)
@@ -404,10 +418,34 @@ bool installStagedWheel(const QString &pythonExecutable,
         return false;
     }
     QString installOut;
-    const int rc = run(pythonExecutable,
-                       {QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("install"),
-                        QStringLiteral("--no-input"), wheelPath},
-                       &installOut);
+    int rc = run(pythonExecutable,
+                 {QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("install"),
+                  QStringLiteral("--no-input"), wheelPath},
+                 &installOut);
+    if (rc != 0 && installOut.contains(QStringLiteral("No module named pip"), Qt::CaseInsensitive)) {
+        // Bootstrap pip inside the server's venv or fall back to uv if available.
+        QString bootOut;
+        if (run(pythonExecutable, {QStringLiteral("-m"), QStringLiteral("ensurepip"), QStringLiteral("--upgrade")}, &bootOut) == 0) {
+            installOut.clear();
+            rc = run(pythonExecutable,
+                     {QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("install"),
+                      QStringLiteral("--no-input"), wheelPath},
+                     &installOut);
+        }
+        if (rc != 0) {
+            QString uvOut;
+            const int uvRc = run(QStringLiteral("uv"),
+                                 {QStringLiteral("pip"), QStringLiteral("install"),
+                                  QStringLiteral("--python"), pythonExecutable, wheelPath},
+                                 &uvOut);
+            if (uvRc == 0) {
+                rc = 0;
+                installOut = uvOut;
+            } else {
+                installOut += QStringLiteral("\n") + uvOut;
+            }
+        }
+    }
     if (rc != 0) {
         if (!wasPreviouslyInstalled) {
             QString rollbackOut;
@@ -524,6 +562,7 @@ void EndKeepInstaller::start(const EndKeepCompatibility &compat)
     emit progressChanged(QStringLiteral("Downloading official EndKeep v0.7.0 SHA256SUMS…"));
     QNetworkRequest req{QUrl(QString::fromLatin1(kSha256SumsUrl))};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setRawHeader("User-Agent", "EndstoneManager/1.8.0");
     reply_ = network_->get(req);
     connect(reply_, &QNetworkReply::finished, this, [this] {
         auto *r = reply_;
@@ -558,6 +597,7 @@ void EndKeepInstaller::downloadWheel()
     wheelPath_ = QDir(staging_->path()).filePath(compat_.assetName);
     QNetworkRequest req{url};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setRawHeader("User-Agent", "EndstoneManager/1.8.0");
     reply_ = network_->get(req);
     connect(reply_, &QNetworkReply::finished, this, [this] {
         auto *r = reply_;

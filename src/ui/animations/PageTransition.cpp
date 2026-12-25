@@ -11,6 +11,9 @@
 #include <QStackedWidget>
 #include <QTimer>
 
+#include <algorithm>
+#include <cmath>
+
 void PageTransition::scheduleCardSettle(QWidget *page)
 {
     if (!page || !MotionController::instance().shouldAnimateWidget(page, MotionController::Scope::CardEntrance))
@@ -54,18 +57,11 @@ void PageTransition::scheduleCardSettle(QWidget *page)
             if (cards.size() >= design::motion::maxCardEntranceStaggerItems)
                 break;
         }
-        // Smooth LeviLamina-style directional slide-left on headers + soft rise & fade-in settle on cards.
+        // Choreographed spring-eased entrance: crisp lateral header sweep + rising soft card cascade.
         if (!headers.isEmpty())
-            AnimationEngine::instance().staggeredEntrance(headers, MotionController::Scope::CardEntrance, QPoint(-14, 0));
-        if (!cards.isEmpty()) {
-            const int limit = qMin(cards.size(), static_cast<qsizetype>(design::motion::maxCardEntranceStaggerItems));
-            for (int i = 0; i < limit; ++i) {
-                QWidget *card = cards[i];
-                const int ms = design::motion::cardEntranceMs + i * design::motion::cardEntranceStaggerMs;
-                AnimationEngine::instance().slide(card, QPoint(0, 10), true, MotionController::Scope::CardEntrance, ms, QStringLiteral("entrance"));
-                AnimationEngine::instance().fade(card, 0.0, 1.0, MotionController::Scope::CardEntrance, ms, QStringLiteral("entranceFade"));
-            }
-        }
+            AnimationEngine::instance().choreographedEntrance(headers, MotionController::Scope::CardEntrance, QPoint(-18, 0), false);
+        if (!cards.isEmpty())
+            AnimationEngine::instance().choreographedEntrance(cards, MotionController::Scope::CardEntrance, QPoint(0, 14), true);
     });
 }
 
@@ -189,24 +185,96 @@ void PageTransition::paintEvent(QPaintEvent *)
         MotionController::instance().reportFrameDurationMs(static_cast<double>(frameTimer_.nsecsElapsed()) / 1'000'000.0);
     frameTimer_.start();
     const double progress = animation_.currentValue().toDouble();
-    const bool reduced = MotionController::instance().effectiveQuality() == MotionQuality::Reduced;
+    const auto &motion = MotionController::instance();
+    const bool reduced = motion.effectiveQuality() == MotionQuality::Reduced;
     QPainter painter(this);
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    painter.setOpacity(1.0 - progress);
+    painter.setRenderHint(QPainter::Antialiasing, true);
     if (reduced) {
+        painter.setOpacity(1.0 - progress);
         painter.drawPixmap(QPointF(0.0, 0.0), frame_);
         return;
     }
-    // Smooth, unhurried LeviLamina cross-glide (no purple glint flash).
-    const double scale = 1.0 - 0.014 * progress;
-    const double dist = static_cast<double>(distancePx_) * 1.15;
+
+    const QColor accent = palette().color(QPalette::Highlight).isValid()
+        ? palette().color(QPalette::Highlight) : QColor(QStringLiteral("#8B5CF6"));
+    const auto style = motion.preferences().transitionStyle;
+
+    if (style == TransitionStyle::FluidCurtain) {
+        // Silky clip-curtain wipe with a thin luminous leading edge parting away.
+        const qreal cut = width() * (direction_ >= 0 ? (1.0 - progress) : progress);
+        QRectF clipRect = direction_ >= 0
+            ? QRectF(0.0, 0.0, cut, height())
+            : QRectF(cut, 0.0, width() - cut, height());
+        painter.save();
+        painter.setClipRect(clipRect);
+        painter.setOpacity(1.0 - 0.18 * progress);
+        const qreal drift = -10.0 * direction_ * progress;
+        painter.drawPixmap(QPointF(drift, 0.0), frame_);
+        painter.restore();
+
+        // Thin soft leading shimmer line (fades smoothly to zero).
+        const qreal edgeAlpha = std::sin(progress * 3.14159265) * 0.48;
+        if (edgeAlpha > 0.01) {
+            QLinearGradient glow(cut - 18.0 * direction_, 0.0, cut + 4.0 * direction_, 0.0);
+            QColor edgeColor = accent;
+            edgeColor.setAlphaF(static_cast<float>(edgeAlpha));
+            QColor edgeClear = accent;
+            edgeClear.setAlphaF(0.0f);
+            glow.setColorAt(0.0, edgeClear);
+            glow.setColorAt(0.85, edgeColor);
+            glow.setColorAt(1.0, edgeClear);
+            painter.fillRect(QRectF(std::min(cut - 18.0 * direction_, cut + 4.0 * direction_), 0.0, 22.0, height()), glow);
+        }
+        return;
+    }
+
+    if (style == TransitionStyle::SpatialSlide) {
+        // Generous momentum-driven spatial slide with subtle depth scale.
+        const double scale = 1.0 - 0.018 * progress;
+        const double dist = std::max(28.0, static_cast<double>(distancePx_) * 2.2);
+        const double dx = -dist * direction_ * progress;
+        const QPointF center(width() * 0.5, height() * 0.5);
+        painter.setOpacity(1.0 - progress);
+        painter.save();
+        painter.translate(center.x() + dx, center.y());
+        painter.scale(scale, scale);
+        painter.translate(-center.x(), -center.y());
+        painter.drawPixmap(QPointF(0.0, 0.0), frame_);
+        painter.restore();
+        return;
+    }
+
+    // Default: DepthParallax — outgoing view recedes gracefully with subtle depth veil and edge accent.
+    const double scale = 1.0 - 0.036 * progress;
+    const double dist = static_cast<double>(distancePx_) * 1.35;
     const double dx = -dist * direction_ * progress;
-    const double dy = -6.0 * progress;
+    const double dy = -8.0 * progress;
     const QPointF center(width() * 0.5, height() * 0.5);
     painter.save();
+    painter.setOpacity(std::max(0.0, 1.0 - progress * 1.08));
     painter.translate(center.x() + dx, center.y() + dy);
     painter.scale(scale, scale);
     painter.translate(-center.x(), -center.y());
     painter.drawPixmap(QPointF(0.0, 0.0), frame_);
+    QColor veil(8, 10, 18);
+    veil.setAlphaF(static_cast<float>(0.22 * progress));
+    painter.fillRect(QRectF(0.0, 0.0, width(), height()), veil);
     painter.restore();
+
+    // Subtle traveling accent hairline across top edge of the workspace during transition.
+    const qreal sweepAlpha = std::sin(progress * 3.14159265) * 0.55;
+    if (sweepAlpha > 0.01) {
+        const qreal beamW = width() * 0.34;
+        const qreal beamX = direction_ >= 0
+            ? (width() + beamW) * progress - beamW
+            : width() - (width() + beamW) * progress;
+        QLinearGradient beam(beamX, 0.0, beamX + beamW, 0.0);
+        QColor clear = accent; clear.setAlphaF(0.0f);
+        QColor core = accent; core.setAlphaF(static_cast<float>(sweepAlpha));
+        beam.setColorAt(0.0, clear);
+        beam.setColorAt(0.5, core);
+        beam.setColorAt(1.0, clear);
+        painter.fillRect(QRectF(beamX, 0.0, beamW, 2.0), beam);
+    }
 }

@@ -18,25 +18,29 @@
 #include <QTemporaryDir>
 
 namespace {
-const auto version = QStringLiteral("1.0.0");
+const auto version = QStringLiteral("1.1.0");
 const auto releaseBase = QStringLiteral("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v%1/").arg(version);
 #ifdef Q_OS_WIN
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-windows-x64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.dll");
 const auto toolkitName = QStringLiteral("optimizer-tools.exe");
-constexpr auto archiveDigest = "c8032ea0929241ce39c71424131c1998c17c99c47aac2ce728fc2349f5607571";
+constexpr auto archiveDigest = "4df0bac198f593de7fcf0a45dec9473d67c869adfd1ee223db0368beef383e7b";
 #else
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-linux-x86-64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.so");
 const auto toolkitName = QStringLiteral("optimizer-tools");
-constexpr auto archiveDigest = "956186aae8f10e84893715bd85334be06746fc644b86a26f8c0652aaf4ecbc53";
+constexpr auto archiveDigest = "a7c73d44152843580a21a56271aa319b154a0cd7e6040c5d31d603f1cbbd7c2d";
 #endif
 constexpr qint64 archiveLimit = 16 * 1024 * 1024;
 
 bool compatible(const ServerDefinition &server)
 {
-    return server.leviLamina.isEmpty() && server.endstone == "0.11.17" && (server.minecraft == "26.70" || server.minecraft == "1.26.70"
-                                          || server.minecraft == "1.26.70.3");
+    if (!server.leviLamina.isEmpty()) return false;
+    if (server.endstone == "0.11.17" && (server.minecraft == "26.70" || server.minecraft == "1.26.70" || server.minecraft == "1.26.70.3"))
+        return true;
+    if (server.endstone == "0.11.18" && (server.minecraft == "26.71" || server.minecraft == "1.26.71" || server.minecraft == "1.26.71.1"))
+        return true;
+    return false;
 }
 
 OptimizerAdvisorExport lastAdvisor(const QString &root)
@@ -57,7 +61,8 @@ OptimizerAdvisorExport lastAdvisor(const QString &root)
         const auto data = QJsonDocument::fromJson(content::boundedRead(file.absoluteFilePath(), 1024 * 1024)).object();
         const auto reportVersion = data.value("plugin").toString();
         if (data.value("schema_version").toInt() != 1 || data.value("kind").toString() != "advisor"
-            || (reportVersion != version && reportVersion != "0.9.0") || data.value("endstone").toString() != "0.11.17"
+            || (reportVersion != version && reportVersion != "1.0.0" && reportVersion != "0.9.0")
+            || (data.value("endstone").toString() != "0.11.17" && data.value("endstone").toString() != "0.11.18")
             || !data.value("advisor").isObject()) continue;
         report = {file.absoluteFilePath(), file.lastModified(), data};
     }
@@ -68,7 +73,7 @@ OptimizerAdvisorExport lastAdvisor(const QString &root)
 QString installOptimizerArchive(const ServerDefinition &server, const QByteArray &archive,
                                 const QByteArray &checksums, const QString &source, bool updateExisting)
 {
-    if (!compatible(server)) return QStringLiteral("Optimizer %1 requires Endstone 0.11.17 and Bedrock 26.70.").arg(version);
+    if (!compatible(server)) return QStringLiteral("Optimizer %1 requires Endstone 0.11.17 (BDS 26.70) or 0.11.18 (BDS 26.71).").arg(version);
     if (archive.isEmpty() || archive.size() > archiveLimit || checksums.size() > 4096)
         return QStringLiteral("Invalid Optimizer package size.");
     const QRegularExpression checksum(QStringLiteral("^([a-fA-F0-9]{64})  %1$")
@@ -112,7 +117,7 @@ QString installOptimizerArchive(const ServerDefinition &server, const QByteArray
 
 QString downloadOptimizer(const ServerDefinition &server, bool updateExisting)
 {
-    if (!compatible(server)) return QStringLiteral("Optimizer %1 requires Endstone 0.11.17 and Bedrock 26.70.").arg(version);
+    if (!compatible(server)) return QStringLiteral("Optimizer %1 requires Endstone 0.11.17 (BDS 26.70) or 0.11.18 (BDS 26.71).").arg(version);
     const auto checksums = downloadHttps(QUrl(releaseBase + "SHA256SUMS"), 4096);
     if (!checksums.error.isEmpty()) return checksums.error;
     const auto source = releaseBase + packageName;
@@ -253,11 +258,16 @@ OptimizerAdvisorExport latestOptimizerAdvisor(const ServerDefinition &server)
 
 QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvisorExport &report)
 {
+    const QString reportVer = report.data.value("plugin").toString();
+    const QString reportEndstone = report.data.value("endstone").toString();
+    const QString reportBedrock = report.data.value("bedrock").toString();
     if (!compatible(server) || report.data.value("schema_version").toInt() != 1
-        || report.data.value("kind").toString() != "advisor" || report.data.value("plugin").toString() != version
-        || report.data.value("endstone").toString() != "0.11.17"
-        || (report.data.value("bedrock").toString() != "26.70" && report.data.value("bedrock").toString() != "1.26.70.3"))
-        return QStringLiteral("Use an advisor export from Optimizer v1.0.0 on the matching Bedrock runtime.");
+        || report.data.value("kind").toString() != "advisor"
+        || (reportVer != version && reportVer != "1.0.0")
+        || (reportEndstone != "0.11.17" && reportEndstone != "0.11.18")
+        || (reportBedrock != "26.70" && reportBedrock != "1.26.70.3"
+            && reportBedrock != "26.71" && reportBedrock != "1.26.71.1"))
+        return QStringLiteral("Use an advisor export from Optimizer v%1 (or v1.0.0) on the matching Bedrock runtime.").arg(version);
     const auto tuning = report.data.value("tuning").toObject();
     const auto list = tuning.value("recommendations").toArray();
     if (tuning.value("schema_version").toInt() != 1 || list.isEmpty() || list.size() > 3)

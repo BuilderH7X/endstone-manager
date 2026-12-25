@@ -303,7 +303,40 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
             restoreState();
             return failP35("Companion retry() did not cleanly reset state.");
         }
+        // Verify notifyServerOnline() recovers a gave-up companion when BDS finishes booting.
+        conn.active_ = false;
+        conn.gaveUp_ = true;
+        conn.state_ = CompanionConnection::State::Reconnecting;
+        conn.notifyServerOnline();
+        if (conn.gaveUp_ || !conn.active_ || conn.state() != CompanionConnection::State::Waiting) {
+            restoreState();
+            return failP35("Companion notifyServerOnline() did not cleanly reset retry exhaustion.");
+        }
         conn.stop();
+    }
+
+    // Verify v1.8.0 TransitionStyle / SpringFeel persistence and spring solver settle
+    {
+        MotionPreferences next = mp;
+        next.transitionStyle = TransitionStyle::FluidCurtain;
+        next.springFeel = SpringFeel::Playful;
+        MotionController::instance().setPreferences(next, false);
+        const auto &cur = MotionController::instance().preferences();
+        if (cur.transitionStyle != TransitionStyle::FluidCurtain || cur.springFeel != SpringFeel::Playful) {
+            restoreState();
+            return failP35("MotionPreferences did not store TransitionStyle / SpringFeel.");
+        }
+        QWidget dummy;
+        double landed = -1.0;
+        AnimationEngine::instance().animateSpring(
+            &dummy, QStringLiteral("testSpring"), 0.0, 1.0,
+            MotionController::Scope::MicroInteraction,
+            [&landed](double v) { landed = v; });
+        if (landed != 1.0) {
+            restoreState();
+            return failP35("Hidden-widget animateSpring did not snap immediately to target.");
+        }
+        MotionController::instance().setPreferences(mp, false);
     }
 
     // -------------------------------------------------------------------------

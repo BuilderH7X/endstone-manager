@@ -158,7 +158,7 @@ int runPhase7Workspace()
     const QJsonArray settingsPlan{QJsonObject{{"property", "max-threads"}, {"original", 2}, {"proposed", 0}}};
     const QJsonObject tuning{{"schema_version", 1}, {"recommendations", settingsPlan}};
     const OptimizerAdvisorExport proposal{{}, {}, QJsonObject{
-        {"schema_version", 1}, {"kind", "advisor"}, {"plugin", "1.0.0"}, {"endstone", "0.11.17"}, {"bedrock", "26.70"},
+        {"schema_version", 1}, {"kind", "advisor"}, {"plugin", "1.1.0"}, {"endstone", "0.11.17"}, {"bedrock", "26.70"},
         {"tuning", tuning}}};
     if (!content::saveBytes(configPath, properties) || !applyOptimizerTuning(tuningServer, proposal).isEmpty()
         || content::boundedRead(configPath, 512) != "max-threads=0\nmax-players=10\nunknown=keep\n"

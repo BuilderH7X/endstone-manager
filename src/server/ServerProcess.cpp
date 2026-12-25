@@ -188,6 +188,9 @@ void ServerProcess::begin()
     env.insert("PYTHONDONTWRITEBYTECODE", "1");
     env.insert("PYTHONIOENCODING", "utf-8");
     env.remove("ENDSTONE_USE_INTERACTIVE_CONSOLE");
+    // Auto-install or repair the bundled Companion DLL right before launching Endstone so it is active immediately.
+    if (const QString autoCompErr = installBundledCompanionLocked(definition_); !autoCompErr.isEmpty())
+        record("MANAGER", tr("Companion auto-install note: %1").arg(autoCompErr));
     companion_.prepare(env, definition_);
     process_.setProcessEnvironment(env);
     process_.setWorkingDirectory(definition_.workingDirectory);
@@ -589,6 +592,7 @@ void ServerProcess::handleLine(QString line, const QString &source)
         definition_.lastStarted = QDateTime::currentDateTimeUtc();
         emit metadataChanged();
         setState(State::Online);
+        companion_.notifyServerOnline();
     }
 }
 

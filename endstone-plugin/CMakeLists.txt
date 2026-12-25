@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(EndstoneManagerBridge VERSION 0.7.0 LANGUAGES CXX)
+project(EndstoneManagerBridge VERSION 0.8.0 LANGUAGES CXX)
 
 if(WIN32)
     if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang"

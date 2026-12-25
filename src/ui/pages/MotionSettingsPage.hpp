@@ -30,6 +30,8 @@ private:
 
     ToggleSwitch *enabled_ = nullptr;
     QComboBox *quality_ = nullptr;
+    QComboBox *transitionStyle_ = nullptr;
+    QComboBox *springFeel_ = nullptr;
     QSlider *speedSlider_ = nullptr;
     QLabel *speedLabel_ = nullptr;
     ToggleSwitch *respectOs_ = nullptr;

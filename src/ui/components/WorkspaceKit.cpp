@@ -401,22 +401,23 @@ void SectionTabs::updateIndicator(bool animate)
     if (animate && indicatorPlaced_ && dur > 0 && motion.shouldAnimateWidget(this, MotionController::Scope::TabIndicator)) {
         const QRect pillStart = pill_->geometry();
         const QRect barStart = indicator_->geometry();
-        const QEasingCurve curve = design::motion::fluentEntranceCurve(0.65);
         if (pillStart != pillTarget || barStart != barTarget) {
-            engine.animateScalar(
+            engine.animateSpring(
                 indicator_, QStringLiteral("tabIndicatorGeo"), 0.0, 1.0,
-                MotionController::Scope::TabIndicator, dur,
-                [this, pillStart, pillTarget, barStart, barTarget, curve](double rawT) {
-                    const double t = curve.valueForProgress(rawT);
+                MotionController::Scope::TabIndicator,
+                [this, pillStart, pillTarget, barStart, barTarget](double t) {
+                    const double stretch = std::sin(std::clamp(t, 0.0, 1.0) * 3.14159265) * 0.14;
+                    const int extraW = qRound(std::abs(barTarget.x() - barStart.x()) * stretch);
+                    const int bx = qRound(barStart.x() + (barTarget.x() - barStart.x()) * t) - extraW / 2;
                     pill_->setGeometry(
                         qRound(pillStart.x() + (pillTarget.x() - pillStart.x()) * t),
                         qRound(pillStart.y() + (pillTarget.y() - pillStart.y()) * t),
                         qRound(pillStart.width() + (pillTarget.width() - pillStart.width()) * t),
                         qRound(pillStart.height() + (pillTarget.height() - pillStart.height()) * t));
                     indicator_->setGeometry(
-                        qRound(barStart.x() + (barTarget.x() - barStart.x()) * t),
+                        bx,
                         qRound(barStart.y() + (barTarget.y() - barStart.y()) * t),
-                        qRound(barStart.width() + (barTarget.width() - barStart.width()) * t),
+                        qRound(barStart.width() + (barTarget.width() - barStart.width()) * t) + extraW,
                         qRound(barStart.height() + (barTarget.height() - barStart.height()) * t));
                 },
                 [this, pillTarget, barTarget] {

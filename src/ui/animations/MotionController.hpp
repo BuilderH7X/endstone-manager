@@ -19,12 +19,27 @@ enum class MotionQuality {
     Ultra = 3
 };
 
+enum class TransitionStyle {
+    DepthParallax = 0,
+    FluidCurtain = 1,
+    SpatialSlide = 2
+};
+
+enum class SpringFeel {
+    Crisp = 0,
+    Fluid = 1,
+    Playful = 2,
+    Instant = 3
+};
+
 struct MotionPreferences {
     bool enabled = true;
     MotionQuality quality = MotionQuality::Balanced;
     double speedMultiplier = 1.0; // 0.5 .. 2.0
     bool respectOsPreference = true;
     bool adaptiveQuality = true;
+    TransitionStyle transitionStyle = TransitionStyle::DepthParallax;
+    SpringFeel springFeel = SpringFeel::Crisp;
 
     bool pageTransitions = true;
     bool sidebarMotion = true;

@@ -1,10 +1,13 @@
 #include "ui/pages/MaintenancePage.hpp"
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include "services/Diagnostics.hpp"
 #include "ui/components/Artwork.hpp"
+#include "ui/components/ControlFeedback.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/EndKeepCard.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 #include "content/BedrockPacks.hpp"
 #include "content/ContentTransaction.hpp"
 #include "server/ServerManager.hpp"
@@ -21,6 +24,9 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -76,32 +82,111 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
     : servers_(servers), service_(service), scheduler_(scheduler)
 {
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(22,18,22,18);
-    layout->addWidget(label(scheduler ? tr("Scheduler") : tr("Backups"),"heading"));
-    summary_ = label({},"caption");
-    summary_->setObjectName("maintenancePageSummary");
-    summary_->setTextFormat(Qt::PlainText);
-    summary_->setWordWrap(true);
-    layout->addWidget(summary_);
-    progressStatus_ = label({}, "caption");
+    layout->setContentsMargins(20, 14, 20, 18);
+    layout->setSpacing(12);
+
+    auto *bar = new QHBoxLayout;
+    bar->setSpacing(8);
+    const auto button = [&](const QString &name, const auto &action, bool primary = false, const QString &icon = {}) {
+        if (!scheduler_) {
+            auto *control = new ActionButton(name, icon, primary);
+            control->setAppearance(theme_, animated_);
+            actionButtons_.append(control);
+            bar->addWidget(control);
+            connect(control, &QPushButton::clicked, this, action);
+            return;
+        }
+        auto *control = new QPushButton(name);
+        bar->addWidget(control);
+        connect(control, &QPushButton::clicked, this, action);
+    };
+
+    if (scheduler_) {
+        layout->addWidget(label(tr("Scheduler"), "heading"));
+        summary_ = label({}, "caption");
+        summary_->setObjectName("maintenancePageSummary");
+        summary_->setTextFormat(Qt::PlainText);
+        summary_->setWordWrap(true);
+        layout->addWidget(summary_);
+    } else {
+        // Modern Hero Banner Card for Backups
+        heroCard_ = panel("serverHeroCard", this);
+        heroCard_->setObjectName(QStringLiteral("serverHeroCard"));
+        auto *heroLay = new QVBoxLayout(heroCard_);
+        heroLay->setContentsMargins(18, 16, 18, 14);
+        heroLay->setSpacing(10);
+
+        auto *topRow = new QHBoxLayout;
+        topRow->setSpacing(12);
+        auto *titleCol = new QVBoxLayout;
+        titleCol->setSpacing(3);
+        auto *titleLine = new QHBoxLayout;
+        titleLine->setSpacing(10);
+        titleLine->addWidget(label(tr("Backups"), "heading", heroCard_));
+        heroBadge_ = new StatusBadge(tr("Ready"), NoticeTone::Muted, heroCard_);
+        titleLine->addWidget(heroBadge_);
+        titleLine->addStretch();
+        titleCol->addLayout(titleLine);
+
+        summary_ = label({}, "caption", heroCard_);
+        summary_->setObjectName("maintenancePageSummary");
+        summary_->setTextFormat(Qt::PlainText);
+        summary_->setWordWrap(true);
+        titleCol->addWidget(summary_);
+        topRow->addLayout(titleCol, 1);
+
+        auto *createHeroBtn = new ActionButton(tr("Create Backup"), QStringLiteral("backups"), true);
+        createHeroBtn->setObjectName(QStringLiteral("createBackupHeroButton"));
+        createHeroBtn->setAppearance(theme_, animated_);
+        actionButtons_.append(createHeroBtn);
+        connect(createHeroBtn, &QPushButton::clicked, this, [this] { createBackup(); });
+        topRow->addWidget(createHeroBtn, 0, Qt::AlignVCenter);
+        heroLay->addLayout(topRow);
+        heroLay->addLayout(bar);
+        layout->addWidget(heroCard_);
+
+        // 4-Tile Stat Grid matching Worlds & Dashboard
+        auto *statGrid = new QGridLayout;
+        statGrid->setSpacing(10);
+        const auto makeStat = [&](int col, const QString &title, const QString &initial, QLabel *&valOut) {
+            auto *tile = panel("card", this);
+            auto *tl = new QVBoxLayout(tile);
+            tl->setContentsMargins(14, 12, 14, 12);
+            tl->setSpacing(3);
+            tl->addWidget(label(title, "caption", tile));
+            valOut = label(initial, "heading", tile);
+            tl->addWidget(valOut);
+            statGrid->addWidget(tile, 0, col);
+        };
+        makeStat(0, tr("Total Backups"), QStringLiteral("0"), statTotalVal_);
+        makeStat(1, tr("Stored Data"), QStringLiteral("0 B"), statStoredVal_);
+        makeStat(2, tr("Latest Backup"), QStringLiteral("—"), statLatestVal_);
+        makeStat(3, tr("Integrity Verified"), QStringLiteral("0 / 0"), statVerifiedVal_);
+        layout->addLayout(statGrid);
+    }
+
+    progressCard_ = panel("card", this);
+    auto *progLay = new QVBoxLayout(progressCard_);
+    progLay->setContentsMargins(14, 10, 14, 10);
+    progLay->setSpacing(6);
+    progressStatus_ = label({}, "caption", progressCard_);
     progressStatus_->setWordWrap(true);
-    progress_ = new QProgressBar;
+    progress_ = new QProgressBar(progressCard_);
     progress_->setObjectName("backupProgress");
     progress_->setTextVisible(false);
+    progress_->setFixedHeight(8);
+    controls::attachSmoothProgress(progress_, theme_);
     progressAnimation_.setTargetObject(progress_);
     progressAnimation_.setPropertyName("value");
     progressAnimation_.setDuration(design::motion::progressMs);
     progressAnimation_.setEasingCurve(design::motion::standardEase);
-    layout->addWidget(progressStatus_);
-    layout->addWidget(progress_);
+    progLay->addWidget(progressStatus_);
+    progLay->addWidget(progress_);
+    layout->addWidget(progressCard_);
+    progressCard_->hide();
     progressStatus_->hide();
     progress_->hide();
-    auto *bar = new QHBoxLayout;
-    const auto button = [&](const QString &name,const auto &action) {
-        auto *control = new QPushButton(name);
-        bar->addWidget(control);
-        connect(control,&QPushButton::clicked,this,action);
-    };
+
     if (scheduler_) {
         button(tr("Create task"),[this]{ editTask(); });
         button(tr("Edit"),[this]{ if (!selected().isEmpty()) editTask(selected()); });
@@ -182,13 +267,12 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
         });
         button(tr("Pause or resume"),[this]{ service_.setPaused(!service_.paused()); });
     } else {
-        button(tr("Create backup"),[this]{ createBackup(); });
-        button(tr("Backup actions"),[this]{ backupAction(); });
-        button(tr("Import ZIP"),[this]{
+        button(tr("Actions…"), [this]{ backupAction(); }, false, QStringLiteral("settings"));
+        button(tr("Import ZIP"), [this]{
             const auto source = QFileDialog::getOpenFileName(this,tr("Import portable server data"),{},tr("ZIP (*.zip)"));
             if (!source.isEmpty()) run({{"name",tr("Import backup archive")},{"action","importBackup"},{"source",source}});
-        });
-        button(tr("Repository"),[this]{
+        }, false, QStringLiteral("downloads"));
+        button(tr("Repository"), [this]{
             const auto id = serverId();
             if (id.isEmpty()) return;
             QDialog dialog(this);
@@ -198,30 +282,47 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
             path->setMinimumWidth(390);
             form.addRow(tr("Absolute directory"),path);
             if (applyDialog(dialog,form,tr("Save"))) result(service_.setRepository(id,path->text().trimmed()));
-        });
-        button(tr("Retention"),[this]{ retention(); });
-        button(tr("Recover interrupted restore"),[this]{
+        }, false, QStringLiteral("folder"));
+        button(tr("Retention"), [this]{ retention(); }, false, QStringLiteral("scheduler"));
+        button(tr("Recover"), [this]{
             if (!serverId().isEmpty() && QMessageBox::question(this,tr("Recover interrupted restore"),
                 tr("Reconcile the offline server's recovery journal now?")) == QMessageBox::Yes)
                 run({{"name",tr("Recover interrupted restore")},{"action","recoverRestore"}});
-        });
+        }, false, QStringLiteral("refresh"));
     }
-    button(tr("Cancel operation"),[this]{ if (!serverId().isEmpty()) service_.cancel(serverId()); });
+    button(tr("Cancel"), [this]{ if (!serverId().isEmpty()) service_.cancel(serverId()); });
     bar->addStretch();
-    layout->addLayout(bar);
-    search_ = new QLineEdit;
-    search_->setPlaceholderText(scheduler_ ? tr("Search tasks") : tr("Search backup history"));
-    layout->addWidget(search_);
-    table_ = new QTableWidget;
+    if (scheduler_)
+        layout->addLayout(bar);
+
+    auto *listCard = panel("card", this);
+    auto *listLay = new QVBoxLayout(listCard);
+    listLay->setContentsMargins(14, 12, 14, 12);
+    listLay->setSpacing(10);
+    auto *searchRow = new QHBoxLayout;
+    searchRow->addWidget(label(scheduler_ ? tr("Scheduled Tasks") : tr("Backup History"), "section", listCard));
+    searchRow->addStretch();
+    search_ = new QLineEdit(listCard);
+    search_->setPlaceholderText(scheduler_ ? tr("Search tasks…") : tr("Search backups…"));
+    search_->setMaximumWidth(280);
+    searchRow->addWidget(search_);
+    listLay->addLayout(searchRow);
+
+    table_ = new QTableWidget(listCard);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
     table_->setAlternatingRowColors(true);
+    table_->setShowGrid(false);
+    table_->setFrameShape(QFrame::NoFrame);
     table_->verticalHeader()->hide();
+    table_->verticalHeader()->setDefaultSectionSize(38);
     table_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    layout->addWidget(table_,1);
-    art_ = label({});
-    layout->addWidget(art_);
+    listLay->addWidget(table_, 1);
+    art_ = label({}, nullptr, listCard);
+    listLay->addWidget(art_);
+    layout->addWidget(listCard, 1);
+
     if (!scheduler_) {
         endKeepCard_ = new EndKeepCard(this);
         layout->addWidget(endKeepCard_);
@@ -266,8 +367,49 @@ void MaintenancePage::run(QJsonObject task)
 
 void MaintenancePage::setAppearance(const Theme &theme, bool animated)
 {
+    theme_ = theme;
+    animated_ = animated;
+    if (heroBadge_)
+        heroBadge_->setAppearance(theme);
+    for (ActionButton *btn : actionButtons_) {
+        if (btn) btn->setAppearance(theme, animated);
+    }
     if (endKeepCard_)
         endKeepCard_->setAppearance(theme, animated);
+    controls::enhanceTree(this, theme);
+}
+
+void MaintenancePage::updateBackupStats(int total, int verified, qint64 storedBytes, qint64 latestCreatedMs)
+{
+    if (scheduler_) return;
+    if (statTotalVal_) {
+        const int prev = lastTotalCount_;
+        lastTotalCount_ = total;
+        if (animated_ && isVisible() && prev != total) {
+            AnimationEngine::instance().animateCounter(
+                statTotalVal_, QStringLiteral("backupTotalCount"),
+                static_cast<double>(prev), static_cast<double>(total),
+                [lbl = statTotalVal_](double v) {
+                    if (lbl) lbl->setText(QString::number(qRound(v)));
+                });
+        } else {
+            statTotalVal_->setText(QString::number(total));
+        }
+    }
+    if (statStoredVal_)
+        statStoredVal_->setText(formatBytes(storedBytes));
+    if (statLatestVal_)
+        statLatestVal_->setText(latestCreatedMs > 0 ? when(latestCreatedMs) : QStringLiteral("—"));
+    if (statVerifiedVal_)
+        statVerifiedVal_->setText(QStringLiteral("%1 / %2").arg(verified).arg(total));
+    if (heroBadge_) {
+        if (total == 0)
+            heroBadge_->setBadge(tr("No Backups"), NoticeTone::Muted);
+        else if (verified == total)
+            heroBadge_->setBadge(tr("All Verified"), NoticeTone::Accent);
+        else
+            heroBadge_->setBadge(tr("%1 Unverified").arg(total - verified), NoticeTone::Warning);
+    }
 }
 
 void MaintenancePage::refresh()
@@ -289,25 +431,29 @@ void MaintenancePage::refresh()
         table_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
         table_->setRowCount(rows_.size());
         qint64 stored = 0;
+        qint64 latestCreated = 0;
         int verified = 0;
         for (qsizetype row = 0; row < rows_.size(); ++row) {
             const auto entry = rows_[row].toObject();
             const auto status = value(entry,"verification");
             if (status == "Integrity verified" || status == "Files reconstructed") ++verified;
             const auto newBytes = entry.value("stored").toInteger();
+            const auto createdMs = entry.value("created").toInteger();
             stored += newBytes;
+            latestCreated = qMax(latestCreated, createdMs);
             QStringList fields;
             if (scheduler_) fields = {value(entry,"name"),value(entry,"action"),
                 entry.value("enabled").toBool() ? tr("Yes") : tr("No"),when(entry.value("next").toInteger())};
             else fields = {value(entry,"description").isEmpty() ? value(entry,"id") : value(entry,"description"),
                 value(entry,"consistency") == "bedrock-live" ? tr("Live world database") :
                     QStringList{tr("Full server"),tr("World"),tr("Configuration"),tr("Custom"),tr("Offline world database")}.value(entry.value("kind").toInt()),
-                when(entry.value("created").toInteger()),formatBytes(entry.value("bytes").toInteger()),formatBytes(newBytes),status};
+                when(createdMs),formatBytes(entry.value("bytes").toInteger()),formatBytes(newBytes),status};
             if (entry.value("pinned").toBool()) fields[0].prepend(tr("Pinned · "));
             for (qsizetype column = 0; column < fields.size(); ++column) table_->setItem(int(row),int(column),new QTableWidgetItem(fields[column]));
             table_->setRowHidden(int(row),!fields.front().contains(search_->text(),Qt::CaseInsensitive));
             if (value(entry,"id") == selectedId) table_->selectRow(int(row));
         }
+        updateBackupStats(int(rows_.size()), verified, stored, latestCreated);
         emptyArtwork(art_,scheduler_ ? "scheduler" : "backups",rows_.isEmpty());
         const auto upcoming = service_.summary(id);
         if (!failure.isEmpty()) summary_->setText(failure);
@@ -333,6 +479,7 @@ void MaintenancePage::refreshBackupProgress(int finalPercent)
         if (progress_->value() >= 82 && !progressStatus_->text().isEmpty() && progress_->isVisible()
             && progressStatus_->text() == tr("Live database backup completed.")) return;
         progressAnimation_.stop();
+        if (progressCard_) progressCard_->hide();
         progress_->hide();
         progressStatus_->hide();
         progress_->reset();
@@ -340,6 +487,7 @@ void MaintenancePage::refreshBackupProgress(int finalPercent)
     }
     const int percent = finalPercent == 100 ? 100 : activePercent;
     progressStatus_->setText(percent == 100 ? tr("Live database backup completed.") : status);
+    if (progressCard_) progressCard_->show();
     progressStatus_->show();
     progress_->show();
     QSettings settings;
@@ -357,6 +505,7 @@ void MaintenancePage::refreshBackupProgress(int finalPercent)
     if (percent == 100) QTimer::singleShot(1300, this, [this] {
         if (service_.databaseProgress(serverId()).first >= 0) return;
         progressAnimation_.stop();
+        if (progressCard_) progressCard_->hide();
         progress_->hide();
         progressStatus_->hide();
         progress_->reset();

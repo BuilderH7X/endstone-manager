@@ -188,6 +188,38 @@ QString installCompanion(ServerProcess &server, const QString &source, const QBy
     return settings.status() == QSettings::NoError ? QString{} : translate("Could not save the trusted installation record.");
 }
 
+QString installBundledCompanionLocked(const ServerDefinition &def)
+{
+    if (!def.leviLamina.isEmpty() || !companionSdkSupported(def.endstone))
+        return {};
+    if (!companionEnabled(def))
+        return {};
+    const auto status = inspectCompanion(def);
+    if (status == CompanionInstallation::Verified)
+        return {};
+    if (status == CompanionInstallation::Untrusted || status == CompanionInstallation::UnsafePath
+        || status == CompanionInstallation::UnsupportedRuntime)
+        return {};
+    QString libPath;
+    QByteArray expectedHash;
+    if (!bundledCompanionPackage(def, &libPath, &expectedHash))
+        return {};
+    const auto bytes = readDll(libPath);
+    const auto digest = checksum(bytes);
+    if (!compatibleBinary(bytes, def.endstone) || digest != expectedHash.toLower())
+        return translate("The bundled companion failed checksum or SDK verification.");
+    if (!QDir(def.directory).mkpath(QStringLiteral("plugins")))
+        return translate("Could not create the plugins directory.");
+    const auto destination = companionPath(def);
+    QSaveFile file(destination);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        return file.errorString();
+    QSettings settings;
+    settings.setValue(key(def), digest);
+    settings.sync();
+    return settings.status() == QSettings::NoError ? QString{} : translate("Could not save the trusted installation record.");
+}
+
 QString installBundledCompanionByDefault(ServerProcess &server)
 {
     const auto &def = server.definition();

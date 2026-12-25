@@ -543,6 +543,188 @@ void AnimationEngine::staggeredEntrance(const QList<QWidget *> &widgets, Scope s
     }
 }
 
+AnimationEngine::SpringConfig AnimationEngine::SpringConfig::forFeel(SpringFeel feel)
+{
+    switch (feel) {
+    case SpringFeel::Crisp:   return {420.0, 36.0, 1.0, 0.001};
+    case SpringFeel::Fluid:   return {260.0, 26.0, 1.0, 0.001};
+    case SpringFeel::Playful: return {340.0, 20.0, 1.0, 0.001};
+    case SpringFeel::Instant: return {1800.0, 90.0, 1.0, 0.002};
+    }
+    return {420.0, 36.0, 1.0, 0.001};
+}
+
+namespace {
+
+/// Self-stopping damped spring animation driven by Qt's frame clock using RK4 sub-stepping.
+/// Automatically finishes as soon as |position - target| and |velocity| settle below epsilon.
+class SpringAnimation final : public QAbstractAnimation {
+public:
+    SpringAnimation(double start, double target, double initialVelocity,
+                    AnimationEngine::SpringConfig config,
+                    std::function<void(double)> onStep,
+                    QObject *parent)
+        : QAbstractAnimation(parent)
+        , pos_(start)
+        , target_(target)
+        , vel_(initialVelocity)
+        , cfg_(config)
+        , onStep_(std::move(onStep))
+    {
+        cfg_.mass = std::max(0.1, cfg_.mass);
+        cfg_.stiffness = std::max(10.0, cfg_.stiffness);
+        cfg_.damping = std::max(1.0, cfg_.damping);
+        cfg_.epsilon = std::max(0.0001, cfg_.epsilon);
+    }
+
+    int duration() const override { return -1; } // terminates deterministically on settle
+
+    double currentValue() const { return pos_; }
+    double currentVelocity() const { return vel_; }
+
+protected:
+    void updateCurrentTime(int currentTime) override
+    {
+        if (lastTimeMs_ < 0) {
+            lastTimeMs_ = currentTime;
+            if (onStep_) onStep_(pos_);
+            return;
+        }
+        double dt = std::clamp((currentTime - lastTimeMs_) / 1000.0, 0.0, 0.05);
+        lastTimeMs_ = currentTime;
+        if (dt <= 0.0) return;
+
+        // Sub-step RK4 at <= 4 ms for unconditional stability at any refresh rate.
+        const int steps = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
+        const double h = dt / steps;
+        const auto accel = [&](double x, double v) {
+            return (-cfg_.stiffness * (x - target_) - cfg_.damping * v) / cfg_.mass;
+        };
+        for (int i = 0; i < steps; ++i) {
+            const double k1x = vel_;
+            const double k1v = accel(pos_, vel_);
+            const double k2x = vel_ + 0.5 * h * k1v;
+            const double k2v = accel(pos_ + 0.5 * h * k1x, k2x);
+            const double k3x = vel_ + 0.5 * h * k2v;
+            const double k3v = accel(pos_ + 0.5 * h * k2x, k3x);
+            const double k4x = vel_ + h * k3v;
+            const double k4v = accel(pos_ + h * k3x, k4x);
+            pos_ += (h / 6.0) * (k1x + 2.0 * k2x + 2.0 * k3x + k4x);
+            vel_ += (h / 6.0) * (k1v + 2.0 * k2v + 2.0 * k3v + k4v);
+        }
+
+        const bool settled = (std::abs(pos_ - target_) < cfg_.epsilon && std::abs(vel_) < cfg_.epsilon * 10.0)
+            || currentTime >= 1600;
+        if (settled) {
+            pos_ = target_;
+            vel_ = 0.0;
+            if (onStep_) onStep_(pos_);
+            stop();
+            return;
+        }
+        if (onStep_) onStep_(pos_);
+    }
+
+private:
+    double pos_ = 0.0;
+    double target_ = 1.0;
+    double vel_ = 0.0;
+    int lastTimeMs_ = -1;
+    AnimationEngine::SpringConfig cfg_;
+    std::function<void(double)> onStep_;
+};
+
+} // namespace
+
+void AnimationEngine::choreographedEntrance(const QList<QWidget *> &widgets, Scope scope,
+                                            const QPoint &offsetLogicalPx, bool withFade)
+{
+    auto &motion = MotionController::instance();
+    if (!motion.isMotionEnabled(scope))
+        return;
+    const int limit = qMin(widgets.size(), static_cast<qsizetype>(design::motion::maxCardEntranceStaggerItems));
+    const double speedScale = std::clamp(motion.preferences().speedMultiplier, 0.5, 2.0);
+    for (int i = 0; i < limit; ++i) {
+        QWidget *w = widgets[i];
+        if (!w || !motion.shouldAnimateWidget(w, scope))
+            continue;
+        const int base = static_cast<int>(std::round((design::motion::cardEntranceMs + i * design::motion::cardEntranceStaggerMs) / speedScale));
+        slide(w, offsetLogicalPx, true, scope, base, QStringLiteral("entrance"));
+        if (withFade)
+            fade(w, 0.0, 1.0, scope, base, QStringLiteral("entranceFade"));
+    }
+}
+
+QAbstractAnimation *AnimationEngine::animateSpring(QObject *target, const QString &key,
+                                                   double from, double to,
+                                                   Scope scope,
+                                                   std::function<void(double)> onStep,
+                                                   DoneCallback onDone,
+                                                   double initialVelocity,
+                                                   SpringConfig config)
+{
+    if (!target)
+        return nullptr;
+    // Preserve live velocity when interrupting an already-running spring on the same (target, key).
+    double startPos = from;
+    double startVel = initialVelocity;
+    for (const auto &entry : entries_) {
+        if (entry.target.data() == target && entry.key == key && entry.animation) {
+            if (auto *existing = dynamic_cast<SpringAnimation *>(entry.animation.data())) {
+                startPos = existing->currentValue();
+                startVel = existing->currentVelocity();
+            }
+            break;
+        }
+    }
+    cancel(target, key);
+
+    auto &motion = MotionController::instance();
+    const auto *widget = qobject_cast<const QWidget *>(target);
+    const bool allowed = widget ? motion.shouldAnimateWidget(widget, scope) : motion.isMotionEnabled(scope);
+    const auto feel = motion.preferences().springFeel;
+    if (!allowed || feel == SpringFeel::Instant || motion.effectiveQuality() == MotionQuality::Off) {
+        if (onStep) onStep(to);
+        if (onDone) onDone();
+        return nullptr;
+    }
+
+    SpringConfig resolved = (config.stiffness == 360.0 && config.damping == 32.0 && config.mass == 1.0)
+        ? SpringConfig::forFeel(feel) : config;
+    const double speedScale = std::clamp(motion.preferences().speedMultiplier, 0.5, 2.0);
+    resolved.stiffness *= (speedScale * speedScale);
+    resolved.damping *= speedScale;
+
+    auto *anim = new SpringAnimation(startPos, to, startVel, resolved, [target = QPointer<QObject>(target), onStep](double v) {
+        if (target && onStep) onStep(v);
+    }, target);
+    QPointer<QObject> guarded(target);
+    QObject::connect(anim, &QAbstractAnimation::stateChanged, anim,
+                     [guarded, to, onStep, onDone = std::move(onDone)](QAbstractAnimation::State next, QAbstractAnimation::State) mutable {
+                         if (next == QAbstractAnimation::Stopped) {
+                             if (guarded && onStep) onStep(to);
+                             if (onDone) onDone();
+                         }
+                     });
+    registerAnimation(target, key, anim);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    return anim;
+}
+
+QAbstractAnimation *AnimationEngine::animateCounter(QObject *target, const QString &key,
+                                                    double from, double to,
+                                                    std::function<void(double)> onStep,
+                                                    int baseMs,
+                                                    DoneCallback onDone)
+{
+    if (!target || std::abs(to - from) < 1e-6) {
+        if (onStep) onStep(to);
+        if (onDone) onDone();
+        return nullptr;
+    }
+    return animateScalar(target, key, from, to, Scope::ChartOrCounter, baseMs, std::move(onStep), std::move(onDone));
+}
+
 QAbstractAnimation *AnimationEngine::animateDialogOpen(QDialog *dialog)
 {
     if (!dialog)

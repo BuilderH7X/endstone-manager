@@ -67,6 +67,29 @@ MotionSettingsPage::MotionSettingsPage(const Theme &theme, QWidget *parent)
         tr("Balanced gives crisp feedback at low CPU cost. Reduced removes large slides."),
         quality_, coreCard));
 
+    transitionStyle_ = new QComboBox(coreCard);
+    transitionStyle_->setObjectName(QStringLiteral("motionTransitionStyleCombo"));
+    transitionStyle_->setAccessibleName(tr("Page transition style"));
+    transitionStyle_->addItem(tr("Depth Parallax (Default)"), static_cast<int>(TransitionStyle::DepthParallax));
+    transitionStyle_->addItem(tr("Fluid Curtain"), static_cast<int>(TransitionStyle::FluidCurtain));
+    transitionStyle_->addItem(tr("Spatial Slide"), static_cast<int>(TransitionStyle::SpatialSlide));
+    coreLayout->addWidget(new SettingsRow(
+        tr("Transition style"),
+        tr("Choose the animated visual style when switching pages and workspace tabs."),
+        transitionStyle_, coreCard));
+
+    springFeel_ = new QComboBox(coreCard);
+    springFeel_->setObjectName(QStringLiteral("motionSpringFeelCombo"));
+    springFeel_->setAccessibleName(tr("Spring physics feel"));
+    springFeel_->addItem(tr("Crisp (Snappy settle)"), static_cast<int>(SpringFeel::Crisp));
+    springFeel_->addItem(tr("Fluid (Silky glide)"), static_cast<int>(SpringFeel::Fluid));
+    springFeel_->addItem(tr("Playful (Gentle bounce)"), static_cast<int>(SpringFeel::Playful));
+    springFeel_->addItem(tr("Instant (No spring lag)"), static_cast<int>(SpringFeel::Instant));
+    coreLayout->addWidget(new SettingsRow(
+        tr("Spring physics feel"),
+        tr("Controls the stiffness and damping of spring-animated sliders, pills, and entrances."),
+        springFeel_, coreCard));
+
     auto *speedWrap = new QWidget(coreCard);
     auto *speedRow = new QHBoxLayout(speedWrap);
     speedRow->setContentsMargins(0, 0, 0, 0);
@@ -144,6 +167,8 @@ MotionSettingsPage::MotionSettingsPage(const Theme &theme, QWidget *parent)
     };
     connect(enabled_, &QAbstractButton::toggled, this, onChange);
     connect(quality_, &QComboBox::currentIndexChanged, this, onChange);
+    connect(transitionStyle_, &QComboBox::currentIndexChanged, this, onChange);
+    connect(springFeel_, &QComboBox::currentIndexChanged, this, onChange);
     connect(speedSlider_, &QSlider::valueChanged, this, [this](int val) {
         speedLabel_->setText(QStringLiteral("%1×").arg(val / 100.0, 0, 'f', 1));
         if (!loading_) applyFromControls();
@@ -181,6 +206,10 @@ void MotionSettingsPage::loadFromController()
     enabled_->setChecked(p.enabled);
     const int qi = quality_->findData(static_cast<int>(p.quality));
     quality_->setCurrentIndex(qi >= 0 ? qi : 2);
+    const int ti = transitionStyle_->findData(static_cast<int>(p.transitionStyle));
+    transitionStyle_->setCurrentIndex(ti >= 0 ? ti : 0);
+    const int si = springFeel_->findData(static_cast<int>(p.springFeel));
+    springFeel_->setCurrentIndex(si >= 0 ? si : 0);
     const int pct = qBound(50, qRound(p.speedMultiplier * 100.0), 200);
     speedSlider_->setValue(pct);
     speedLabel_->setText(QStringLiteral("%1×").arg(pct / 100.0, 0, 'f', 1));
@@ -201,6 +230,8 @@ void MotionSettingsPage::applyFromControls()
     MotionPreferences p;
     p.enabled = enabled_->isChecked();
     p.quality = static_cast<MotionQuality>(quality_->currentData().toInt());
+    p.transitionStyle = static_cast<TransitionStyle>(transitionStyle_->currentData().toInt());
+    p.springFeel = static_cast<SpringFeel>(springFeel_->currentData().toInt());
     p.speedMultiplier = speedSlider_->value() / 100.0;
     p.respectOsPreference = respectOs_->isChecked();
     p.adaptiveQuality = adaptive_->isChecked();

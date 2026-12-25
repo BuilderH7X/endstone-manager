@@ -31,6 +31,16 @@ public:
     using Scope = MotionController::Scope;
     using DoneCallback = std::function<void()>;
 
+    /// Physically-modeled damped harmonic oscillator parameters (stiffness/damping/mass).
+    struct SpringConfig {
+        double stiffness = 360.0;
+        double damping = 32.0;
+        double mass = 1.0;
+        double epsilon = 0.001;
+
+        static SpringConfig forFeel(SpringFeel feel);
+    };
+
     static AnimationEngine &instance();
 
     /// Stops and clears any active animation for (target, key).
@@ -97,6 +107,28 @@ public:
     void staggeredEntrance(const QList<QWidget *> &widgets,
                            Scope scope = Scope::CardEntrance,
                            const QPoint &offsetLogicalPx = QPoint(0, 8));
+
+    /// F+. Wave-choreographed spring entrance (physics lift + optional soft opacity settle).
+    void choreographedEntrance(const QList<QWidget *> &widgets,
+                               Scope scope = Scope::CardEntrance,
+                               const QPoint &offsetLogicalPx = QPoint(0, 14),
+                               bool withFade = true);
+
+    /// I. Velocity-preserving damped spring physics animation (zero idle CPU on settle).
+    QAbstractAnimation *animateSpring(QObject *target, const QString &key,
+                                      double from, double to,
+                                      Scope scope,
+                                      std::function<void(double)> onStep,
+                                      DoneCallback onDone = {},
+                                      double initialVelocity = 0.0,
+                                      SpringConfig config = {});
+
+    /// J. Smooth numeric roll-up counter animation for KPI / backup / stat labels.
+    QAbstractAnimation *animateCounter(QObject *target, const QString &key,
+                                       double from, double to,
+                                       std::function<void(double)> onStep,
+                                       int baseMs = 340,
+                                       DoneCallback onDone = {});
 
     /// G/H. Standardized dialog open settle animation (no opacity surface flash).
     QAbstractAnimation *animateDialogOpen(QDialog *dialog);

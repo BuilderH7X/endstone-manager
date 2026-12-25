@@ -948,8 +948,11 @@ void Dashboard::updateMetrics()
         if (!server_) {
             telemetryNotice_->hide();
         } else if (server_->state() == ServerProcess::State::Online && server_->definition().leviLamina.isEmpty() && !fresh) {
+            QString cleanLink = link.trimmed();
+            while (cleanLink.endsWith(QLatin1Char('.')))
+                cleanLink.chop(1);
             telemetryNotice_->setNotice(NoticeTone::Warning, tr("Gameplay TPS & MSPT unavailable"),
-                tr("Companion status: %1. Verify or install the Endstone companion, or retry the local connection.").arg(link));
+                tr("Companion status: %1. Verify or install the Endstone companion, or retry the local connection.").arg(cleanLink));
             telemetryNotice_->setActions(
                 tr("Companion settings…"), [this] { if (companionRequested) companionRequested(); },
                 server_->companion().canRetry() ? tr("Retry connection") : QString{},

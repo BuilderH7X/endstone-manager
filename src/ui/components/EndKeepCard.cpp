@@ -163,10 +163,15 @@ void EndKeepCard::updateForServer(ServerProcess *server)
     if (statusBadge_) statusBadge_->setBadge(compat_.statusLabel, tone);
     if (reason_) reason_->setText(compat_.reason);
     if (installBtn_) {
-        installBtn_->setEnabled(compat_.canInstall);
-        installBtn_->setToolTip(compat_.canInstall
-            ? tr("Download official %1 wheel, verify SHA-256, and install into %2").arg(compat_.assetName, compat_.pythonExecutable)
-            : compat_.reason);
+        const bool alreadyInstalled = compat_.status == endkeep::CompatibilityStatus::ActiveVerified
+            || compat_.status == endkeep::CompatibilityStatus::InstalledRestartRequired;
+        installBtn_->setText(alreadyInstalled ? tr("Already Installed") : tr("Install EndKeep"));
+        installBtn_->setEnabled(compat_.canInstall && !alreadyInstalled);
+        installBtn_->setToolTip(alreadyInstalled
+            ? compat_.reason
+            : (compat_.canInstall
+                ? tr("Download official %1 wheel, verify SHA-256, and install into %2").arg(compat_.assetName, compat_.pythonExecutable)
+                : compat_.reason));
     }
 }
 

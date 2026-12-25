@@ -28,6 +28,8 @@ public:
     QString status() const;
     bool canRetry() const;
     void retry();
+    /// Resets startup retry exhaustion when the server finishes booting and reports Online.
+    void notifyServerOnline();
     bool telemetryStale() const { return telemetryStale_; }
     bool supports(const QString &capability) const { return state_ == State::Connected && capabilities_.contains(capability); }
     int protocolVersion() const { return negotiatedVersion_; }
@@ -86,7 +88,7 @@ private:
     int negotiatedVersion_ = bridge::version;
     int backoff_ = 250, heartbeat_ = 2500, maxBackoff_ = 8000, requestedInterval_ = 1000;
     int reconnectAttempts_ = 0;
-    static constexpr int kMaxInitialAttempts = 12;
-    static constexpr int kMaxReconnectAttempts = 6;
+    static constexpr int kMaxInitialAttempts = 24;
+    static constexpr int kMaxReconnectAttempts = 8;
     bool active_ = false, sentProof_ = false, telemetryStale_ = false, everConnected_ = false, gaveUp_ = false;
 };
