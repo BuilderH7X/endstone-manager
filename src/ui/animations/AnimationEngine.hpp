@@ -15,6 +15,16 @@
 class QDialog;
 class QWidget;
 
+/// Physically-modeled damped harmonic oscillator parameters (stiffness/damping/mass).
+struct AnimationSpringConfig {
+    double stiffness = 360.0;
+    double damping = 32.0;
+    double mass = 1.0;
+    double epsilon = 0.001;
+
+    static AnimationSpringConfig forFeel(SpringFeel feel);
+};
+
 /**
  * @brief Reusable global Qt6 animation engine built on top of MotionController.
  *
@@ -31,15 +41,7 @@ public:
     using Scope = MotionController::Scope;
     using DoneCallback = std::function<void()>;
 
-    /// Physically-modeled damped harmonic oscillator parameters (stiffness/damping/mass).
-    struct SpringConfig {
-        double stiffness = 360.0;
-        double damping = 32.0;
-        double mass = 1.0;
-        double epsilon = 0.001;
-
-        static SpringConfig forFeel(SpringFeel feel);
-    };
+    using SpringConfig = AnimationSpringConfig;
 
     static AnimationEngine &instance();
 

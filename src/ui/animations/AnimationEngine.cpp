@@ -543,7 +543,7 @@ void AnimationEngine::staggeredEntrance(const QList<QWidget *> &widgets, Scope s
     }
 }
 
-AnimationEngine::SpringConfig AnimationEngine::SpringConfig::forFeel(SpringFeel feel)
+AnimationSpringConfig AnimationSpringConfig::forFeel(SpringFeel feel)
 {
     switch (feel) {
     case SpringFeel::Crisp:   return {420.0, 36.0, 1.0, 0.001};
