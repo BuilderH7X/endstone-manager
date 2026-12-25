@@ -488,7 +488,10 @@ QWidget *OptimizationPage::buildWorkersTab()
     connect(workersToggleBtn_, &QPushButton::clicked, this, [this] {
         const bool cur = boundServer_ && boundServer_->optimizer().snapshot().value("workers").toObject().value("enabled").toBool(true);
         sendIpc("workers.set_enabled", {{"enabled", !cur}}, [this](bool ok, const QString &, const QJsonObject &p) {
-            if (ok) workersText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+            if (ok) {
+                workersText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+                if (boundServer_) boundServer_->optimizer().refreshSnapshot();
+            }
         });
     });
     connect(refreshWorkers, &QPushButton::clicked, this, [this] {
