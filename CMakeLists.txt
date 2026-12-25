@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 1.7.1 LANGUAGES C CXX)
+project(EndstoneManager VERSION 1.7.2 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
