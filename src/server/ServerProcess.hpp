@@ -8,6 +8,7 @@
 #include "console/LogEntry.hpp"
 #include "console/LogWriter.hpp"
 #include "ipc/CompanionConnection.hpp"
+#include "ipc/OptimizerConnection.hpp"
 
 #include <QElapsedTimer>
 #include <QLockFile>
@@ -45,6 +46,7 @@ public:
     quint64 sequence() const { return sequence_; }
     quint64 session() const { return session_; }
     CompanionConnection &companion() { return companion_; }
+    OptimizerConnection &optimizer() { return optimizer_; }
     BedrockQuery &bedrockQuery() { return bedrockQuery_; }
     qint64 sessionDurationMs() const { return sessionClock_.isValid() ? sessionClock_.elapsed() : lastSessionMs_; }
     JobResourceQuery resourceQuery() const { return tree_.resourceQuery(); }
@@ -103,6 +105,7 @@ private:
     std::unique_ptr<QLockFile> directoryLock_;
     QTimer timeout_, retry_, heartbeat_, batch_, diskTimer_, captureTimer_, snapshotRecovery_;
     CompanionConnection companion_;
+    OptimizerConnection optimizer_;
     BedrockQuery bedrockQuery_;
     QElapsedTimer onlineSince_;
     std::deque<LogPtr> logs_;

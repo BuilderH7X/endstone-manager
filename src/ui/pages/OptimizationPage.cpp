@@ -1,22 +1,33 @@
 #include "ui/pages/OptimizationPage.hpp"
 #include "ui/pages/WorldPreparation.hpp"
+#include "ipc/OptimizerConnection.hpp"
 #include "monitoring/MonitoringService.hpp"
 #include "content/Configuration.hpp"
-#include <QJsonDocument>
 #include "server/ServerManager.hpp"
 #include "ui/components/Controls.hpp"
+#include "ui/components/WorkspaceKit.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
-#include <QLabel>
+#include <QHeaderView>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QScrollArea>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QTableWidget>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -25,33 +36,591 @@ QString reportValue(const QJsonValue &value, int decimals = 0)
 {
     return value.isDouble() ? QString::number(value.toDouble(), 'f', decimals) : QObject::tr("Unavailable");
 }
+
+QPlainTextEdit *makeReadOnlyLog(const QString &objectName)
+{
+    auto *edit = new QPlainTextEdit;
+    edit->setObjectName(objectName);
+    edit->setReadOnly(true);
+    edit->setMinimumHeight(140);
+    return edit;
 }
+} // namespace
 
 OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &monitor)
     : manager_(manager), monitor_(monitor)
 {
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(26, 20, 26, 20);
-    layout->addWidget(label(tr("Performance Optimization Center"), "heading"));
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(20, 14, 20, 14);
+    root->setSpacing(10);
+
+    // Top bar: title + live IPC / Gate A / Gate B badges
+    auto *top = new QHBoxLayout;
+    top->addWidget(label(tr("Endstone Optimizer v1.2.0 Center"), "heading"));
+    top->addStretch(1);
+    connBadge_ = new StatusBadge(tr("Disconnected"), NoticeTone::Muted);
+    connBadge_->setObjectName("optimizerConnBadge");
+    gateABadge_ = new StatusBadge(tr("Gate A: Unsupported"), NoticeTone::Warning);
+    gateABadge_->setObjectName("optimizerGateABadge");
+    gateBBadge_ = new StatusBadge(tr("Gate B: Open"), NoticeTone::Warning);
+    gateBBadge_->setObjectName("optimizerGateBBadge");
+    top->addWidget(connBadge_);
+    top->addWidget(gateABadge_);
+    top->addWidget(gateBBadge_);
+    root->addLayout(top);
+
     live_ = label({}, "caption");
     live_->setWordWrap(true);
     live_->setTextFormat(Qt::PlainText);
-    layout->addWidget(live_);
-    auto *scopeNote = label(tr("Scope: Endstone Optimizer provides configuration recommendations, add-on source inspection, pack optimization, and experimental Overworld preparation. Config tuning is not a transparent engine accelerator."), "muted");
-    scopeNote->setWordWrap(true);
-    layout->addWidget(scopeNote);
+    root->addWidget(live_);
+
+    ipcStatus_ = label(tr("Optimizer runs independently if Manager IPC is disconnected."), "muted");
+    ipcStatus_->setWordWrap(true);
+    ipcStatus_->setTextFormat(Qt::PlainText);
+    root->addWidget(ipcStatus_);
+
+    // 10-section navigation tabs
+    auto *tabScroll = new QScrollArea;
+    tabScroll->setWidgetResizable(true);
+    tabScroll->setFrameShape(QFrame::NoFrame);
+    tabScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    tabScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    tabScroll->setMaximumHeight(44);
+    tabs_ = new SectionTabs;
+    tabs_->setObjectName("optimizerSectionTabs");
+    tabs_->addTab("overview", tr("Overview"));
+    tabs_->addTab("addons", tr("Add-ons"));
+    tabs_->addTab("workload", tr("Workload"));
+    tabs_->addTab("autotune", tr("Autotuning"));
+    tabs_->addTab("diagnostics", tr("Diagnostics"));
+    tabs_->addTab("workers", tr("Workers"));
+    tabs_->addTab("worldprep", tr("World Prep"));
+    tabs_->addTab("reports", tr("Reports"));
+    tabs_->addTab("capabilities", tr("Capabilities"));
+    tabs_->addTab("config", tr("Config"));
+    tabScroll->setWidget(tabs_);
+    root->addWidget(tabScroll);
+
+    stack_ = new QStackedWidget;
+    stack_->addWidget(buildOverviewTab());      // 0
+    stack_->addWidget(buildAddonsTab());        // 1
+    stack_->addWidget(buildWorkloadTab());      // 2
+    stack_->addWidget(buildAutotuneTab());      // 3
+    stack_->addWidget(buildDiagnosticsTab());   // 4
+    stack_->addWidget(buildWorkersTab());       // 5
+    stack_->addWidget(buildWorldPrepTab());     // 6
+    stack_->addWidget(buildReportsTab());       // 7
+    stack_->addWidget(buildCapabilitiesTab());  // 8
+    stack_->addWidget(buildConfigTab());        // 9
+    root->addWidget(stack_, 1);
+
+    tabs_->currentChanged = [this](const QString &id) { openSection(id); };
+    tabs_->setCurrentId("overview", false);
+
+    status_ = label({}, "caption");
+    status_->setTextFormat(Qt::PlainText);
+    status_->setWordWrap(true);
+    root->addWidget(status_);
+
+    connect(&manager_, &ServerManager::activeChanged, this, [this] {
+        exportTimer_.stop();
+        advisor_ = {};
+        binaryPresent_ = false;
+        report_->clear();
+        status_->clear();
+        bindActiveServer();
+        if (isVisible()) refresh();
+    });
+    connect(&manager_, &ServerManager::activityChanged, this, [this] { if (isVisible()) render(); });
+    connect(&monitor_, &MonitoringService::sampled, this, [this] {
+        if (isVisible()) {
+            const auto *server = manager_.active();
+            const auto *data = server ? monitor_.data(server->definition().id) : nullptr;
+            const auto *sample = data && server->running() && !data->stopped ? data->latest() : nullptr;
+            live_->setText(server ? tr("%1 · live process CPU %2 · working set %3")
+                .arg(server->definition().name, sample ? formatPercent(sample->cpu) : tr("Unavailable"),
+                     sample ? formatBytes(sample->process.workingSet) : tr("Unavailable")) : tr("Select a managed server."));
+        }
+    });
+    exportTimer_.setInterval(400);
+    connect(&exportTimer_, &QTimer::timeout, this, &OptimizationPage::checkExport);
+    bindActiveServer();
+    render();
+}
+
+void OptimizationPage::openSection(const QString &id)
+{
+    static const QStringList order{"overview", "addons", "workload", "autotune", "diagnostics",
+                                   "workers", "worldprep", "reports", "capabilities", "config"};
+    const int idx = order.indexOf(id);
+    if (idx < 0) return;
+    tabs_->setCurrentId(id, false);
+    stack_->setCurrentIndex(idx);
+    if (boundServer_ && boundServer_->optimizer().isConnected()) {
+        if (id == "worldprep") sendIpc("worldprep.areas");
+        if (id == "config") sendIpc("config.get", {}, [this](bool ok, const QString &code, const QJsonObject &payload) {
+            if (ok && configEditor_) configEditor_->setPlainText(QJsonDocument(payload).toJson(QJsonDocument::Indented));
+            else if (configStatus_) configStatus_->setText(tr("Failed loading config: %1").arg(code));
+        });
+    }
+}
+
+QString OptimizationPage::currentSection() const
+{
+    return tabs_ ? tabs_->currentId() : QStringLiteral("overview");
+}
+
+void OptimizationPage::bindActiveServer()
+{
+    if (boundServer_) {
+        disconnect(&boundServer_->optimizer(), nullptr, this, nullptr);
+    }
+    boundServer_ = manager_.active();
+    if (boundServer_) {
+        connect(&boundServer_->optimizer(), &OptimizerConnection::stateChanged, this, [this] { updateFromIpc(); render(); });
+        connect(&boundServer_->optimizer(), &OptimizerConnection::snapshotUpdated, this, [this] { updateFromIpc(); });
+    }
+    updateFromIpc();
+}
+
+void OptimizationPage::sendIpc(const QString &action, const QJsonObject &params,
+                               std::function<void(bool ok, const QString &code, const QJsonObject &payload)> cb)
+{
+    if (!boundServer_ || !boundServer_->optimizer().isConnected()) {
+        status_->setText(tr("Optimizer IPC is not connected. Standalone plugin commands remain available in Console."));
+        if (cb) cb(false, QStringLiteral("disconnected"), {});
+        return;
+    }
+    boundServer_->optimizer().request(action, params, [this, action, cb](bool ok, const QString &code, const QJsonObject &payload) {
+        if (!ok) {
+            status_->setText(tr("%1 rejected (%2): %3").arg(action, code, payload.value("error").toString()));
+        } else {
+            status_->setText(tr("%1 completed (%2)").arg(action, code));
+        }
+        if (cb) cb(ok, code, payload);
+    });
+}
+
+QWidget *OptimizationPage::buildOverviewTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    auto *bar = new QHBoxLayout;
+    auto *refreshIpcBtn = new ActionButton(tr("Refresh live snapshot"), "refresh");
+    auto *retryBtn = new ActionButton(tr("Reconnect IPC"), "refresh");
+    connect(refreshIpcBtn, &QPushButton::clicked, this, [this] {
+        if (boundServer_) boundServer_->optimizer().refreshSnapshot();
+        refresh();
+    });
+    connect(retryBtn, &QPushButton::clicked, this, [this] {
+        if (boundServer_) boundServer_->optimizer().retry();
+    });
+    bar->addWidget(refreshIpcBtn);
+    bar->addWidget(retryBtn);
+    bar->addStretch();
+    lay->addLayout(bar);
+    auto *note = label(tr("Honest Scope: Gate A (proprietary BDS engine threading) is Unsupported. Gate B (durable LevelDB chunk persistence proof) is OPEN (durable_generation_verified: null)."), "muted");
+    note->setWordWrap(true);
+    lay->addWidget(note);
+    overviewText_ = makeReadOnlyLog("optimizerOverviewText");
+    lay->addWidget(overviewText_, 1);
+    return w;
+}
+
+QWidget *OptimizationPage::buildAddonsTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    auto *bar = new QHBoxLayout;
+    addonModeCombo_ = new QComboBox;
+    addonModeCombo_->addItems({"off", "basic", "detailed", "adaptive"});
+    auto *applyMode = new ActionButton(tr("Apply mode"), "configuration");
+    auto *auditBtn = new ActionButton(tr("Run audit"), "search");
+    auto *hotspotsBtn = new ActionButton(tr("Hotspots"), "performance");
+    auto *policiesBtn = new ActionButton(tr("Policies"), "configuration");
+    connect(applyMode, &QPushButton::clicked, this, [this] {
+        sendIpc("addons.set_mode", {{"mode", addonModeCombo_->currentText()}},
+                [this](bool ok, const QString &, const QJsonObject &) { if (ok && boundServer_) boundServer_->optimizer().refreshSnapshot(); });
+    });
+    connect(auditBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("addons.audit", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) addonText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(hotspotsBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("addons.hotspots", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) addonText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(policiesBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("addons.policies", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) addonText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    bar->addWidget(label(tr("Profiling mode:"), "caption"));
+    bar->addWidget(addonModeCombo_);
+    bar->addWidget(applyMode);
+    bar->addWidget(auditBtn);
+    bar->addWidget(hotspotsBtn);
+    bar->addWidget(policiesBtn);
+    bar->addStretch();
+    lay->addLayout(bar);
+    auto *hint = label(tr("Pending scheduler task counts are never misrepresented as measured callback CPU time."), "muted");
+    hint->setWordWrap(true);
+    lay->addWidget(hint);
+    addonTable_ = new QTableWidget(0, 5);
+    addonTable_->setHorizontalHeaderLabels({tr("Add-on"), tr("Category"), tr("Executions"), tr("Median µs"), tr("p95 µs")});
+    addonTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    addonTable_->setMaximumHeight(160);
+    lay->addWidget(addonTable_);
+    addonText_ = makeReadOnlyLog("optimizerAddonText");
+    lay->addWidget(addonText_, 1);
+    return w;
+}
+
+QWidget *OptimizationPage::buildWorkloadTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    auto *bar = new QHBoxLayout;
+    workloadModeCombo_ = new QComboBox;
+    workloadModeCombo_->addItems({"disabled", "monitoring", "advisory", "adaptive"});
+    auto *applyMode = new ActionButton(tr("Set governor mode"), "configuration");
+    auto *hotspotsBtn = new ActionButton(tr("Hotspots"), "performance");
+    auto *incidentsBtn = new ActionButton(tr("Incidents"), "performance");
+    auto *assessBtn = new ActionButton(tr("Full assessment"), "search");
+    connect(applyMode, &QPushButton::clicked, this, [this] {
+        sendIpc("workload.set_mode", {{"mode", workloadModeCombo_->currentText()}});
+    });
+    connect(hotspotsBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("workload.hotspots", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) workloadText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(incidentsBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("workload.incidents", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) workloadText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(assessBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("workload.assess", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) workloadText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    bar->addWidget(label(tr("Entity Governor:"), "caption"));
+    bar->addWidget(workloadModeCombo_);
+    bar->addWidget(applyMode);
+    bar->addWidget(hotspotsBtn);
+    bar->addWidget(incidentsBtn);
+    bar->addWidget(assessBtn);
+    bar->addStretch();
+    lay->addLayout(bar);
+    workloadText_ = makeReadOnlyLog("optimizerWorkloadText");
+    lay->addWidget(workloadText_, 1);
+    return w;
+}
+
+QWidget *OptimizationPage::buildAutotuneTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    auto *bar = new QHBoxLayout;
+    tuneProfileCombo_ = new QComboBox;
+    tuneProfileCombo_->addItems({"conservative", "balanced", "performance", "custom"});
+    tuneModeCombo_ = new QComboBox;
+    tuneModeCombo_->addItems({"disabled", "monitoring", "advisory", "assisted"});
+    auto *planBtn = new ActionButton(tr("Generate & preview plan"), "search");
+    auto *applyBtn = new ActionButton(tr("Apply plan…"), "configuration");
+    auto *rollbackBtn = new ActionButton(tr("Rollback last"), "refresh");
+    auto *historyBtn = new ActionButton(tr("History"), "files");
+    connect(planBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("autotune.set_profile", {{"profile", tuneProfileCombo_->currentText()}}, [this](bool, const QString &, const QJsonObject &) {
+            sendIpc("autotune.plan", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+                if (ok) tuneText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+            });
+        });
+    });
+    connect(applyBtn, &QPushButton::clicked, this, [this] {
+        if (QMessageBox::question(this, tr("Confirm autotuning apply"),
+                tr("Apply the previewed tuning plan to server.properties? Automatic mode is unavailable; gameplay-affecting changes remain blocked unless explicitly enabled in Optimizer config."),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+        sendIpc("autotune.set_mode", {{"mode", tuneModeCombo_->currentText()}}, [this](bool, const QString &, const QJsonObject &) {
+            sendIpc("autotune.apply", {{"confirm", true}}, [this](bool ok, const QString &, const QJsonObject &p) {
+                if (ok) tuneText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+            });
+        });
+    });
+    connect(rollbackBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("autotune.rollback", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) tuneText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(historyBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("autotune.history", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) tuneText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    bar->addWidget(tuneProfileCombo_);
+    bar->addWidget(tuneModeCombo_);
+    bar->addWidget(planBtn);
+    bar->addWidget(applyBtn);
+    bar->addWidget(rollbackBtn);
+    bar->addWidget(historyBtn);
+    bar->addStretch();
+    lay->addLayout(bar);
+    auto *note = label(tr("No automatic gameplay-affecting property changes are applied. Automatic tuning mode fails closed (unsupported on stock BDS)."), "muted");
+    note->setWordWrap(true);
+    lay->addWidget(note);
+    tuneText_ = makeReadOnlyLog("optimizerTuneText");
+    lay->addWidget(tuneText_, 1);
+    return w;
+}
+
+QWidget *OptimizationPage::buildDiagnosticsTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    auto *bar = new QHBoxLayout;
+    auto *procBtn = new ActionButton(tr("Process"), "performance");
+    auto *hwBtn = new ActionButton(tr("Hardware"), "performance");
+    auto *nativeBtn = new ActionButton(tr("Boundary observer"), "search");
+    auto *incBtn = new ActionButton(tr("Incidents"), "performance");
+    connect(procBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("diagnostics.process", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) diagText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(hwBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("diagnostics.hardware", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) diagText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(nativeBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("diagnostics.native", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) diagText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(incBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("diagnostics.incidents", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) diagText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    bar->addWidget(procBtn);
+    bar->addWidget(hwBtn);
+    bar->addWidget(nativeBtn);
+    bar->addWidget(incBtn);
+    bar->addStretch();
+    lay->addLayout(bar);
+    diagText_ = makeReadOnlyLog("optimizerDiagText");
+    lay->addWidget(diagText_, 1);
+    return w;
+}
+
+QWidget *OptimizationPage::buildWorkersTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    workersNotice_ = label(tr("Optimizer-owned internal WorkerPool ONLY (immutable SHA-256 hashing, actor aggregation, async progress writer). NOT Bedrock engine multithreading — Gate A: Unsupported (bedrock_engine_multithreading: false)."), "muted");
+    workersNotice_->setWordWrap(true);
+    lay->addWidget(workersNotice_);
+    auto *bar = new QHBoxLayout;
+    workersToggleBtn_ = new ActionButton(tr("Toggle WorkerPool"), "configuration");
+    auto *refreshWorkers = new ActionButton(tr("Refresh workers"), "refresh");
+    connect(workersToggleBtn_, &QPushButton::clicked, this, [this] {
+        const bool cur = boundServer_ && boundServer_->optimizer().snapshot().value("workers").toObject().value("enabled").toBool(true);
+        sendIpc("workers.set_enabled", {{"enabled", !cur}}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) workersText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(refreshWorkers, &QPushButton::clicked, this, [this] {
+        sendIpc("workers.status", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) workersText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    bar->addWidget(workersToggleBtn_);
+    bar->addWidget(refreshWorkers);
+    bar->addStretch();
+    lay->addLayout(bar);
+    workersText_ = makeReadOnlyLog("optimizerWorkersText");
+    lay->addWidget(workersText_, 1);
+    return w;
+}
+
+QWidget *OptimizationPage::buildWorldPrepTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+
+    auto *head = new QHBoxLayout;
+    wpPersistenceBadge_ = new QLabel(tr("Gate B: OPEN — Loaded chunks observed != durable LevelDB persistence (durable_generation_verified: null)"));
+    wpPersistenceBadge_->setObjectName("worldPrepGateBNotice");
+    wpPersistenceBadge_->setWordWrap(true);
+    head->addWidget(wpPersistenceBadge_, 1);
+    lay->addLayout(head);
+
+    wpStatusLabel_ = label(tr("Status: idle"), "caption");
+    wpStatusLabel_->setWordWrap(true);
+    wpStatusLabel_->setTextFormat(Qt::PlainText);
+    lay->addWidget(wpStatusLabel_);
+
+    // Plan form
+    auto *form = new QFormLayout;
+    auto *row1 = new QHBoxLayout;
+    wpDimCombo_ = new QComboBox;
+    wpDimCombo_->addItems({"overworld", "nether", "the_end"});
+    wpShapeCombo_ = new QComboBox;
+    wpShapeCombo_->addItems({"circle", "square"});
+    wpSeedEdit_ = new QLineEdit;
+    wpSeedEdit_->setPlaceholderText(tr("Exact signed 64-bit world seed"));
+    row1->addWidget(wpDimCombo_);
+    row1->addWidget(wpShapeCombo_);
+    row1->addWidget(wpSeedEdit_, 1);
+    form->addRow(tr("Dimension / Shape / Seed"), row1);
+
+    auto *row2 = new QHBoxLayout;
+    wpCenterX_ = new QSpinBox; wpCenterX_->setRange(-1000000, 1000000);
+    wpCenterZ_ = new QSpinBox; wpCenterZ_->setRange(-1000000, 1000000);
+    wpRadius_ = new QSpinBox; wpRadius_->setRange(0, 100000); wpRadius_->setValue(12);
+    wpCellChunks_ = new QSpinBox; wpCellChunks_->setRange(1, 10); wpCellChunks_->setValue(4);
+    wpEdgeMargin_ = new QSpinBox; wpEdgeMargin_->setRange(0, 4); wpEdgeMargin_->setValue(2);
+    row2->addWidget(label("X:", "caption")); row2->addWidget(wpCenterX_);
+    row2->addWidget(label("Z:", "caption")); row2->addWidget(wpCenterZ_);
+    row2->addWidget(label("R:", "caption")); row2->addWidget(wpRadius_);
+    row2->addWidget(label(tr("Cell:"), "caption")); row2->addWidget(wpCellChunks_);
+    row2->addWidget(label(tr("Margin:"), "caption")); row2->addWidget(wpEdgeMargin_);
+    form->addRow(tr("Center / Radius / Cell"), row2);
+
+    auto *row3 = new QHBoxLayout;
+    wpMaxAreas_ = new QSpinBox; wpMaxAreas_->setRange(1, 10); wpMaxAreas_->setValue(2);
+    wpSettle_ = new QSpinBox; wpSettle_->setRange(0, 30); wpSettle_->setValue(2);
+    wpDiskBudget_ = new QSpinBox; wpDiskBudget_->setRange(16, 65536); wpDiskBudget_->setValue(128);
+    wpTargetMspt_ = new QDoubleSpinBox; wpTargetMspt_->setRange(10.0, 48.0); wpTargetMspt_->setValue(35.0);
+    wpPausePlayers_ = new QCheckBox(tr("Pause when players online")); wpPausePlayers_->setChecked(true);
+    row3->addWidget(label(tr("Slots:"), "caption")); row3->addWidget(wpMaxAreas_);
+    row3->addWidget(label(tr("Settle s:"), "caption")); row3->addWidget(wpSettle_);
+    row3->addWidget(label(tr("Disk MiB:"), "caption")); row3->addWidget(wpDiskBudget_);
+    row3->addWidget(label(tr("Target MSPT:"), "caption")); row3->addWidget(wpTargetMspt_);
+    row3->addWidget(wpPausePlayers_);
+    form->addRow(tr("Safety & Governor"), row3);
+    lay->addLayout(form);
+
+    auto makePlanObj = [this]() -> QJsonObject {
+        bool ok = false;
+        const qint64 seed = wpSeedEdit_->text().trimmed().toLongLong(&ok);
+        const QString world = boundServer_
+            ? readServerProperties(boundServer_->definition().directory).value("level-name") : QString{};
+        if (!ok || world.isEmpty()) return {};
+        return {
+            {"world", world}, {"seed", seed}, {"dimension", wpDimCombo_->currentText()},
+            {"shape", wpShapeCombo_->currentText()}, {"center_chunk_x", wpCenterX_->value()},
+            {"center_chunk_z", wpCenterZ_->value()}, {"radius_chunks", wpRadius_->value()},
+            {"cell_chunks", wpCellChunks_->value()}, {"edge_margin", wpEdgeMargin_->value()},
+            {"max_areas", wpMaxAreas_->value()}, {"settle_seconds", wpSettle_->value()},
+            {"disk_budget_mib", wpDiskBudget_->value()}, {"target_mspt", wpTargetMspt_->value()},
+            {"pause_on_players", wpPausePlayers_->isChecked()},
+        };
+    };
+
+    auto *btns = new QHBoxLayout;
+    auto *previewBtn = new ActionButton(tr("Plan & preview"), "search");
+    wpStartBtn_ = new ActionButton(tr("Start…"), "worlds");
+    wpPauseBtn_ = new ActionButton(tr("Pause"), "configuration");
+    wpResumeBtn_ = new ActionButton(tr("Resume"), "worlds");
+    wpCancelBtn_ = new ActionButton(tr("Cancel"), "delete");
+    wpRecoveryBtn_ = new ActionButton(tr("Recovery"), "refresh");
+    wpRecoveryClearBtn_ = new ActionButton(tr("Clear recovery…"), "delete");
+    auto *histBtn = new ActionButton(tr("History"), "files");
+    connect(previewBtn, &QPushButton::clicked, this, [this, makePlanObj] {
+        const auto plan = makePlanObj();
+        if (plan.isEmpty()) { status_->setText(tr("Enter exact signed 64-bit world seed first.")); return; }
+        sendIpc("worldprep.plan", {{"plan", plan}}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) wpDetailText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(wpStartBtn_, &QPushButton::clicked, this, [this, makePlanObj] {
+        const auto plan = makePlanObj();
+        if (plan.isEmpty()) { status_->setText(tr("Enter exact signed 64-bit world seed first.")); return; }
+        if (QMessageBox::question(this, tr("Confirm world preparation"),
+                tr("Save and start this world-preparation plan on the active disposable/backed-up world? Gate B remains OPEN (loaded chunks observed != durable LevelDB persistence)."),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+        sendIpc("worldprep.save_plan", {{"plan", plan}}, [this](bool ok, const QString &, const QJsonObject &) {
+            if (!ok) return;
+            sendIpc("worldprep.start", {{"confirm", true}}, [this](bool ok2, const QString &, const QJsonObject &p) {
+                if (ok2) wpDetailText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+            });
+        });
+    });
+    connect(wpPauseBtn_, &QPushButton::clicked, this, [this] {
+        sendIpc("worldprep.pause", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) wpDetailText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(wpResumeBtn_, &QPushButton::clicked, this, [this] {
+        sendIpc("worldprep.resume", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) wpDetailText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(wpCancelBtn_, &QPushButton::clicked, this, [this] {
+        sendIpc("worldprep.cancel", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) wpDetailText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(wpRecoveryBtn_, &QPushButton::clicked, this, [this] {
+        sendIpc("worldprep.recovery", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) wpDetailText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(wpRecoveryClearBtn_, &QPushButton::clicked, this, [this] {
+        if (QMessageBox::warning(this, tr("Clear recovery state"),
+                tr("Delete the persisted world-preparation progress file and interrupted marker? Ensure no ticking areas remain."),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+        sendIpc("worldprep.recovery_clear", {{"confirm", true}}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) wpDetailText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    connect(histBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("worldprep.history", {}, [this](bool ok, const QString &, const QJsonObject &p) {
+            if (ok) wpDetailText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+        });
+    });
+    for (auto *b : {previewBtn, wpStartBtn_, wpPauseBtn_, wpResumeBtn_, wpCancelBtn_, wpRecoveryBtn_, wpRecoveryClearBtn_, histBtn})
+        btns->addWidget(b);
+    btns->addStretch();
+    lay->addLayout(btns);
+
+    wpAreasTable_ = new QTableWidget(0, 5);
+    wpAreasTable_->setHorizontalHeaderLabels({tr("Slot"), tr("Cell"), tr("Loaded/Expected"), tr("Stage"), tr("Attempt")});
+    wpAreasTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    wpAreasTable_->setMaximumHeight(120);
+    lay->addWidget(wpAreasTable_);
+
+    wpDetailText_ = makeReadOnlyLog("worldPrepDetailText");
+    lay->addWidget(wpDetailText_, 1);
+
+    wpAttributionLabel_ = label(tr("Chunkize was originally created by ozz (ozorical) — https://github.com/ozorical/Chunkize (MIT License). Independent native C++20 port; no implied endorsement."), "muted");
+    wpAttributionLabel_->setObjectName("chunkizeAttribution");
+    wpAttributionLabel_->setWordWrap(true);
+    lay->addWidget(wpAttributionLabel_);
+    return w;
+}
+
+QWidget *OptimizationPage::buildReportsTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
     auto *actions = new QHBoxLayout;
     refresh_ = new ActionButton(tr("Read saved report"), "refresh");
     export_ = new ActionButton(tr("Export new advisor report"), "files");
-    actions->addWidget(refresh_);
-    actions->addWidget(export_);
     worldPreparation_ = new ActionButton(tr("World preparation…"), "worlds");
-    actions->addWidget(worldPreparation_);
     connect(worldPreparation_, &QPushButton::clicked, this, [this] {
         if (auto *server = manager_.active()) showWorldPreparation(this, *server);
     });
+    actions->addWidget(refresh_);
+    actions->addWidget(export_);
+    actions->addWidget(worldPreparation_);
     actions->addStretch();
-    layout->addLayout(actions);
+    lay->addLayout(actions);
+
     auto *tools = new QHBoxLayout;
     auto *inspect = new ActionButton(tr("Inspect add-on source…"), "search");
     tools->addWidget(inspect);
@@ -79,49 +648,15 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
             QDialog report(this);
             report.setWindowTitle(tr("Add-on Performance Advisor"));
             report.resize(760, 480);
-            auto *layout = new QVBoxLayout(&report);
+            auto *rlay = new QVBoxLayout(&report);
             auto *text = new QPlainTextEdit;
             text->setReadOnly(true);
-            if (result.error.isEmpty()) {
-                auto *intro = label(tr("Review static source findings and verification steps. In-game measurements require a separate profile."), "caption");
-                intro->setWordWrap(true);
-                layout->addWidget(intro);
-                QStringList findings;
-                const auto source = result.data.value("source_findings").toArray();
-                findings << tr("Pack %1 · %2 static findings · %3 entity definition files")
-                    .arg(result.data.value("pack_id").toString().left(64)).arg(source.size())
-                    .arg(result.data.value("entity_definition_files").toInt());
-                for (const auto &key : {"compatibility_notes", "limitations"}) {
-                    for (const auto &note : result.data.value(QLatin1String(key)).toArray())
-                        findings << note.toString().left(400);
-                }
-                for (const auto &entry : source) {
-                    const auto item = entry.toObject();
-                    findings << QString{} << tr("%1, line %2 · %3 observed sites")
-                        .arg(item.value("file").toString().left(300)).arg(item.value("line").toInt())
-                        .arg(item.value("sites_in_file").toInt()) << item.value("excerpt").toString().left(180)
-                        << item.value("suggestion").toString().left(400) << item.value("tradeoff").toString().left(400)
-                        << item.value("verification").toString().left(400);
-                }
-                const auto profile = result.data.value("profile_evidence");
-                if (profile.isArray()) {
-                    findings << QString{} << tr("Matched profiling evidence");
-                    if (profile.toArray().isEmpty()) findings << tr("No profiling rows matched this pack UUID.");
-                    for (const auto &entry : profile.toArray()) {
-                        const auto item = entry.toObject();
-                        findings << tr("%1 confidence · %2 samples · sampled delta %3 µs")
-                            .arg(item.value("confidence").toString().left(40), reportValue(item.value("samples")),
-                                 reportValue(item.value("sampled_delta_us"), 2));
-                    }
-                }
-                text->setPlainText(findings.join('\n'));
-            } else {
-                text->setPlainText(result.error);
-            }
-            layout->addWidget(text);
+            text->setPlainText(result.error.isEmpty()
+                ? QJsonDocument(result.data).toJson(QJsonDocument::Indented) : result.error);
+            rlay->addWidget(text);
             auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
             connect(buttons, &QDialogButtonBox::rejected, &report, &QDialog::reject);
-            layout->addWidget(buttons);
+            rlay->addWidget(buttons);
             report.exec();
         });
         worker->setFuture(QtConcurrent::run([path, profile] { return inspectOptimizerPack(path, profile); }));
@@ -135,11 +670,11 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     tools->addWidget(compare);
     connect(compare, &QPushButton::clicked, this, [this, compare] { compareReports(compare); });
     tools->addStretch();
-    layout->addLayout(tools);
-    report_ = new QPlainTextEdit;
-    report_->setObjectName("optimizationAdvisorReport");
-    report_->setReadOnly(true);
-    layout->addWidget(report_, 1);
+    lay->addLayout(tools);
+
+    report_ = makeReadOnlyLog("optimizationAdvisorReport");
+    lay->addWidget(report_, 1);
+
     auto *review = new QHBoxLayout;
     apply_ = new ActionButton(tr("Apply reviewed tuning…"), "configuration");
     profile_ = new QComboBox;
@@ -152,37 +687,144 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
     review->addStretch();
     review->addWidget(profile_);
     review->addWidget(profileApply_);
-    layout->addLayout(review);
-    status_ = label({}, "caption");
-    status_->setTextFormat(Qt::PlainText);
-    status_->setWordWrap(true);
-    layout->addWidget(status_);
+    lay->addLayout(review);
+
     connect(refresh_, &QPushButton::clicked, this, &OptimizationPage::refresh);
     connect(export_, &QPushButton::clicked, this, &OptimizationPage::exportAdvisor);
     connect(apply_, &QPushButton::clicked, this, [this] { applyPlan(false); });
     connect(profileApply_, &QPushButton::clicked, this, [this] { applyPlan(true); });
-    connect(&manager_, &ServerManager::activeChanged, this, [this] {
-        exportTimer_.stop();
-        advisor_ = {};
-        binaryPresent_ = false;
-        report_->clear();
-        status_->clear();
-        if (isVisible()) refresh();
+    return w;
+}
+
+QWidget *OptimizationPage::buildCapabilitiesTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    capsTable_ = new QTableWidget(0, 6);
+    capsTable_->setHorizontalHeaderLabels({tr("Capability"), tr("State"), tr("Detected"), tr("Supported"), tr("Validated"), tr("Enabled")});
+    capsTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    lay->addWidget(capsTable_, 1);
+    evidenceLabel_ = label(tr("Runtime validation summary:\n"
+                              "• Endstone 0.11.17 / BDS 1.26.70.3: Live validated (including Live User-Participated Player Join/Leave)\n"
+                              "• Endstone 0.11.18: Build + CTest validated (no live 0.11.18 BDS soak yet)\n"
+                              "• Windows x64: CI build & tests passed (Windows ASan not run)\n"
+                              "• Linux x86-64: CI build, tests & ASan+UBSan passed (Linux TSan not run)\n"
+                              "• Gate A (BDS engine threading): Unsupported · Gate B (durable LevelDB chunk proof): OPEN"), "muted");
+    evidenceLabel_->setWordWrap(true);
+    lay->addWidget(evidenceLabel_);
+    return w;
+}
+
+QWidget *OptimizationPage::buildConfigTab()
+{
+    auto *w = new QWidget;
+    auto *lay = new QVBoxLayout(w);
+    auto *bar = new QHBoxLayout;
+    auto *loadBtn = new ActionButton(tr("Load from Optimizer"), "refresh");
+    auto *validateBtn = new ActionButton(tr("Validate"), "search");
+    auto *saveBtn = new ActionButton(tr("Apply config…"), "configuration");
+    connect(loadBtn, &QPushButton::clicked, this, [this] {
+        sendIpc("config.get", {}, [this](bool ok, const QString &code, const QJsonObject &p) {
+            if (ok) {
+                configEditor_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
+                configStatus_->setText(tr("Loaded authoritative Optimizer config.json."));
+            } else configStatus_->setText(tr("Load failed: %1").arg(code));
+        });
     });
-    connect(&manager_, &ServerManager::activityChanged, this, [this] { if (isVisible()) render(); });
-    connect(&monitor_, &MonitoringService::sampled, this, [this] {
-        if (isVisible()) {
-            const auto *server = manager_.active();
-            const auto *data = server ? monitor_.data(server->definition().id) : nullptr;
-            const auto *sample = data && server->running() && !data->stopped ? data->latest() : nullptr;
-            live_->setText(server ? tr("%1 · live process CPU %2 · working set %3")
-                .arg(server->definition().name, sample ? formatPercent(sample->cpu) : tr("Unavailable"),
-                     sample ? formatBytes(sample->process.workingSet) : tr("Unavailable")) : tr("Select a managed server."));
-        }
+    connect(validateBtn, &QPushButton::clicked, this, [this] {
+        const auto doc = QJsonDocument::fromJson(configEditor_->toPlainText().toUtf8());
+        if (!doc.isObject()) { configStatus_->setText(tr("Invalid JSON object.")); return; }
+        sendIpc("config.validate", {{"config", doc.object()}}, [this](bool ok, const QString &code, const QJsonObject &p) {
+            configStatus_->setText(ok ? tr("Configuration valid.") : tr("Invalid (%1): %2").arg(code, p.value("error").toString()));
+        });
     });
-    exportTimer_.setInterval(400);
-    connect(&exportTimer_, &QTimer::timeout, this, &OptimizationPage::checkExport);
-    render();
+    connect(saveBtn, &QPushButton::clicked, this, [this] {
+        const auto doc = QJsonDocument::fromJson(configEditor_->toPlainText().toUtf8());
+        if (!doc.isObject()) { configStatus_->setText(tr("Invalid JSON object.")); return; }
+        if (QMessageBox::question(this, tr("Apply Optimizer configuration"),
+                tr("Validate, atomically write, and reload Optimizer config.json? Unknown fields are preserved."),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+        sendIpc("config.apply", {{"confirm", true}, {"config", doc.object()}}, [this](bool ok, const QString &code, const QJsonObject &p) {
+            configStatus_->setText(ok ? tr("Configuration applied and reloaded.") : tr("Apply failed (%1): %2").arg(code, p.value("error").toString()));
+        });
+    });
+    bar->addWidget(loadBtn);
+    bar->addWidget(validateBtn);
+    bar->addWidget(saveBtn);
+    bar->addStretch();
+    lay->addLayout(bar);
+    configEditor_ = new QPlainTextEdit;
+    configEditor_->setObjectName("optimizerConfigEditor");
+    lay->addWidget(configEditor_, 1);
+    configStatus_ = label({}, "caption");
+    configStatus_->setWordWrap(true);
+    lay->addWidget(configStatus_);
+    return w;
+}
+
+void OptimizationPage::updateFromIpc()
+{
+    if (!boundServer_) {
+        connBadge_->setBadge(tr("No server"), NoticeTone::Muted);
+        ipcStatus_->setText(tr("Select an Endstone server."));
+        return;
+    }
+    const auto &ipc = boundServer_->optimizer();
+    const bool ok = ipc.isConnected();
+    connBadge_->setBadge(ok ? tr("IPC Connected") : tr("IPC Offline"),
+                         ok ? NoticeTone::Accent : (ipc.state() == OptimizerConnection::State::AuthenticationFailed ? NoticeTone::Error : NoticeTone::Muted));
+    ipcStatus_->setText(ipc.statusText());
+    const auto snap = ipc.snapshot();
+    if (snap.isEmpty()) return;
+
+    overviewText_->setPlainText(QJsonDocument(snap).toJson(QJsonDocument::Indented));
+
+    // Add-on table
+    const auto addonObj = snap.value("addons").toObject();
+    const auto summaries = addonObj.value("profiler").toObject().value("summaries").toArray();
+    addonTable_->setRowCount(summaries.size());
+    for (int i = 0; i < summaries.size(); ++i) {
+        const auto s = summaries[i].toObject();
+        addonTable_->setItem(i, 0, new QTableWidgetItem(s.value("addon_id").toString()));
+        addonTable_->setItem(i, 1, new QTableWidgetItem(s.value("category").toString()));
+        addonTable_->setItem(i, 2, new QTableWidgetItem(QString::number(s.value("executions").toInteger())));
+        addonTable_->setItem(i, 3, new QTableWidgetItem(reportValue(s.value("median_us"), 2)));
+        addonTable_->setItem(i, 4, new QTableWidgetItem(reportValue(s.value("p95_us"), 2)));
+    }
+    if (addonText_->toPlainText().isEmpty())
+        addonText_->setPlainText(QJsonDocument(addonObj).toJson(QJsonDocument::Indented));
+    if (workloadText_->toPlainText().isEmpty())
+        workloadText_->setPlainText(QJsonDocument(snap.value("workload").toObject()).toJson(QJsonDocument::Indented));
+    if (tuneText_->toPlainText().isEmpty())
+        tuneText_->setPlainText(QJsonDocument(snap.value("autotuning").toObject()).toJson(QJsonDocument::Indented));
+    if (diagText_->toPlainText().isEmpty())
+        diagText_->setPlainText(QJsonDocument(snap.value("native_diagnostics").toObject()).toJson(QJsonDocument::Indented));
+    workersText_->setPlainText(QJsonDocument(snap.value("workers").toObject()).toJson(QJsonDocument::Indented));
+
+    // World Preparation live status
+    const auto wp = snap.value("world_preparation").toObject();
+    const QString wpAsyncErr = wp.value("last_async_error").isString()
+        ? tr(" · async error: %1").arg(wp.value("last_async_error").toString()) : QString{};
+    wpStatusLabel_->setText(tr("State: %1 · Pause: %2 (manual=%3) · Observed: %4/%5 (%6/%7 cells) · Slots: %8 · Retries: %9 · Stage: %10%11")
+        .arg(wp.value("state").toString("idle"), wp.value("pause_reason").toString("none"))
+        .arg(wp.value("user_paused").toBool() ? tr("yes") : tr("no"))
+        .arg(wp.value("loaded_targets_observed").toInteger()).arg(wp.value("targets").toInteger())
+        .arg(wp.value("completed_cells").toInteger()).arg(wp.value("total_cells").toInteger())
+        .arg(wp.value("active_slots").toInteger()).arg(wp.value("retry_queue").toInteger())
+        .arg(wp.value("persistence_stage").toString("planned"), wpAsyncErr));
+
+    // Capabilities table
+    const auto caps = snap.value("capabilities").toObject().value("capabilities").toArray();
+    capsTable_->setRowCount(caps.size());
+    for (int i = 0; i < caps.size(); ++i) {
+        const auto c = caps[i].toObject();
+        capsTable_->setItem(i, 0, new QTableWidgetItem(c.value("id").toString()));
+        capsTable_->setItem(i, 1, new QTableWidgetItem(c.value("state").toString()));
+        capsTable_->setItem(i, 2, new QTableWidgetItem(c.value("detected").toBool() ? "yes" : "no"));
+        capsTable_->setItem(i, 3, new QTableWidgetItem(c.value("supported").toBool() ? "yes" : "no"));
+        capsTable_->setItem(i, 4, new QTableWidgetItem(c.value("validated").toBool() ? "yes" : "no"));
+        capsTable_->setItem(i, 5, new QTableWidgetItem(c.value("enabled").toBool() ? "yes" : "no"));
+    }
 }
 
 void OptimizationPage::compareReports(ActionButton *button)
@@ -201,29 +843,10 @@ void OptimizationPage::compareReports(ActionButton *button)
         button->setText(tr("Compare advisor reports…"));
         button->setEnabled(true);
         if (!isVisible()) return;
-        QStringList lines;
-        if (!result.error.isEmpty()) {
-            lines << result.error;
-        } else if (!result.data.value("metadata_match").toBool()) {
-            lines << tr("The Toolkit found different report conditions or insufficient observations.");
-            for (const auto &entry : result.data.value("differences").toArray())
-                lines << entry.toString().left(80).replace('_', ' ');
-        } else {
-            const auto metrics = result.data.value("metrics").toObject();
-            const QMap<QString, QString> names{{"sampled_mspt_mean", tr("Sampled MSPT")},
-                {"working_set_bytes", tr("Working set (bytes)")}, {"private_commit_bytes", tr("Private commit (bytes)")},
-                {"optimizer_callback_mean_us", tr("Mean Optimizer callback (µs)")}};
-            lines << tr("Compare equivalent workloads, worlds and pack versions before drawing a conclusion.");
-            for (auto it = names.constBegin(); it != names.constEnd(); ++it) {
-                const auto row = metrics.value(it.key()).toObject();
-                lines << tr("%1 · baseline %2 · current %3 · change %4")
-                    .arg(it.value(), reportValue(row.value("baseline"), 2), reportValue(row.value("current"), 2),
-                         reportValue(row.value("delta"), 2));
-                if (row.value("review").toBool()) lines << tr("Review this change against an equivalent workload.");
-            }
-        }
         QMessageBox dialog(result.error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
-            tr("Advisor report comparison"), lines.join('\n'), QMessageBox::Ok, this);
+            tr("Advisor report comparison"),
+            result.error.isEmpty() ? QJsonDocument(result.data).toJson(QJsonDocument::Indented) : result.error,
+            QMessageBox::Ok, this);
         dialog.setTextFormat(Qt::PlainText);
         dialog.exec();
     });
@@ -243,38 +866,22 @@ void OptimizationPage::bakePacks(ActionButton *button)
     const auto output = QFileDialog::getSaveFileName(this, tr("Name a new output workspace"), {}, {},
         nullptr, QFileDialog::DontConfirmOverwrite);
     if (output.isEmpty()) return;
-    QMessageBox review(QMessageBox::Question, tr("Review pack optimization"),
-        tr("Build BRARCHIVE copies from %1 in %2?\n\nThe Toolkit verifies the selected Bedrock executable and the original pack hashes. Clients need Bedrock 1.26.40 or newer. Validate the output on an isolated server before installing it.")
-            .arg(QDir::toNativeSeparators(input), QDir::toNativeSeparators(output)),
-        QMessageBox::Yes | QMessageBox::Cancel, this);
-    review.setTextFormat(Qt::PlainText);
-    review.setDefaultButton(QMessageBox::Cancel);
-    if (review.exec() != QMessageBox::Yes) return;
+    if (QMessageBox::question(this, tr("Review pack optimization"),
+            tr("Build BRARCHIVE copies from %1 in %2?").arg(QDir::toNativeSeparators(input), QDir::toNativeSeparators(output)),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
     button->setEnabled(false);
     button->setText(tr("Optimizing packs…"));
     auto *worker = new QFutureWatcher<OptimizerToolkitReport>(this);
-    connect(worker, &QFutureWatcher<OptimizerToolkitReport>::finished, this, [this, worker, button, output] {
+    connect(worker, &QFutureWatcher<OptimizerToolkitReport>::finished, this, [this, worker, button] {
         const auto result = worker->result();
         worker->deleteLater();
         button->setEnabled(true);
         button->setText(tr("Optimize loose packs…"));
         if (!isVisible()) return;
-        auto message = result.error;
-        if (message.isEmpty()) {
-            const auto original = result.data.value("original_files").toObject();
-            const auto baked = result.data.value("optimized_files").toObject();
-            const auto bytes = [](const QJsonObject &files) {
-                quint64 total = 0;
-                for (const auto &file : files) total += qMax<qint64>(0, file.toObject().value("bytes").toInteger());
-                return total;
-            };
-            message = tr("Original: %1 files · %2\nOutput: %3 files · %4\n\nVerified output: %5\nHash inventory: %6\n\nReview and validate these copies before installing.")
-                .arg(original.size()).arg(formatBytes(bytes(original))).arg(baked.size()).arg(formatBytes(bytes(baked)))
-                .arg(QDir::toNativeSeparators(QDir(output).filePath("output")),
-                     QDir::toNativeSeparators(QDir(output).filePath("result.json")));
-        }
         QMessageBox summary(result.error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
-            tr("Pack optimization"), message, QMessageBox::Ok, this);
+            tr("Pack optimization"),
+            result.error.isEmpty() ? QJsonDocument(result.data).toJson(QJsonDocument::Indented) : result.error,
+            QMessageBox::Ok, this);
         summary.setTextFormat(Qt::PlainText);
         summary.exec();
     });
@@ -311,51 +918,10 @@ void OptimizationPage::refresh()
         }
         if (!exportTimer_.isActive())
             status_->setText(advisor_.file.isEmpty() ? tr("No verified local advisor export is available.")
-                                                    : tr("Saved report from %1").arg(advisor_.modified.toLocalTime().toString("yyyy-MM-dd HH:mm:ss")));
+                                                     : tr("Saved report from %1").arg(advisor_.modified.toLocalTime().toString("yyyy-MM-dd HH:mm:ss")));
         QStringList details;
         if (!advisor_.data.isEmpty()) {
-            const auto advisor = advisor_.data.value("advisor").toObject();
-            const auto evidence = advisor.value("evidence").toObject();
-            const auto optimization = advisor_.data.value("optimization").toObject();
-            const auto parallel = optimization.value("parallel").toObject();
-            const auto topology = evidence.value("topology").toObject();
-            details << tr("Optimizer %1 · profile %2 · %3").arg(advisor_.data.value("plugin").toString().left(32),
-                advisor_.data.value("profile").toString().left(32), advisor.value("state").toString().left(48));
-            details << tr("Sampled TPS %1 · sampled MSPT %2").arg(reportValue(evidence.value("sampled_tps_mean"), 2),
-                reportValue(evidence.value("sampled_mspt_mean"), 3));
-            details << tr("Observed bottleneck: %1").arg(advisor.value("bottleneck").toString(tr("Unavailable")).left(64));
-            details << tr("\nCPU topology and worker evidence");
-            details << tr("Process CPU (% of one logical core) %1 · main-thread CPU %2")
-                .arg(reportValue(evidence.value("process_cpu_percent_one_core"), 2), reportValue(evidence.value("main_thread_cpu"), 2));
-            details << tr("OS physical cores %1 · logical processors %2 · processor groups %3 · NUMA nodes %4")
-                .arg(reportValue(topology.value("os_physical")), reportValue(topology.value("os_online_logical")),
-                     reportValue(topology.value("processor_groups")), reportValue(topology.value("numa_nodes")));
-            details << tr("Startup affinity · physical cores %1 · logical processors %2 · efficiency classes %3")
-                .arg(reportValue(topology.value("startup_affinity_physical")), reportValue(topology.value("startup_affinity_logical")),
-                     reportValue(topology.value("efficiency_classes")));
-            details << tr("Stock BDS worker activity %1 · engine worker budget %2")
-                .arg(reportValue(evidence.value("worker_activity"), 2), reportValue(parallel.value("engine_worker_budget")));
-            details << tr("Reported working-set bytes %1 · private commit bytes %2")
-                .arg(reportValue(evidence.value("working_set_bytes")), reportValue(evidence.value("private_commit_bytes")));
-            details << tr("Active engine modules %1 · Optimizer-created workers %2")
-                .arg(reportValue(optimization.value("active_engine_modules")), reportValue(parallel.value("optimizer_workers")));
-            const auto nativeHooks = optimization.value("native_hook_conflicts").toObject();
-            details << tr("Native hook targets owned by Optimizer: %1").arg(reportValue(nativeHooks.value("owned_targets")));
-            if (nativeHooks.value("third_party_detection").isNull() || !nativeHooks.contains("third_party_detection"))
-                details << tr("Third-party hook overlap has no verified result.");
-            const auto findings = advisor.value("findings").toArray();
-            for (qsizetype i = 0; i < qMin<qsizetype>(8, findings.size()); ++i) {
-                const auto item = findings.at(i).toObject();
-                details << tr("%1 · %2").arg(item.value("recommendation").toString().left(320),
-                                             item.value("confidence").toString().left(80));
-            }
-            const auto changes = advisor_.data.value("tuning").toObject().value("recommendations").toArray();
-            for (qsizetype i = 0; i < qMin<qsizetype>(changes.size(), 3); ++i) {
-                const auto item = changes.at(i).toObject();
-                details << tr("\n%1 · %2 → %3").arg(item.value("property").toString().left(60),
-                    reportValue(item.value("original")), reportValue(item.value("proposed")))
-                    << item.value("reason").toString().left(280) << item.value("tradeoff").toString().left(280);
-            }
+            details << QJsonDocument(advisor_.data).toJson(QJsonDocument::Indented);
         } else if (now && !result.leviInventory.isEmpty()) {
             details << result.leviInventory;
         } else {
@@ -387,7 +953,9 @@ void OptimizationPage::render()
         ? tr("World preparation controls…") : tr("World preparation plan…"));
     profile_->setEnabled(offline);
     profileApply_->setEnabled(offline);
-    apply_->setEnabled(offline && advisor_.data.value("plugin").toString() == "1.0.0"
+    apply_->setEnabled(offline && (advisor_.data.value("plugin").toString() == "1.0.0"
+        || advisor_.data.value("plugin").toString() == "1.1.0"
+        || advisor_.data.value("plugin").toString() == "1.2.0")
         && !advisor_.data.value("tuning").toObject().value("recommendations").toArray().isEmpty());
 }
 

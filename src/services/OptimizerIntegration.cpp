@@ -61,7 +61,7 @@ OptimizerAdvisorExport lastAdvisor(const QString &root)
         const auto data = QJsonDocument::fromJson(content::boundedRead(file.absoluteFilePath(), 1024 * 1024)).object();
         const auto reportVersion = data.value("plugin").toString();
         if (data.value("schema_version").toInt() != 1 || data.value("kind").toString() != "advisor"
-            || (reportVersion != version && reportVersion != "1.0.0" && reportVersion != "0.9.0")
+            || (reportVersion != "1.2.0" && reportVersion != version && reportVersion != "1.0.0" && reportVersion != "0.9.0")
             || (data.value("endstone").toString() != "0.11.17" && data.value("endstone").toString() != "0.11.18")
             || !data.value("advisor").isObject()) continue;
         report = {file.absoluteFilePath(), file.lastModified(), data};
@@ -263,7 +263,7 @@ QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvi
     const QString reportBedrock = report.data.value("bedrock").toString();
     if (!compatible(server) || report.data.value("schema_version").toInt() != 1
         || report.data.value("kind").toString() != "advisor"
-        || (reportVer != version && reportVer != "1.0.0")
+        || (reportVer != "1.2.0" && reportVer != version && reportVer != "1.0.0")
         || (reportEndstone != "0.11.17" && reportEndstone != "0.11.18")
         || (reportBedrock != "26.70" && reportBedrock != "1.26.70.3"
             && reportBedrock != "26.71" && reportBedrock != "1.26.71.1"))
@@ -344,8 +344,21 @@ QString optimizerSummary(ServerProcess &server)
     const auto &definition = server.definition();
     const bool installed = optimizerBinaryPresent(definition);
     QStringList lines{installed ? QStringLiteral("Native Optimizer file present") : QStringLiteral("Optimizer file absent"),
-                      compatible(definition) ? QStringLiteral("Configured runtime matches Optimizer %1").arg(version)
-                                             : QStringLiteral("Configured runtime differs from Optimizer %1 requirements").arg(version)};
+                      compatible(definition) ? QStringLiteral("Configured runtime matches Optimizer v1.2.0 / v%1").arg(version)
+                                             : QStringLiteral("Configured runtime differs from Optimizer v1.2.0 / v%1 requirements").arg(version)};
+    if (server.optimizer().isConnected()) {
+        lines << QStringLiteral("IPC connected · Optimizer v%1 (protocol v%2)")
+                     .arg(server.optimizer().optimizerVersion())
+                     .arg(server.optimizer().protocolVersion());
+        const auto snap = server.optimizer().snapshot();
+        if (!snap.isEmpty()) {
+            const auto wp = snap.value("world_preparation").toObject();
+            lines << QStringLiteral("Gate A: %1 · Gate B: %2 · World Prep: %3")
+                         .arg(snap.value("gate_a_status").toString("unsupported"),
+                              snap.value("gate_b_status").toString("open"),
+                              wp.value("state").toString("idle"));
+        }
+    }
     for (const auto &value : server.companion().plugins()) {
         const auto plugin = value.toObject();
         if (plugin.value("name").toString().compare("Optimizer", Qt::CaseInsensitive) == 0) {
