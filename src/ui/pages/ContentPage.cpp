@@ -245,7 +245,7 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, content::ContentInv
     layout->setContentsMargins(4, 6, 4, 10);
     layout->setSpacing(8);
 
-    // Compact inline header row (avoids duplicating the outer Content heading + tab label).
+    // Compact inline header row with view controls on the right
     auto *headerRow = new QHBoxLayout;
     headerRow->setSpacing(10);
     heading_ = label(packs ? tr("Add-ons") : tr("Plugins & Mods"), "section", catalogView_);
@@ -253,6 +253,17 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, content::ContentInv
     status_->setWordWrap(true);
     headerRow->addWidget(heading_);
     headerRow->addWidget(status_, 1);
+
+    bulkModeCheck_ = new QCheckBox(tr("Select multiple"), catalogView_);
+    bulkModeCheck_->setObjectName(packs ? "addonsBulkCheck" : "pluginsBulkCheck");
+    connect(bulkModeCheck_, &QCheckBox::toggled, this, [this](bool on) {
+        bulkMode_ = on;
+        selectedBulkIds_.clear();
+        bulkBar_->setVisible(on);
+        applyFiltersAndRender();
+    });
+    headerRow->addWidget(bulkModeCheck_);
+
     viewModeBtn_ = new QPushButton(tr("Compact table"), catalogView_);
     viewModeBtn_->setObjectName(packs ? "addonsViewModeButton" : "pluginsViewModeButton");
     viewModeBtn_->setCheckable(true);
@@ -265,7 +276,103 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, content::ContentInv
     countsSummary_->setVisible(packs);
     layout->addWidget(countsSummary_);
 
-    // Action toolbar
+    // Row 1: Search & Filters
+    searchEdit_ = new QLineEdit;
+    searchEdit_->setObjectName(packs ? "addonsSearchInput" : "pluginsSearchInput");
+    searchEdit_->setPlaceholderText(packs ? tr("Search add-ons, UUIDs, scripts…") : tr("Search plugins or mods, authors, files…"));
+    searchEdit_->setAccessibleName(searchEdit_->placeholderText());
+    searchEdit_->setClearButtonEnabled(true);
+    searchEdit_->setMinimumHeight(32);
+
+    world_ = new QComboBox(catalogView_);
+    world_->setObjectName("addonsWorldSelector");
+    world_->setAccessibleName(tr("World"));
+    filter_ = new QComboBox(catalogView_);
+    filter_->setObjectName(packs ? "addonsStateFilter" : "pluginsStateFilter");
+    if (packs)
+        filter_->addItems({tr("All user & custom"), tr("Active in world"), tr("Inactive in world"), tr("With scripts")});
+    else
+        filter_->addItems({tr("All states"), tr("Enabled"), tr("Loaded at runtime"), tr("Disabled"), tr("Updates available")});
+
+    originFilter_ = new QComboBox(catalogView_);
+    originFilter_->setObjectName("addonsOriginFilter");
+    originFilter_->addItems({tr("All origins"), tr("Marketplace"), tr("Manager"), tr("Manual"), tr("World-local"), tr("Unverified"), tr("Invalid / Conflicting")});
+
+    kind_ = new QComboBox(catalogView_);
+    kind_->setObjectName("addonsKindFilter");
+    kind_->addItems({tr("All types"), tr("Behavior"), tr("Resource"), tr("Combined BP+RP")});
+
+    compatibility_ = new QComboBox(catalogView_);
+    compatibility_->setObjectName(packs ? "addonsCompatFilter" : "pluginsCompatFilter");
+    if (packs)
+        compatibility_->addItems({tr("All checks"), tr("Checks Passed"), tr("Compatible with Warnings"),
+                                  tr("Requires Experimental"), tr("Missing Dependency"),
+                                  tr("Potential Conflict"), tr("Incompatible"), tr("Unsupported"), tr("Unknown")});
+    else
+        compatibility_->addItems({tr("All checks"), tr("Compatible / Verified"), tr("Issues or warnings"), tr("Protected")});
+
+    sortCombo_ = new QComboBox(catalogView_);
+    sortCombo_->setObjectName(packs ? "addonsSortCombo" : "pluginsSortCombo");
+    sortCombo_->addItems({tr("Sort: Name"), tr("Sort: Status"), tr("Sort: Version"), tr("Sort: Size"), tr("Sort: Installed")});
+
+    resetFiltersBtn_ = new QPushButton(tr("Reset"), catalogView_);
+    resetFiltersBtn_->setObjectName(packs ? "addonsResetFilters" : "pluginsResetFilters");
+    resetFiltersBtn_->setMinimumHeight(30);
+    connect(resetFiltersBtn_, &QPushButton::clicked, this, [this] {
+        searchEdit_->clear();
+        filter_->setCurrentIndex(0);
+        originFilter_->setCurrentIndex(0);
+        kind_->setCurrentIndex(0);
+        compatibility_->setCurrentIndex(0);
+        sortCombo_->setCurrentIndex(0);
+        if (packs_) showBuiltinCheck_->setChecked(false);
+        currentPage_ = 0;
+        applyFiltersAndRender();
+    });
+
+    auto *filterRow = new QHBoxLayout;
+    filterRow->setSpacing(6);
+    filterRow->addWidget(searchEdit_, 1);
+    if (packs) {
+        for (auto *c : {filter_, compatibility_, sortCombo_}) {
+            filterRow->addWidget(c);
+            connect(c, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+        }
+        filterRow->addWidget(resetFiltersBtn_);
+        layout->addLayout(filterRow);
+
+        auto *packFilterRow = new QHBoxLayout;
+        packFilterRow->setSpacing(6);
+        for (auto *c : {world_, originFilter_, kind_}) {
+            c->setVisible(true);
+            packFilterRow->addWidget(c);
+            connect(c, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+        }
+        showBuiltinCheck_ = new QCheckBox(tr("Show built-in Minecraft packs"), catalogView_);
+        showBuiltinCheck_->setObjectName("showBuiltinPacksCheck");
+        connect(showBuiltinCheck_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+        packFilterRow->addWidget(showBuiltinCheck_);
+        packFilterRow->addStretch();
+        layout->addLayout(packFilterRow);
+    } else {
+        for (auto *c : {world_, originFilter_, kind_}) {
+            c->setVisible(false);
+            connect(c, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+        }
+        for (auto *c : {filter_, compatibility_, sortCombo_}) {
+            filterRow->addWidget(c);
+            connect(c, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+        }
+        filterRow->addWidget(resetFiltersBtn_);
+        layout->addLayout(filterRow);
+
+        showBuiltinCheck_ = new QCheckBox(tr("Show built-in Minecraft packs"), catalogView_);
+        showBuiltinCheck_->setObjectName("showBuiltinPacksCheck");
+        showBuiltinCheck_->setVisible(false);
+        connect(showBuiltinCheck_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
+    }
+
+    // Row 2: Action buttons left | Select multiple + Compact table right
     auto *toolbar = new QHBoxLayout;
     toolbar->setSpacing(6);
     const auto addToolbarBtn = [&](QHBoxLayout *row, const QString &title, const QString &icon, const QString &objName, auto action) {
@@ -309,95 +416,6 @@ ContentPage::ContentPage(ServerManager &manager, bool packs, content::ContentInv
     if (!packs) endstoneActions_.append(rollbackAction);
     toolbar->addStretch();
     layout->addLayout(toolbar);
-
-    searchEdit_ = new QLineEdit;
-    searchEdit_->setObjectName(packs ? "addonsSearchInput" : "pluginsSearchInput");
-    searchEdit_->setPlaceholderText(packs ? tr("Search add-ons, UUIDs, scripts…") : tr("Search plugins or mods, authors, files…"));
-    searchEdit_->setAccessibleName(searchEdit_->placeholderText());
-    searchEdit_->setClearButtonEnabled(true);
-
-    // Search row (full width) + Filter dropdowns row
-    layout->addWidget(searchEdit_);
-    auto *selectors = new QHBoxLayout;
-    selectors->setSpacing(6);
-
-    world_ = new QComboBox(catalogView_);
-    world_->setObjectName("addonsWorldSelector");
-    world_->setAccessibleName(tr("World"));
-    filter_ = new QComboBox(catalogView_);
-    filter_->setObjectName(packs ? "addonsStateFilter" : "pluginsStateFilter");
-    if (packs)
-        filter_->addItems({tr("All user & custom"), tr("Active in world"), tr("Inactive in world"), tr("With scripts")});
-    else
-        filter_->addItems({tr("All states"), tr("Enabled"), tr("Loaded at runtime"), tr("Disabled"), tr("Updates available")});
-
-    originFilter_ = new QComboBox(catalogView_);
-    originFilter_->setObjectName("addonsOriginFilter");
-    originFilter_->addItems({tr("All origins"), tr("Marketplace"), tr("Manager"), tr("Manual"), tr("World-local"), tr("Unverified"), tr("Invalid / Conflicting")});
-
-    kind_ = new QComboBox(catalogView_);
-    kind_->setObjectName("addonsKindFilter");
-    kind_->addItems({tr("All types"), tr("Behavior"), tr("Resource"), tr("Combined BP+RP")});
-
-    compatibility_ = new QComboBox(catalogView_);
-    compatibility_->setObjectName(packs ? "addonsCompatFilter" : "pluginsCompatFilter");
-    if (packs)
-        compatibility_->addItems({tr("All checks"), tr("Checks Passed"), tr("Compatible with Warnings"),
-                                  tr("Requires Experimental"), tr("Missing Dependency"),
-                                  tr("Potential Conflict"), tr("Incompatible"), tr("Unsupported"), tr("Unknown")});
-    else
-        compatibility_->addItems({tr("All checks"), tr("Compatible / Verified"), tr("Issues or warnings"), tr("Protected")});
-
-    sortCombo_ = new QComboBox(catalogView_);
-    sortCombo_->setObjectName(packs ? "addonsSortCombo" : "pluginsSortCombo");
-    sortCombo_->addItems({tr("Sort: Name"), tr("Sort: Status"), tr("Sort: Version"), tr("Sort: Size"), tr("Sort: Installed")});
-
-    for (auto *c : {world_, originFilter_, kind_}) {
-        c->setVisible(packs);
-        selectors->addWidget(c);
-        connect(c, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
-    }
-    for (auto *c : {filter_, compatibility_, sortCombo_}) {
-        selectors->addWidget(c);
-        connect(c, &QComboBox::currentIndexChanged, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
-    }
-
-    showBuiltinCheck_ = new QCheckBox(tr("Show built-in Minecraft packs"), catalogView_);
-    showBuiltinCheck_->setObjectName("showBuiltinPacksCheck");
-    showBuiltinCheck_->setVisible(packs);
-    connect(showBuiltinCheck_, &QCheckBox::toggled, this, [this] { currentPage_ = 0; applyFiltersAndRender(); });
-
-    bulkModeCheck_ = new QCheckBox(tr("Select multiple"), catalogView_);
-    bulkModeCheck_->setObjectName(packs ? "addonsBulkCheck" : "pluginsBulkCheck");
-    connect(bulkModeCheck_, &QCheckBox::toggled, this, [this](bool on) {
-        bulkMode_ = on;
-        selectedBulkIds_.clear();
-        bulkBar_->setVisible(on);
-        applyFiltersAndRender();
-    });
-
-    resetFiltersBtn_ = new QPushButton(tr("Reset filters"));
-    resetFiltersBtn_->setObjectName(packs ? "addonsResetFilters" : "pluginsResetFilters");
-    connect(resetFiltersBtn_, &QPushButton::clicked, this, [this] {
-        searchEdit_->clear();
-        filter_->setCurrentIndex(0);
-        originFilter_->setCurrentIndex(0);
-        kind_->setCurrentIndex(0);
-        compatibility_->setCurrentIndex(0);
-        sortCombo_->setCurrentIndex(0);
-        if (packs_) showBuiltinCheck_->setChecked(false);
-        currentPage_ = 0;
-        applyFiltersAndRender();
-    });
-
-    auto *optionsRow = new QHBoxLayout;
-    optionsRow->setSpacing(10);
-    if (packs) optionsRow->addWidget(showBuiltinCheck_);
-    optionsRow->addWidget(bulkModeCheck_);
-    optionsRow->addWidget(resetFiltersBtn_);
-    optionsRow->addStretch();
-    layout->addLayout(selectors);
-    layout->addLayout(optionsRow);
 
     // Bulk action bar
     bulkBar_ = new QFrame;

@@ -783,7 +783,7 @@ void MainWindow::openSettingsMenu(const QPoint &where)
         showUpdateCenter(this, manager_.active(),
             [this] { navigate(Page::Servers); },
             [this] { navigate(Page::Content, QStringLiteral("plugins")); },
-            [this] { navigate(Page::Content, QStringLiteral("extensions")); },
+            [this] { navigate(Page::Content, QStringLiteral("mcpedl")); },
             [this] { checkForManagerUpdates(); });
     });
     settingsMenu_->addAction(tr("Diagnostics Center (F12)"), this, &MainWindow::openDiagnostics);
@@ -886,10 +886,6 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
         settings_.setValue("appearance/animations", animated_);
         applyAppearance();
     };
-    motionWidget->onPreviewVfx = [this](VfxKind kind) {
-        if (shell_)
-            triggerVfx(kind, shell_->rect().center(), theme_.accent);
-    };
     stack->addWidget(motionWidget);
 
     auto *notifWidget = new NotificationSettingsPage(notifications_, theme_, stack);
@@ -908,7 +904,7 @@ void MainWindow::openApplicationSettings(const QString &initialTab)
     updatesWidget->onApproveApplicationExit = [this] { return confirmApplicationExit(); };
     updatesWidget->onOpenDownloads = [this, dialog] { showDownloadQueue(dialog); };
     updatesWidget->onOpenServers = [this, dialog] { dialog->close(); navigate(Page::Servers); };
-    updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("extensions")); };
+    updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("mcpedl")); };
     stack->addWidget(updatesWidget);
 
     appTabs->currentChanged = [this, stack, motionWidget, notifWidget, soundWidget](const QString &id) {

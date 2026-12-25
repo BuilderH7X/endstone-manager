@@ -43,19 +43,27 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     page->setAttribute(Qt::WA_StyledBackground);
     scroll->setWidget(page);
     auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(25, 18, 25, 18);
-    layout->addWidget(label(tr("Server Performance"), "heading"));
+    layout->setContentsMargins(18, 12, 18, 16);
+    layout->setSpacing(10);
+
+    // Compact Row 1: Title + summary left | Optimization buttons right
+    auto *headerRow = new QHBoxLayout;
+    headerRow->setSpacing(10);
+    auto *titleCol = new QVBoxLayout;
+    titleCol->setSpacing(2);
+    titleCol->addWidget(label(tr("Server Performance"), "section"));
     summary_ = label({}, "caption");
     summary_->setWordWrap(true);
-    layout->addWidget(summary_);
+    titleCol->addWidget(summary_);
+    headerRow->addLayout(titleCol, 1);
+
     auto *optimizer = new ActionButton(tr("Optimizer status"));
     auto *optimization = new ActionButton(tr("Optimization Center"), "optimization", true);
     optimization->setObjectName("openOptimizationCenter");
-    auto *performanceActions = new QHBoxLayout;
-    performanceActions->addWidget(optimization);
-    performanceActions->addWidget(optimizer);
-    performanceActions->addStretch();
-    layout->addLayout(performanceActions);
+    headerRow->addWidget(optimization, 0, Qt::AlignTop);
+    headerRow->addWidget(optimizer, 0, Qt::AlignTop);
+    layout->addLayout(headerRow);
+
     connect(optimization, &QPushButton::clicked, this, [this] { if (openOptimization) openOptimization(); });
     connect(optimizer, &QPushButton::clicked, this, [this] {
         auto *server = manager_.active();
@@ -64,11 +72,14 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
         details.setTextFormat(Qt::PlainText);
         details.exec();
     });
+
+    // Compact Row 2: Selectors left | Actions right
     range_ = new QComboBox;
     for (const auto &[title, seconds] : {std::pair{tr("Last 60 seconds"), 60}, {tr("Last 5 minutes"), 300},
          {tr("Last 15 minutes"), 900}, {tr("Last hour"), 3600}})
         range_->addItem(title, seconds);
     auto *selections = new QHBoxLayout;
+    selections->setSpacing(6);
     metric_ = new QComboBox;
     metric_->setAccessibleName(tr("Primary measured metric"));
     const QStringList metrics{tr("CPU + RAM"), tr("CPU"), tr("RAM"), tr("Process I/O"), tr("Processes"),
@@ -77,11 +88,6 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     metric_->setCurrentIndex(int(PerformanceGraph::Metric::Tps));
     selections->addWidget(metric_);
     selections->addWidget(range_);
-    auto *pause = new ActionButton(tr("Pause charts"));
-    pause->setObjectName("pausePerformanceCharts");
-    pause->setCheckable(true);
-    pause->setToolTip(tr("Pause the display while measurements continue."));
-    selections->addWidget(pause);
     auto *cadence = new QComboBox;
     cadence->setObjectName("performanceRenderCadence");
     cadence->setAccessibleName(tr("Chart render cadence"));
@@ -89,6 +95,12 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
     cadence->addItem(tr("Render: 500 ms"), 500);
     cadence->addItem(tr("Render: 1,000 ms"), 1000);
     selections->addWidget(cadence);
+    selections->addStretch();
+    auto *pause = new ActionButton(tr("Pause charts"));
+    pause->setObjectName("pausePerformanceCharts");
+    pause->setCheckable(true);
+    pause->setToolTip(tr("Pause the display while measurements continue."));
+    selections->addWidget(pause);
     auto *exportCsv = new ActionButton(tr("Export CSV…"), "files");
     exportCsv->setObjectName("performanceExportCsv");
     selections->addWidget(exportCsv);
@@ -116,15 +128,21 @@ ServerPerformance::ServerPerformance(ServerManager &manager, MonitoringService &
         if (!tps_->exportCsv(path, &err))
             QMessageBox::warning(this, tr("Export failed"), err);
     });
-    selections->addStretch();
     layout->addLayout(selections);
+
     auto *graphs = new QHBoxLayout;
+    graphs->setSpacing(10);
+    auto *primaryChartTitle = label(metric_->currentText(), "smallStrong");
+    connect(metric_, &QComboBox::currentTextChanged, primaryChartTitle, &QLabel::setText);
     for (auto **target : {&tps_, &mspt_}) {
-        auto *column = new QVBoxLayout;
-        column->addWidget(label(target == &tps_ ? tr("Selected metric") : tr("Milliseconds per tick"), "section"));
+        auto *card = panel("card", page);
+        auto *column = new QVBoxLayout(card);
+        column->setContentsMargins(12, 10, 12, 10);
+        column->setSpacing(6);
+        column->addWidget(target == &tps_ ? primaryChartTitle : label(tr("MSPT (ms)"), "smallStrong", card));
         *target = new PerformanceGraph;
         column->addWidget(*target);
-        graphs->addLayout(column, 1);
+        graphs->addWidget(card, 1);
     }
     layout->addLayout(graphs);
     layout->addWidget(label(tr("Before and after comparison"), "section"));

@@ -380,7 +380,7 @@ Sidebar::Sidebar(QWidget *parent)
     serverStatus_ = label(tr("Offline"), "caption", serverTextGroup_);
     serverLabels->addWidget(serverStatus_);
     server->addWidget(serverTextGroup_, 1);
-    switcher_ = iconButton(QStringLiteral("chevron"), tr("Switch managed server"), theme_.muted);
+    switcher_ = iconButton(QStringLiteral("chevron-down"), tr("Switch managed server"), theme_.muted);
     switcher_->setParent(serverCard_);
     switcher_->setObjectName(QStringLiteral("serverSwitcherButton"));
     connect(switcher_, &QToolButton::clicked, this, [this] {
@@ -576,7 +576,7 @@ void Sidebar::setAppearance(const Theme &theme, bool animated)
         && !settings.value(QStringLiteral("appearance/lowResource"), false).toBool());
     auto icon = bundledArtwork(QStringLiteral(":/artwork/server_default.png"), {23, 23}, devicePixelRatioF());
     serverIcon_->setPixmap(icon.isNull() ? interfaceIcon(QStringLiteral("servers"), theme.accent).pixmap(QSize(17, 17), devicePixelRatioF()) : icon);
-    switcher_->setIcon(interfaceIcon(QStringLiteral("chevron"), theme.muted));
+    switcher_->setIcon(interfaceIcon(QStringLiteral("chevron-down"), theme.muted, 16));
     if (settingsButton_)
         settingsButton_->setIcon(interfaceIcon(QStringLiteral("settings"), theme.accent));
     if (quickSwitchLabel_) {

@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QGraphicsOpacityEffect>
+#include <QLayout>
 #include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
 #include <QRect>
@@ -147,10 +148,18 @@ void AnimationEngine::cancel(QObject *target, const QString &key)
             anim->deleteLater();
         }
     }
-    if (key == QLatin1String("fade") || key == QLatin1String("notifCenterClose") || key == QLatin1String("alertCardIn")) {
+    if (key == QLatin1String("entrance") || key == QLatin1String("fade")
+        || key == QLatin1String("notifCenterClose") || key == QLatin1String("alertCardIn")) {
         if (auto *w = qobject_cast<QWidget *>(target)) {
-            if (qobject_cast<QGraphicsOpacityEffect *>(w->graphicsEffect()))
+            if (key == QLatin1String("entrance")) {
+                const QVariant saved = w->property("emSlideTargetGeo");
+                if (saved.isValid() && saved.toRect().isValid()) {
+                    w->setGeometry(saved.toRect());
+                    w->setProperty("emSlideTargetGeo", QVariant());
+                }
+            } else if (qobject_cast<QGraphicsOpacityEffect *>(w->graphicsEffect())) {
                 w->setGraphicsEffect(nullptr);
+            }
         }
     }
 }
@@ -268,6 +277,8 @@ QAbstractAnimation *AnimationEngine::slide(QWidget *target, const QPoint &offset
     if (!target)
         return nullptr;
     cancel(target, key);
+    if (auto *pw = target->parentWidget(); pw && pw->layout())
+        pw->layout()->activate();
     const QRect targetGeo = target->geometry();
     auto &motion = MotionController::instance();
     const int duration = motion.effectiveDuration(baseMs > 0 ? baseMs : defaultDurationFor(scope), scope);
@@ -276,6 +287,8 @@ QAbstractAnimation *AnimationEngine::slide(QWidget *target, const QPoint &offset
             onDone();
         return nullptr;
     }
+    if (key == QLatin1String("entrance"))
+        target->setProperty("emSlideTargetGeo", targetGeo);
     const QPoint scaled = scaleOffset(target, offsetLogicalPx);
     const QRect startGeo = slideIn ? targetGeo.translated(scaled) : targetGeo;
     const QRect endGeo = slideIn ? targetGeo : targetGeo.translated(scaled);
@@ -283,7 +296,7 @@ QAbstractAnimation *AnimationEngine::slide(QWidget *target, const QPoint &offset
     auto *anim = new QPropertyAnimation(target, "geometry", target);
     anim->setDuration(duration);
     anim->setEasingCurve(slideIn
-        ? (scope == Scope::CardEntrance ? design::motion::fluentEntranceCurve(0.72) : QEasingCurve(motion.effectiveEasing(scope)))
+        ? (scope == Scope::CardEntrance ? QEasingCurve(design::motion::emphasisEase) : QEasingCurve(motion.effectiveEasing(scope)))
         : QEasingCurve(design::motion::exitEase));
     anim->setStartValue(startGeo);
     anim->setEndValue(endGeo);
@@ -291,9 +304,12 @@ QAbstractAnimation *AnimationEngine::slide(QWidget *target, const QPoint &offset
     new HideCancellationFilter(target, anim);
 
     QPointer<QWidget> guarded(target);
-    QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, endGeo, onDone = std::move(onDone)]() mutable {
-        if (guarded)
+    QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, key, endGeo, onDone = std::move(onDone)]() mutable {
+        if (guarded) {
             guarded->setGeometry(endGeo);
+            if (key == QLatin1String("entrance"))
+                guarded->setProperty("emSlideTargetGeo", QVariant());
+        }
         if (onDone)
             onDone();
     });

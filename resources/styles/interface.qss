@@ -87,7 +87,9 @@ QToolButton:pressed { background: @PRESSED@; }
 QToolButton:focus { border: 1.5px solid @FOCUS@; }
 QToolButton:disabled { color: @DISABLED@; }
 QToolButton#closeButton:hover { background: @ERROR@; }
-QComboBox { background: @INSET@; border: 1px solid @BORDER@; border-radius: 7px; padding: 6px 10px; min-width: 105px; font-weight: @BODY_WEIGHT@; }
+QComboBox { background: @INSET@; border: 1px solid @BORDER@; border-radius: 7px; padding: 6px 6px 6px 10px; min-width: 105px; font-weight: @BODY_WEIGHT@; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 22px; border: none; background: transparent; padding-right: 4px; }
+QComboBox::down-arrow { image: url(@CHEVRON_DOWN@); width: 12px; height: 12px; }
 QComboBox:hover { border-color: @ACCENT@; }
 QComboBox:focus { border: 1.5px solid @FOCUS@; }
 QComboBox:disabled { color: @DISABLED@; border-color: @SEPARATOR@; }

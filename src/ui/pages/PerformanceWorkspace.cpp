@@ -49,11 +49,7 @@ public:
         topology_ = topology;
         sample_ = sample;
         theme_ = theme;
-        const int count = qMax(1, sample_.perCorePercent.isEmpty()
-            ? int(qMax(1U, topology_.logicalProcessors)) : int(sample_.perCorePercent.size()));
-        const int cols = qBound(2, width() > 0 ? width() / 128 : 4, 8);
-        const int rows = (count + cols - 1) / cols;
-        setMinimumHeight(qMax(96, rows * 44 + 12));
+        updateHeightForWidth();
         update();
     }
 
@@ -64,6 +60,34 @@ public:
     }
 
 protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        updateHeightForWidth();
+    }
+
+    int columnCountForWidth(int count, int availW) const
+    {
+        if (count <= 4)
+            return qMax(1, count);
+        if (count <= 8 && availW >= count * 136)
+            return count;
+        if (count % 4 == 0)
+            return 4;
+        if (count % 3 == 0)
+            return 3;
+        return qMin(4, count);
+    }
+
+    void updateHeightForWidth()
+    {
+        const int count = qMax(1, sample_.perCorePercent.isEmpty()
+            ? int(qMax(1U, topology_.logicalProcessors)) : int(sample_.perCorePercent.size()));
+        const int cols = columnCountForWidth(count, width() > 0 ? width() : 640);
+        const int rows = (count + cols - 1) / cols;
+        setMinimumHeight(qMax(54, rows * 44 + (rows - 1) * 8 + 4));
+    }
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
@@ -75,7 +99,7 @@ protected:
             p.drawText(rect(), Qt::AlignCenter, tr("Topology unavailable."));
             return;
         }
-        const int cols = qBound(2, width() / 128, 8);
+        const int cols = columnCountForWidth(count, width());
         const int rows = (count + cols - 1) / cols;
         const qreal gap = 8.0;
         const qreal cellW = (width() - gap * (cols - 1)) / cols;
@@ -137,7 +161,7 @@ QScrollArea *scrollHost(QWidget *&pageOut, QVBoxLayout *&layoutOut)
     pageOut->setAttribute(Qt::WA_StyledBackground);
     layoutOut = new QVBoxLayout(pageOut);
     layoutOut->setContentsMargins(2, 6, 6, 12);
-    layoutOut->setSpacing(10);
+    layoutOut->setSpacing(12);
     scroll->setWidget(pageOut);
     return scroll;
 }
@@ -346,12 +370,12 @@ QWidget *PerformanceWorkspace::buildMulticore()
 
     multicoreScopeNotice_ = new InlineNotice(NoticeTone::Info);
     multicoreScopeNotice_->setNotice(NoticeTone::Info,
-        tr("Host-wide logical core load vs. Minecraft server process concurrency"),
-        tr("Host per-core bars measure ALL OS processes on each logical thread. Seeing 12 busy host cores does NOT prove BDS gameplay ticks run across 12 threads; always compare against Server Process CPU and Thread Count."));
+        tr("Host vs. server CPU"),
+        tr("Bars show total OS load across all apps; compare with Server Process CPU for BDS gameplay usage."));
     layout->addWidget(multicoreScopeNotice_);
 
-    multicoreCard_ = new ContentCard(tr("Real Per-Logical-Core Utilization & Server Process Threads"),
-        tr("Refreshes every 1,000 ms only while this Multicore tab is visible."));
+    multicoreCard_ = new ContentCard(tr("CPU Cores & Threads"),
+        tr("Updates every second while visible."));
     multicoreSummary_ = label({}, "smallStrong");
     multicoreSummary_->setWordWrap(true);
     static_cast<QVBoxLayout *>(multicoreCard_->layout())->insertWidget(2, multicoreSummary_);

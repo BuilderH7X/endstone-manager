@@ -235,8 +235,8 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     dot_ = new StatusDot(serverIdentityWrap_);
     status_ = label({}, "smallStrong", serverIdentityWrap_);
     status_->setObjectName(QStringLiteral("dashboardStatus"));
-    nameRow->addWidget(dot_);
-    nameRow->addWidget(status_);
+    dot_->hide();
+    status_->hide();
     identityCol->addLayout(nameRow);
 
     auto *metaRow = new QHBoxLayout;
@@ -251,6 +251,7 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     versions_ = label({}, "caption", serverIdentityWrap_);
     versions_->setTextFormat(Qt::PlainText);
     versions_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    versions_->hide();
     metaRow->addWidget(versions_, 1);
     connect(copyAddress_, &QToolButton::clicked, this, [this] {
         if (server_) {
@@ -376,11 +377,15 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     metric_ = new QComboBox(perfControlsWrap_);
     metric_->setObjectName(QStringLiteral("dashboardMetric"));
     metric_->setAccessibleName(tr("Graph metric"));
+    metric_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    metric_->setMinimumWidth(148);
     metric_->addItems({tr("CPU + memory"), tr("CPU"), tr("Memory"), tr("Process I/O"), tr("Process count"),
         tr("TPS"), tr("MSPT"), tr("Online players"), tr("Tick usage"), tr("Player ping")});
     range_ = new QComboBox(perfControlsWrap_);
     range_->setObjectName(QStringLiteral("dashboardRange"));
     range_->setAccessibleName(tr("Graph time range"));
+    range_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    range_->setMinimumWidth(154);
     range_->addItem(tr("Last 60 seconds"), 60);
     range_->addItem(tr("Last 5 minutes"), 300);
     range_->addItem(tr("Last 15 minutes"), 900);
@@ -819,10 +824,8 @@ void Dashboard::updateStatus()
         address_->setToolTip(srvAddr);
     }
     copyAddress_->setEnabled(server_ != nullptr);
-    const QString verText = server_ ? versionSummary(server_->definition()) : QString{};
-    const QString verFormatted = verText.isEmpty() ? QString{} : (QStringLiteral("· ") + verText);
-    if (versions_->text() != verFormatted)
-        versions_->setText(verFormatted);
+    if (!versions_->text().isEmpty())
+        versions_->clear();
     const QString iconKey = (server_ ? server_->definition().icon : QString{}) + QLatin1Char('|')
         + theme_.accent.name() + QLatin1Char('|') + QString::number(devicePixelRatioF(), 'f', 2);
     if (lastServerIconKey_ != iconKey) {

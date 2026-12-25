@@ -59,9 +59,6 @@ private:
     void switchTab(const QString &id);
     void updateContext();
     void ensureSection(const QString &id);
-    void applyExtensionAction(extensions::ExtensionId id, const QString &action);
-    void reflowExtensionCards();
-    QWidget *buildExtensionsView();
     QWidget *buildImportHost();
 
     ServerManager &manager_;
@@ -81,36 +78,7 @@ private:
     AddonPortalPage *mcpedl_ = nullptr;
     AddonPortalPage *curseforge_ = nullptr;
     CompatibilityPage *compatibility_ = nullptr;
-    QWidget *extensions_ = nullptr;
-    QFrame *extHeaderCard_ = nullptr;
-    QFrame *extNoticeCard_ = nullptr;
-    QLabel *extServerLabel_ = nullptr;
-    ActionButton *extRefreshAllBtn_ = nullptr;
-    QWidget *extGridHost_ = nullptr;
-    QGridLayout *extGridLayout_ = nullptr;
 
     QWidget *importHost_ = nullptr;
-    EmptyState *importDisabled_ = nullptr;
     ImportPage *import_ = nullptr;
-
-    struct ExtensionWidgets {
-        extensions::ExtensionId id = extensions::ExtensionId::AddonManager;
-        QString key;
-        QString accentHex;
-        QString sectionId;
-        QFrame *card = nullptr;
-        QLabel *icon = nullptr;
-        QLabel *versionPill = nullptr;
-        StatusBadge *badge = nullptr;
-        QLabel *status = nullptr;
-        ActionButton *open = nullptr;
-        ActionButton *change = nullptr;
-        ActionButton *settingsBtn = nullptr;
-        ActionButton *refreshBtn = nullptr;
-        ActionButton *repairBtn = nullptr;
-        ActionButton *diagBtn = nullptr;
-        ActionButton *remove = nullptr;
-    };
-    QList<ExtensionWidgets> extWidgets_;
-    int lastExtCols_ = 0;
 };

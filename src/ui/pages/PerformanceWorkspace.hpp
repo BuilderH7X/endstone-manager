@@ -37,11 +37,14 @@ public:
         : QFrame(parent)
     {
         setObjectName("card");
+        setMinimumHeight(108);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(12, 10, 12, 10);
         lay->setSpacing(3);
         titleLabel_ = new QLabel(title);
         titleLabel_->setObjectName("caption");
+        titleLabel_->setWordWrap(true);
         valueLabel_ = new QLabel(value);
         valueLabel_->setObjectName("serverName");
         subLabel_ = new QLabel(subtitle);
@@ -50,6 +53,7 @@ public:
         lay->addWidget(titleLabel_);
         lay->addWidget(valueLabel_);
         lay->addWidget(subLabel_);
+        lay->addStretch(1);
     }
 
     void setValue(const QString &value, const QString &subtitle = {})

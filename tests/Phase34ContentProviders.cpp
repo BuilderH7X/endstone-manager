@@ -657,10 +657,14 @@ int runPhase34ContentProviders(const QStringList &arguments)
         window.show();
         pumpMs(120);
 
-        // Extensions view
-        window.navigate(Page::Content, QStringLiteral("extensions"));
+        // Content workspace (5 centered built-in tabs, no Extensions tab)
+        window.navigate(Page::Content, QStringLiteral("plugins"));
         pumpMs(150);
-        saveShot(&window, screenshotDir, QStringLiteral("01-extensions-dark.png"));
+        if (auto *ct = dynamic_cast<SectionTabs *>(window.contentWorkspace_->findChild<QWidget *>(QStringLiteral("contentSectionTabs")))) {
+            if (ct->currentId() != QLatin1String("plugins"))
+                return failP34("Expected Plugins & Mods tab active.");
+        }
+        saveShot(&window, screenshotDir, QStringLiteral("01-content-plugins-dark.png"));
 
         // Verify diagnostics report contains no secret values
         const QString diag = extensions::ExtensionRegistry::diagnosticsReport(extensions::ExtensionId::CurseForge);
@@ -708,68 +712,53 @@ int runPhase34ContentProviders(const QStringList &arguments)
         mpPage->triggerQuickTagForTesting(QStringLiteral("furniture"));
         pumpMs(80);
 
-        // CurseForge setup panel (when gateway disabled & no API key — hides duplicate notice, skeletons, quick tags)
-        settings.setValue(QStringLiteral("contentProviders/curseforge/gatewayUrl"), QStringLiteral("off"));
+        // CurseForge renders directly with zero API key setup UI or sync clutter
         window.navigate(Page::Content, QStringLiteral("curseforge"));
         pumpMs(120);
         auto *cfPage = window.contentWorkspace_->curseForgePage();
-        if (!cfPage || !cfPage->isSetupPanelVisible())
-            return failP34("CurseForge inline BYO API key setup panel should be visible when unconfigured.");
-        if (auto *errN = cfPage->findChild<QWidget *>(QStringLiteral("portalErrorNotice")); errN && !errN->isHidden())
-            return failP34("Duplicate error notice must be hidden while CurseForge setup panel is open.");
-        saveShot(&window, screenshotDir, QStringLiteral("04-curseforge-setup-dark.png"));
-
-        // CurseForge populated cards (enter key through real inline setup UI & click Save & Connect)
+        if (!cfPage)
+            return failP34("CurseForge portal page missing.");
+        if (cfPage->findChild<QWidget *>(QStringLiteral("cfApiKeySetupPanel"))
+            || cfPage->findChild<QLineEdit *>(QStringLiteral("cfApiKeyInput"))
+            || cfPage->findChild<QPushButton *>(QStringLiteral("cfApiKeyHeaderButton"))
+            || cfPage->findChild<QPushButton *>(QStringLiteral("portalSyncButton"))) {
+            return failP34("Removed CurseForge API key / sync UI unexpectedly remained.");
+        }
         cfPage->setTransportForTesting([](const net::HttpRequest &, QObject *, net::HttpCallback done) {
             net::HttpResponse r;
             r.statusCode = 200;
             r.body = sampleCurseForgeJson();
             done(r);
         });
-        auto *keyInput = cfPage->findChild<QLineEdit *>(QStringLiteral("cfApiKeyInput"));
-        auto *saveBtn = cfPage->findChild<QPushButton *>(QStringLiteral("cfSaveKeyButton"));
-        if (!keyInput || !saveBtn)
-            return failP34("CurseForge setup panel input or Save & Connect button missing.");
-        keyInput->setText(QStringLiteral("test-fake-key-for-ui-only"));
-        saveBtn->click();
+        cfPage->reloadLive(true);
         pumpMs(200);
-        if (cfPage->isSetupPanelVisible())
-            return failP34("CurseForge setup panel stayed visible after Save & Connect.");
         if (cfPage->displayedCardCount() != 2)
             return failP34(QStringLiteral("CurseForge displayed %1 cards, expected 2.").arg(cfPage->displayedCardCount()));
         saveShot(&window, screenshotDir, QStringLiteral("05-curseforge-cards-dark.png"));
-        settings.remove(QStringLiteral("contentProviders/curseforge/gatewayUrl"));
+
+        // Verify Extensions tab is removed and redirects cleanly to MCPEDL
+        window.navigate(Page::Content, QStringLiteral("extensions"));
+        pumpMs(120);
+        if (window.contentWorkspace_->currentSection() != QLatin1String("mcpedl"))
+            return failP34("Legacy extensions route did not redirect to MCPEDL.");
 
         // Light mode screenshots
         window.light_ = true;
         window.applyAppearance();
         window.navigate(Page::Content, QStringLiteral("mcpedl"));
         saveShot(&window, screenshotDir, QStringLiteral("06-mcpedl-light.png"));
-        window.navigate(Page::Content, QStringLiteral("extensions"));
-        saveShot(&window, screenshotDir, QStringLiteral("07-extensions-light.png"));
+        window.navigate(Page::Content, QStringLiteral("curseforge"));
+        saveShot(&window, screenshotDir, QStringLiteral("07-curseforge-light.png"));
 
         // Narrow responsive check
         window.resize(900, 720);
         window.navigate(Page::Content, QStringLiteral("mcpedl"));
         saveShot(&window, screenshotDir, QStringLiteral("08-mcpedl-narrow.png"));
 
-        // Disabling MCPEDL via real Extensions UI button hides its tab and unregisters provider
-        window.navigate(Page::Content, QStringLiteral("extensions"));
-        pumpMs(80);
-        auto *toggleMp = window.contentWorkspace_->findChild<QPushButton *>(QStringLiteral("changeExtension_mcpedl"));
-        if (!toggleMp)
-            return failP34("changeExtension_mcpedl button missing from Extensions page.");
-        toggleMp->click();
-        pumpMs(80);
-        if (extensions::ExtensionRegistry::isEnabled(extensions::ExtensionId::Mcpedl))
-            return failP34("Disabling MCPEDL did not persist.");
-        if (ContentProviderRegistry::instance().find(QStringLiteral("mcpedl")))
-            return failP34("Disabling MCPEDL did not unregister it from ContentProviderRegistry.");
-
         CurseForgeProvider::clearApiKey();
         window.close();
     }
 
-    std::fprintf(stdout, "[Phase 34] ALL Content Providers (MCPEDL + CurseForge + Extensions) tests PASSED.\n");
+    std::fprintf(stdout, "[Phase 34] ALL Content Providers (MCPEDL + CurseForge) tests PASSED.\n");
     return 0;
 }

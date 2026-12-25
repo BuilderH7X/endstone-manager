@@ -415,8 +415,8 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
         tabs->setCurrentId(QStringLiteral("plugins"), true);
         saveShot(&window, screenshotDir, QStringLiteral("02_content_tabs_dark.png"), 300);
 
-        window.navigate(Page::Content, QStringLiteral("extensions"));
-        saveShot(&window, screenshotDir, QStringLiteral("05_extensions_dark.png"), 300);
+        window.navigate(Page::Content, QStringLiteral("curseforge"));
+        saveShot(&window, screenshotDir, QStringLiteral("05_curseforge_dark.png"), 300);
 
         // Light theme Content tabs
         window.light_ = true;
@@ -462,23 +462,27 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
             return failP35("Skip This Version did not persist dismissedVersion.");
         }
 
-        // Motion & Effects 25 VFX preview card
+        // Streamlined Motion & Effects settings (no preview/VFX showcase cards)
         window.openApplicationSettings(QStringLiteral("motion"));
         pumpMs(240);
         auto *motionDlg = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"));
         auto *motionPage = motionDlg ? motionDlg->findChild<MotionSettingsPage *>() : nullptr;
-        auto *vfxCombo = motionPage ? motionPage->findChild<QComboBox *>(QStringLiteral("vfxPresetCombo")) : nullptr;
-        if (!motionDlg || !motionPage || !vfxCombo || vfxCombo->count() != 25) {
+        if (!motionDlg || !motionPage
+            || !motionPage->findChild<QWidget *>(QStringLiteral("motionEnabledToggle"))
+            || !motionPage->findChild<QComboBox *>(QStringLiteral("motionQualityCombo"))
+            || !motionPage->findChild<QSlider *>(QStringLiteral("motionSpeedSlider"))
+            || !motionPage->findChild<QWidget *>(QStringLiteral("motionRespectOsToggle"))
+            || !motionPage->findChild<QWidget *>(QStringLiteral("motionAdaptiveToggle"))) {
             restoreState();
-            return failP35("MotionSettingsPage missing 25 VFX selector.");
+            return failP35("MotionSettingsPage missing core motion controls.");
         }
-        if (auto *scroll = motionPage->findChild<QScrollArea *>()) {
-            if (auto *stage = motionPage->findChild<QWidget *>(QStringLiteral("vfxPreviewStage")))
-                scroll->ensureWidgetVisible(stage, 0, 24);
+        if (motionPage->findChild<QComboBox *>(QStringLiteral("vfxPresetCombo"))
+            || motionPage->findChild<QWidget *>(QStringLiteral("vfxPreviewStage"))) {
+            restoreState();
+            return failP35("Removed MotionSettingsPage preview/VFX cards unexpectedly remained.");
         }
         pumpMs(80);
-        motionPage->previewVfxForTesting(VfxKind::BackupConfetti);
-        saveShot(motionDlg, screenshotDir, QStringLiteral("07_motion_25vfx_preview.png"), 140);
+        saveShot(motionDlg, screenshotDir, QStringLiteral("07_motion_settings.png"), 140);
         motionDlg->close();
         pumpMs(120);
 
@@ -596,6 +600,10 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
             saveShot(&window, extraDir, QStringLiteral("extra_04_players.png"), 260);
             window.navigate(Page::Performance, QStringLiteral("overview"));
             saveShot(&window, extraDir, QStringLiteral("extra_05_performance_tabs.png"), 280);
+            window.navigate(Page::Performance, QStringLiteral("metrics"));
+            saveShot(&window, extraDir, QStringLiteral("extra_05b_performance_metrics.png"), 280);
+            window.navigate(Page::Performance, QStringLiteral("multicore"));
+            saveShot(&window, extraDir, QStringLiteral("extra_05c_performance_multicore.png"), 280);
             window.navigate(Page::Configuration, QStringLiteral("general"));
             saveShot(&window, extraDir, QStringLiteral("extra_06_config_tabs.png"), 280);
             window.navigate(Page::Worlds, QStringLiteral("worlds"));
@@ -674,7 +682,7 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
             pumpMs(260);
             snapFrame(0);
             if (auto *ct = static_cast<SectionTabs *>(window.contentWorkspace_->findChild<QWidget *>(QStringLiteral("contentSectionTabs")))) {
-                ct->setCurrentId(QStringLiteral("extensions"), true);
+                ct->setCurrentId(QStringLiteral("curseforge"), true);
                 window.triggerVfx(VfxKind::TabSwitchSweep, QPoint(860, 152), QColor("#8B5CF6"));
                 for (int i = 0; i < 8; ++i) snapFrame(30);
                 ct->setCurrentId(QStringLiteral("plugins"), true);

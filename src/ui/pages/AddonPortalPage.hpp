@@ -46,14 +46,12 @@ public:
     void setAppearance(const Theme &theme, bool animated);
     void refreshTargetServer();
     void reloadLive(bool forceRefresh = false);
-    void openApiKeySettings();
     bool busy() const { return loading_ || loadingMore_ || installing_; }
 
     // For automated tests
     std::shared_ptr<content::provider::IContentProvider> providerObject() const;
     void setTransportForTesting(net::AsyncHttpTransport transport);
     int displayedCardCount() const { return items_.size(); }
-    bool isSetupPanelVisible() const;
     void openFilesModalForFirstItem();
     void loadNextPageForTesting();
     void triggerQuickTagForTesting(const QString &query);
@@ -69,12 +67,8 @@ private:
     QColor accentColor() const;
     QString accentName() const;
     void buildUi();
-    void buildSetupPanel(QWidget *parent);
-    void updateSetupVisibility();
     void updateHeaderContext();
     void updateCategoryStyles();
-    void updateSortStyles();
-    void updateQuickTagStyles();
     void loadPage(int page, bool append, bool forceRefresh);
     void renderItems();
     void renderSkeletons(bool show);
@@ -96,8 +90,6 @@ private:
                        std::function<void(bool)> onFinished);
     void setDownloadBanner(bool visible, const QString &text = {}, int percent = -1);
     void cancelActiveInstall();
-    void saveAndConnectApiKey();
-    void testApiKeyConnection();
 
     PortalKind kind_;
     ServerManager &manager_;
@@ -118,7 +110,6 @@ private:
     bool loadingMore_ = false;
     bool installing_ = false;
     bool firstShown_ = false;
-    bool forceShowSetup_ = false;
     int lastCols_ = 0;
     QList<content::provider::PortalItem> items_;
     QSet<QString> installedKeys_;
@@ -132,23 +123,9 @@ private:
     QLabel *headerIcon_ = nullptr;
     QLabel *headerTitle_ = nullptr;
     QLabel *headerSubtitle_ = nullptr;
-    StatusBadge *extBadge_ = nullptr;
-    StatusBadge *liveBadge_ = nullptr;
     QFrame *serverPill_ = nullptr;
     QLabel *serverPillValue_ = nullptr;
-    ActionButton *syncBtn_ = nullptr;
     ActionButton *refreshBtn_ = nullptr;
-    ActionButton *apiKeyBtn_ = nullptr;
-
-    // CurseForge BYO setup panel
-    QFrame *setupPanel_ = nullptr;
-    QLineEdit *apiKeyInput_ = nullptr;
-    QPushButton *apiKeyToggle_ = nullptr;
-    ActionButton *testKeyBtn_ = nullptr;
-    ActionButton *saveKeyBtn_ = nullptr;
-    ActionButton *getKeyBtn_ = nullptr;
-    ActionButton *clearKeyBtn_ = nullptr;
-    QLabel *setupStatusLabel_ = nullptr;
 
     // Download progress bar
     QFrame *downloadBanner_ = nullptr;
@@ -162,9 +139,7 @@ private:
     QPushButton *clearSearchBtn_ = nullptr;
     ActionButton *searchBtn_ = nullptr;
     QComboBox *mcpedlSortCombo_ = nullptr;
-    QList<QPair<QString, QPushButton *>> cfSortButtons_;
-    QWidget *quickTagsRow_ = nullptr;
-    QList<QPair<QString, QPushButton *>> quickTagButtons_;
+    QComboBox *cfSortCombo_ = nullptr;
     QList<QPair<QString, QPushButton *>> categoryButtons_;
     QLabel *resultCountLabel_ = nullptr;
 

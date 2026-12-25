@@ -273,9 +273,9 @@ int runPhase31ModernizationStage8(const QStringList &arguments)
         pumpMs(120);
         saveShot(&window, screenshotDir, QStringLiteral("03-content-compat-dark.png"));
 
-        window.navigate(Page::Content, QStringLiteral("extensions"));
+        window.navigate(Page::Content, QStringLiteral("curseforge"));
         pumpMs(120);
-        saveShot(&window, screenshotDir, QStringLiteral("04-content-extensions-dark.png"));
+        saveShot(&window, screenshotDir, QStringLiteral("04-content-curseforge-dark.png"));
 
         window.light_ = true;
         window.applyAppearance();

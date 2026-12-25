@@ -287,35 +287,12 @@ int runPhase7Workspace()
     window.findChild<QToolButton *>("contentNav")->click();
     auto *contentTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("contentSectionTabs"));
     if (!contentTabs) return fail("Content section tabs missing.");
-    contentTabs->setCurrentId("extensions", true);
     auto *importButton = window.findChild<QPushButton *>("importContentButton");
-    auto *enable = window.findChild<QPushButton *>("changeImportExtension");
-    if (!importButton || !enable) return fail("Extension controls or contextual import action missing.");
+    if (!importButton) return fail("Contextual import action missing.");
     importButton->click();
-    if (!window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Default-enabled Add-on Manager did not open ImportPage.");
-    contentTabs->setCurrentId("extensions", true);
-    enable->click();
-    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    if (window.findChild<QPlainTextEdit *>("importReviewDetails"))
-        return fail("Disabling the import extension retained its page.");
-    importButton->click();
-    if (window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Disabled import extension unexpectedly loaded ImportPage.");
-    contentTabs->setCurrentId("extensions", true);
-    enable->click();
-    importButton->click();
-    if (!window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Import extension page was not created lazily.");
-    contentTabs->setCurrentId("extensions", true);
-    enable->click();
-    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    if (window.findChild<QPlainTextEdit *>("importReviewDetails"))
-        return fail("Disabling the import extension retained its page.");
-    auto *remove = window.findChild<QPushButton *>("removeImportExtension");
-    if (!remove) return fail("Built-in extension removal control is missing.");
-    remove->click();
-    if (enable->text() != "Install") return fail("Removing the import extension did not reset its installed state.");
-    enable->click();
-    if (enable->text() != "Enable" || window.findChild<QPlainTextEdit *>("importReviewDetails"))
-        return fail("Installing the module unexpectedly enabled it.");
+    if (!window.findChild<QPlainTextEdit *>("importReviewDetails")) return fail("Import Content did not open ImportPage.");
+    contentTabs->setCurrentId("mcpedl", true);
+    if (window.findChild<QWidget *>("extensionCard_mcpedl")) return fail("Removed Extensions tab unexpectedly rendered.");
     window.findChild<QToolButton *>("dashboardNav")->click();
     window.resize(1280, 720);
     QApplication::processEvents();

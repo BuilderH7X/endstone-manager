@@ -307,7 +307,8 @@ SectionTabs::SectionTabs(QWidget *parent) : QWidget(parent)
     layout_ = new QHBoxLayout(this);
     layout_->setContentsMargins(4, 4, 4, 4);
     layout_->setSpacing(4);
-    layout_->addStretch();
+    layout_->addStretch(1);
+    layout_->addStretch(1);
 
     pill_ = new TabActivePill(this);
     pill_->hide();
@@ -329,7 +330,7 @@ int SectionTabs::addTab(const QString &id, const QString &title, const QString &
     button->setIconSize(QSize(15, 15));
     if (!tooltip.isEmpty()) button->setToolTip(tooltip);
     if (!icon.isEmpty()) button->setIcon(interfaceIcon(icon, theme_.muted));
-    const int insertAt = tabs_.size();
+    const int insertAt = tabs_.size() + 1;
     layout_->insertWidget(insertAt, button);
     tabs_.append({id, icon, button});
     if (pill_) pill_->lower();
@@ -433,9 +434,16 @@ void SectionTabs::updateIndicator(bool animate)
 
 void SectionTabs::paintEvent(QPaintEvent *)
 {
+    QRect contentBounds;
+    for (const auto &tab : tabs_) {
+        if (tab.button && tab.button->isVisible() && tab.button->width() > 0)
+            contentBounds = contentBounds.isNull() ? tab.button->geometry() : contentBounds.united(tab.button->geometry());
+    }
+    if (contentBounds.isNull())
+        return;
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const QRectF bounds = QRectF(contentBounds).adjusted(-4.0, -4.0, 4.0, 4.0).adjusted(0.5, 0.5, -0.5, -0.5);
     QColor track = theme_.inset;
     track.setAlpha(theme_.light ? 235 : 220);
     p.setBrush(track);
@@ -465,10 +473,19 @@ void SectionTabs::hideEvent(QHideEvent *event)
 
 void SectionTabs::setTabVisible(const QString &id, bool visible)
 {
+    bool changed = false;
     for (const auto &tab : tabs_) {
-        if (tab.id == id) tab.button->setVisible(visible);
+        if (tab.id == id && tab.button->isVisibleTo(this) != visible) {
+            tab.button->setVisible(visible);
+            changed = true;
+        }
     }
+    if (!changed)
+        return;
+    if (layout_)
+        layout_->activate();
     updateIndicator(false);
+    update();
 }
 
 void SectionTabs::setTabEnabled(const QString &id, bool enabled)
@@ -830,9 +847,9 @@ void ExpandableSection::hideEvent(QHideEvent *event)
 void ExpandableSection::setAppearance(const Theme &theme)
 {
     theme_ = theme;
-    QPixmap arrow = interfaceIcon("chevron", theme.muted).pixmap(QSize(14, 14), devicePixelRatioF());
-    if (expanded_)
-        arrow = arrow.transformed(QTransform().rotate(-90));
+    QPixmap arrow = expanded_
+        ? interfaceIcon(QStringLiteral("chevron-down"), theme.muted, 14).pixmap(QSize(14, 14), devicePixelRatioF())
+        : interfaceIcon(QStringLiteral("chevron"), theme.muted, 14).pixmap(QSize(14, 14), devicePixelRatioF()).transformed(QTransform().rotate(180));
     toggle_->setIcon(QIcon(arrow));
 }
 

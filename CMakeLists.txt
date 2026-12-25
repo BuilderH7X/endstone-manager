@@ -238,7 +238,7 @@ endif()
 qt_add_resources(EndstoneManager "interface"
     PREFIX "/"
     BASE resources
-    FILES resources/styles/interface.qss resources/icons/interface.svg resources/branding/logo.svg
+    FILES resources/styles/interface.qss resources/icons/interface.svg resources/icons/chevron_down_dark.svg resources/icons/chevron_down_light.svg resources/branding/logo.svg
           resources/branding/icon_master.png resources/branding/icon_32.png resources/branding/icon_64.png
           resources/branding/icon_128.png resources/branding/icon_256.png
         resources/artwork/dashboard_landscape.jpg resources/artwork/sidebar_voxel_cave.jpg

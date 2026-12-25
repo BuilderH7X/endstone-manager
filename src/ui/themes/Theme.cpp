@@ -214,6 +214,9 @@ void Theme::apply(QWidget *root) const
         compiled.replace("@METRIC_BACKGROUND@", gradients
             ? "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @CARD@,stop:1 @INSET@)"
             : "@CARD@");
+        compiled.replace("@CHEVRON_DOWN@", light
+            ? QStringLiteral(":/icons/chevron_down_light.svg")
+            : QStringLiteral(":/icons/chevron_down_dark.svg"));
         const std::pair<const char *, QColor> tokens[] = {
             {"BACKGROUND", background}, {"SECONDARY_BACKGROUND", secondaryBackground},
             {"ELEVATED_SURFACE", elevatedSurface}, {"SIDEBAR", sidebar}, {"CARD", card},

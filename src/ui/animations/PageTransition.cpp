@@ -58,7 +58,7 @@ void PageTransition::scheduleCardSettle(QWidget *page)
         if (!headers.isEmpty())
             AnimationEngine::instance().staggeredEntrance(headers, MotionController::Scope::CardEntrance, QPoint(-12, 0));
         if (!cards.isEmpty())
-            AnimationEngine::instance().staggeredEntrance(cards, MotionController::Scope::CardEntrance, QPoint(0, 20));
+            AnimationEngine::instance().staggeredEntrance(cards, MotionController::Scope::CardEntrance, QPoint(0, 8));
     });
 }
 

@@ -50,77 +50,6 @@ QString escapeMnemonic(QString text)
     return text.replace(QLatin1Char('&'), QStringLiteral("&&"));
 }
 
-// Minimal wrapping flow layout so quick-search tags and category pills never clip at narrow widths
-class ChipFlowLayout final : public QLayout {
-public:
-    explicit ChipFlowLayout(QWidget *parent = nullptr, int spacing = 6)
-        : QLayout(parent), spacing_(spacing)
-    {
-        setContentsMargins(0, 0, 0, 0);
-    }
-    ~ChipFlowLayout() override
-    {
-        while (QLayoutItem *item = takeAt(0))
-            delete item;
-    }
-
-    void addItem(QLayoutItem *item) override { items_.append(item); }
-    int count() const override { return static_cast<int>(items_.size()); }
-    QLayoutItem *itemAt(int index) const override { return items_.value(index); }
-    QLayoutItem *takeAt(int index) override
-    {
-        return (index >= 0 && index < items_.size()) ? items_.takeAt(index) : nullptr;
-    }
-    Qt::Orientations expandingDirections() const override { return {}; }
-    bool hasHeightForWidth() const override { return true; }
-    int heightForWidth(int width) const override { return doLayout(QRect(0, 0, width, 0), true); }
-    void setGeometry(const QRect &rect) override
-    {
-        QLayout::setGeometry(rect);
-        doLayout(rect, false);
-    }
-    QSize sizeHint() const override { return minimumSize(); }
-    QSize minimumSize() const override
-    {
-        QSize sz;
-        for (const auto *item : items_)
-            sz = sz.expandedTo(item->minimumSize());
-        const auto m = contentsMargins();
-        return sz + QSize(m.left() + m.right(), m.top() + m.bottom());
-    }
-
-private:
-    int doLayout(const QRect &rect, bool testOnly) const
-    {
-        const auto m = contentsMargins();
-        const QRect eff = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom());
-        int x = eff.x();
-        int y = eff.y();
-        int lineHeight = 0;
-        for (auto *item : items_) {
-            const QWidget *wid = item->widget();
-            if (wid && wid->isHidden())
-                continue;
-            const QSize hint = item->sizeHint();
-            int nextX = x + hint.width() + spacing_;
-            if (nextX - spacing_ > eff.right() && lineHeight > 0) {
-                x = eff.x();
-                y = y + lineHeight + spacing_;
-                nextX = x + hint.width() + spacing_;
-                lineHeight = 0;
-            }
-            if (!testOnly)
-                item->setGeometry(QRect(QPoint(x, y), hint));
-            x = nextX;
-            lineHeight = qMax(lineHeight, hint.height());
-        }
-        return y + lineHeight - rect.y() + m.bottom();
-    }
-
-    QList<QLayoutItem *> items_;
-    int spacing_ = 6;
-};
-
 QString elidedForWidth(const QString &text, const QFontMetrics &fm, int width)
 {
     return fm.elidedText(text, Qt::ElideRight, qMax(60, width));
@@ -244,23 +173,6 @@ private:
     QString catText_, ratingText_, dlText_;
 };
 
-QString tagChipStyle(bool active, const QColor &accent, const Theme &theme)
-{
-    if (active) {
-        return QStringLiteral(
-            "QPushButton { background:%1; color:%2; border:1px solid %1; border-radius:8px;"
-            " padding:4px 10px; font-size:11px; font-weight:700; }"
-            "QPushButton:hover { background:%3; }")
-            .arg(accent.name(), design::readableTextOn(accent).name(), accent.lighter(110).name());
-    }
-    return QStringLiteral(
-        "QPushButton { background:%1; color:%2; border:1px solid %3; border-radius:8px;"
-        " padding:4px 10px; font-size:11px; font-weight:600; }"
-        "QPushButton:hover { background:%4; color:%5; border-color:%6; }")
-        .arg(theme.inset.name(), theme.muted.name(), theme.border.name(),
-             theme.hover.name(), theme.text.name(), accent.name());
-}
-
 QString categoryPillStyle(bool active, bool curseForgeStyle, const QColor &accent, const Theme &theme)
 {
     if (active) {
@@ -280,21 +192,6 @@ QString categoryPillStyle(bool active, bool curseForgeStyle, const QColor &accen
         " padding:5px 12px; font-size:12px; font-weight:600; }"
         "QPushButton:hover { background:%4; color:%5; }")
         .arg(theme.inset.name(), theme.muted.name(), theme.border.name(), theme.hover.name(), theme.text.name());
-}
-
-QString sortSegmentStyle(bool active, const QColor &accent, const Theme &theme)
-{
-    if (active) {
-        return QStringLiteral(
-            "QPushButton { background:%1; color:%2; border:none; border-radius:7px;"
-            " padding:5px 10px; font-size:11px; font-weight:700; }")
-            .arg(accent.name(), design::readableTextOn(accent).name());
-    }
-    return QStringLiteral(
-        "QPushButton { background:transparent; color:%1; border:none; border-radius:7px;"
-        " padding:5px 10px; font-size:11px; font-weight:600; }"
-        "QPushButton:hover { color:%2; background:%3; }")
-        .arg(theme.muted.name(), theme.text.name(), theme.hover.name());
 }
 
 } // namespace
@@ -318,7 +215,6 @@ AddonPortalPage::AddonPortalPage(PortalKind kind,
     searchDebounce_.setInterval(300);
     connect(&searchDebounce_, &QTimer::timeout, this, [this] {
         activeQuery_ = searchInput_ ? searchInput_->text().trimmed() : QString{};
-        updateQuickTagStyles();
         loadPage(1, false, false);
     });
 
@@ -364,31 +260,19 @@ void AddonPortalPage::setTransportForTesting(net::AsyncHttpTransport transport)
     if (curseforge_) curseforge_->setTransportForTesting(std::move(transport));
 }
 
-bool AddonPortalPage::isSetupPanelVisible() const
-{
-    return setupPanel_ && !setupPanel_->isHidden();
-}
-
-void AddonPortalPage::openFilesModalForFirstItem()
-{
-    if (!items_.isEmpty())
-        openFilesDialog(items_.first());
-}
-
-void AddonPortalPage::loadNextPageForTesting()
-{
-    if (hasMore_ && !loading_ && !loadingMore_)
-        loadPage(currentPage_ + 1, true, false);
-}
-
 void AddonPortalPage::triggerQuickTagForTesting(const QString &query)
 {
-    for (const auto &pair : quickTagButtons_) {
-        if (pair.first == query) {
-            pair.second->click();
-            return;
-        }
+    searchDebounce_.stop();
+    const bool isActive = (activeQuery_.compare(query, Qt::CaseInsensitive) == 0);
+    activeQuery_ = isActive ? QString{} : query;
+    if (searchInput_) {
+        searchInput_->blockSignals(true);
+        searchInput_->setText(activeQuery_);
+        searchInput_->blockSignals(false);
     }
+    if (clearSearchBtn_)
+        clearSearchBtn_->setVisible(!activeQuery_.isEmpty());
+    loadPage(1, false, false);
 }
 
 void AddonPortalPage::buildUi()
@@ -429,17 +313,12 @@ void AddonPortalPage::buildUi()
     tf.setWeight(QFont::Black);
     headerTitle_->setFont(tf);
     titleRow->addWidget(headerTitle_);
-
-    extBadge_ = new StatusBadge(tr("Extension"), NoticeTone::Accent, headerCard_);
-    liveBadge_ = new StatusBadge(tr("Real-Time Sync"), NoticeTone::Accent, headerCard_);
-    titleRow->addWidget(extBadge_);
-    titleRow->addWidget(liveBadge_);
     titleRow->addStretch();
     titleCol->addLayout(titleRow);
 
     headerSubtitle_ = new QLabel(kind_ == PortalKind::Mcpedl
-        ? tr("Discover, browse, and safely install community-created Minecraft Bedrock add-ons directly into your server.")
-        : tr("Explore Minecraft Bedrock add-ons, worlds, texture packs, and scripts — no API key required."),
+        ? tr("Discover and install Minecraft Bedrock add-ons for your server.")
+        : tr("Explore Minecraft Bedrock add-ons, worlds, texture packs, and scripts."),
         headerCard_);
     headerSubtitle_->setWordWrap(true);
     headerSubtitle_->setObjectName(QStringLiteral("caption"));
@@ -466,33 +345,14 @@ void AddonPortalPage::buildUi()
     spLay->addWidget(serverPillValue_);
     rightRow->addWidget(serverPill_);
 
-    if (kind_ == PortalKind::CurseForge) {
-        apiKeyBtn_ = new ActionButton(tr("API Key"), "settings");
-        apiKeyBtn_->setObjectName(QStringLiteral("cfApiKeyHeaderButton"));
-        connect(apiKeyBtn_, &QPushButton::clicked, this, &AddonPortalPage::openApiKeySettings);
-        rightRow->addWidget(apiKeyBtn_);
-    }
-
-    syncBtn_ = new ActionButton(tr("Check Updates & Sync"), "restart");
-    syncBtn_->setObjectName(QStringLiteral("portalSyncButton"));
-    syncBtn_->setToolTip(tr("Purge cached listings and fetch fresh results live from upstream."));
-    connect(syncBtn_, &QPushButton::clicked, this, [this] { reloadLive(true); });
-    rightRow->addWidget(syncBtn_);
-
     refreshBtn_ = new ActionButton(tr("Refresh"), "restart");
     refreshBtn_->setObjectName(QStringLiteral("portalRefreshButton"));
-    connect(refreshBtn_, &QPushButton::clicked, this, [this] { reloadLive(false); });
+    refreshBtn_->setToolTip(tr("Fetch fresh listings from upstream."));
+    connect(refreshBtn_, &QPushButton::clicked, this, [this] { reloadLive(true); });
     rightRow->addWidget(refreshBtn_);
-    rightRow->addStretch();
 
     hLay->addLayout(rightRow);
     root->addWidget(headerCard_);
-
-    // CurseForge inline BYO API key setup panel
-    if (kind_ == PortalKind::CurseForge) {
-        buildSetupPanel(this);
-        root->addWidget(setupPanel_);
-    }
 
     // Download progress banner
     downloadBanner_ = new QFrame(this);
@@ -515,12 +375,12 @@ void AddonPortalPage::buildUi()
     downloadBanner_->hide();
     root->addWidget(downloadBanner_);
 
-    // Control Bar Card (Search, Sort, Quick Tags, Category Pills, Result Count)
+    // Compact 2-row Control Bar: Row 1 = Search + Sort | Row 2 = Category pills + count
     controlBar_ = new QFrame(this);
     controlBar_->setObjectName(QStringLiteral("portalControlBar"));
     auto *cbLay = new QVBoxLayout(controlBar_);
     cbLay->setContentsMargins(12, 10, 12, 10);
-    cbLay->setSpacing(9);
+    cbLay->setSpacing(8);
 
     auto *searchRow = new QHBoxLayout();
     searchRow->setContentsMargins(0, 0, 0, 0);
@@ -530,8 +390,8 @@ void AddonPortalPage::buildUi()
     searchInput_->setObjectName(QStringLiteral("portalSearchInput"));
     searchInput_->setMinimumHeight(34);
     searchInput_->setPlaceholderText(kind_ == PortalKind::Mcpedl
-        ? tr("Search MCPEDL for furniture, backpacks, guns, zombies, shaders...")
-        : tr("Search CurseForge Bedrock add-ons, texture packs, or worlds (e.g. Bare Bones, Actions & Stuff)..."));
+        ? tr("Search MCPEDL add-ons, maps, shaders…")
+        : tr("Search CurseForge Bedrock add-ons, texture packs, or worlds…"));
     connect(searchInput_, &QLineEdit::textChanged, this, [this](const QString &txt) {
         if (clearSearchBtn_)
             clearSearchBtn_->setVisible(!txt.isEmpty());
@@ -540,7 +400,6 @@ void AddonPortalPage::buildUi()
     connect(searchInput_, &QLineEdit::returnPressed, this, [this] {
         searchDebounce_.stop();
         activeQuery_ = searchInput_->text().trimmed();
-        updateQuickTagStyles();
         loadPage(1, false, false);
     });
     searchRow->addWidget(searchInput_, 1);
@@ -554,7 +413,6 @@ void AddonPortalPage::buildUi()
         searchDebounce_.stop();
         searchInput_->clear();
         activeQuery_.clear();
-        updateQuickTagStyles();
         loadPage(1, false, false);
     });
     searchRow->addWidget(clearSearchBtn_);
@@ -564,98 +422,37 @@ void AddonPortalPage::buildUi()
     connect(searchBtn_, &QPushButton::clicked, this, [this] {
         searchDebounce_.stop();
         activeQuery_ = searchInput_->text().trimmed();
-        updateQuickTagStyles();
         loadPage(1, false, false);
     });
     searchRow->addWidget(searchBtn_);
 
     if (kind_ == PortalKind::Mcpedl) {
-        searchRow->addWidget(label(tr("Sort by:"), "caption", controlBar_));
         mcpedlSortCombo_ = new QComboBox(controlBar_);
         mcpedlSortCombo_->setObjectName(QStringLiteral("mcpedlSortCombo"));
         mcpedlSortCombo_->setMinimumHeight(32);
         mcpedlSortCombo_->addItem(tr("Latest Uploads"), QStringLiteral("latest"));
-        mcpedlSortCombo_->addItem(tr("Most Popular (All Time)"), QStringLiteral("popular"));
-        mcpedlSortCombo_->addItem(tr("Trending (This Week)"), QStringLiteral("popular-week"));
-        mcpedlSortCombo_->addItem(tr("Top Rated (This Month)"), QStringLiteral("popular-month"));
+        mcpedlSortCombo_->addItem(tr("Most Popular"), QStringLiteral("popular"));
+        mcpedlSortCombo_->addItem(tr("Trending (Week)"), QStringLiteral("popular-week"));
+        mcpedlSortCombo_->addItem(tr("Top Rated (Month)"), QStringLiteral("popular-month"));
         connect(mcpedlSortCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
             sortKey_ = mcpedlSortCombo_->currentData().toString();
             loadPage(1, false, false);
         });
         searchRow->addWidget(mcpedlSortCombo_);
     } else {
-        auto *seg = new QFrame(controlBar_);
-        seg->setObjectName(QStringLiteral("cfSortSegment"));
-        auto *segLay = new QHBoxLayout(seg);
-        segLay->setContentsMargins(3, 3, 3, 3);
-        segLay->setSpacing(2);
-        const QList<QPair<QString, QString>> sorts{
-            {QStringLiteral("newest"), tr("Newest Uploads")},
-            {QStringLiteral("popular"), tr("Most Popular")},
-            {QStringLiteral("downloads"), tr("Downloads")}
-        };
-        for (const auto &s : sorts) {
-            auto *btn = new QPushButton(s.second, seg);
-            btn->setCursor(Qt::PointingHandCursor);
-            btn->setObjectName(QStringLiteral("cfSort_%1").arg(s.first));
-            connect(btn, &QPushButton::clicked, this, [this, key = s.first] {
-                sortKey_ = key;
-                updateSortStyles();
-                loadPage(1, false, false);
-            });
-            segLay->addWidget(btn);
-            cfSortButtons_.append({s.first, btn});
-        }
-        searchRow->addWidget(seg);
-    }
-    cbLay->addLayout(searchRow);
-
-    // Quick search tag chips row (wrapping ChipFlowLayout avoids narrow-width clipping)
-    quickTagsRow_ = new QWidget(controlBar_);
-    auto *qtLay = new ChipFlowLayout(quickTagsRow_, 6);
-    auto *popLbl = label(tr("Popular:"), "caption", quickTagsRow_);
-    popLbl->setMinimumHeight(24);
-    qtLay->addWidget(popLbl);
-    const QList<QPair<QString, QString>> tags = (kind_ == PortalKind::Mcpedl)
-        ? QList<QPair<QString, QString>>{
-            {QStringLiteral("furniture"), tr("Furniture")},
-            {QStringLiteral("backpack"), tr("Backpacks")},
-            {QStringLiteral("weapon"), tr("Weapons & Armor")},
-            {QStringLiteral("guns"), tr("Guns & Firearms")},
-            {QStringLiteral("zombie"), tr("Zombies Survival")},
-            {QStringLiteral("pokemon"), tr("Pok\u00e9drock")},
-            {QStringLiteral("shader"), tr("Shaders")},
-            {QStringLiteral("vehicle"), tr("Cars & Vehicles")},
-            {QStringLiteral("skyblock"), tr("SkyBlock")}
-        }
-        : QList<QPair<QString, QString>>{
-            {QStringLiteral("Bare Bones"), tr("Bare Bones")},
-            {QStringLiteral("Actions & Stuff"), tr("Actions & Stuff")},
-            {QStringLiteral("furniture"), tr("Furniture")},
-            {QStringLiteral("backpack"), tr("Backpacks")},
-            {QStringLiteral("shader"), tr("Shaders")},
-            {QStringLiteral("dynamic light"), tr("Dynamic Light")},
-            {QStringLiteral("survival"), tr("Survival")}
-        };
-    for (const auto &t : tags) {
-        auto *btn = new QPushButton(escapeMnemonic(t.second), quickTagsRow_);
-        btn->setCursor(Qt::PointingHandCursor);
-        btn->setObjectName(QStringLiteral("quickTag_%1").arg(t.first));
-        connect(btn, &QPushButton::clicked, this, [this, q = t.first] {
-            searchDebounce_.stop();
-            const bool isActive = (activeQuery_.compare(q, Qt::CaseInsensitive) == 0);
-            activeQuery_ = isActive ? QString{} : q;
-            searchInput_->blockSignals(true);
-            searchInput_->setText(activeQuery_);
-            searchInput_->blockSignals(false);
-            clearSearchBtn_->setVisible(!activeQuery_.isEmpty());
-            updateQuickTagStyles();
+        cfSortCombo_ = new QComboBox(controlBar_);
+        cfSortCombo_->setObjectName(QStringLiteral("cfSortCombo"));
+        cfSortCombo_->setMinimumHeight(32);
+        cfSortCombo_->addItem(tr("Newest Uploads"), QStringLiteral("newest"));
+        cfSortCombo_->addItem(tr("Most Popular"), QStringLiteral("popular"));
+        cfSortCombo_->addItem(tr("Downloads"), QStringLiteral("downloads"));
+        connect(cfSortCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
+            sortKey_ = cfSortCombo_->currentData().toString();
             loadPage(1, false, false);
         });
-        qtLay->addWidget(btn);
-        quickTagButtons_.append({t.first, btn});
+        searchRow->addWidget(cfSortCombo_);
     }
-    cbLay->addWidget(quickTagsRow_);
+    cbLay->addLayout(searchRow);
 
     // Category pills + result count row
     auto *catRow = new QHBoxLayout();
@@ -663,10 +460,10 @@ void AddonPortalPage::buildUi()
     catRow->setSpacing(6);
     const QList<QPair<QString, QString>> cats = (kind_ == PortalKind::Mcpedl)
         ? QList<QPair<QString, QString>>{
-            {QStringLiteral("all"), tr("All Add-Ons")},
+            {QStringLiteral("all"), tr("All")},
             {QStringLiteral("addons"), tr("Add-Ons")},
             {QStringLiteral("texture-packs"), tr("Texture Packs")},
-            {QStringLiteral("maps"), tr("Maps & Worlds")},
+            {QStringLiteral("maps"), tr("Maps")},
             {QStringLiteral("scripts"), tr("Scripts")}
         }
         : QList<QPair<QString, QString>>{
@@ -698,7 +495,7 @@ void AddonPortalPage::buildUi()
 
     root->addWidget(controlBar_);
 
-    // Error / Offline notice (hidden while CurseForge inline setup panel is visible)
+    // Error / Offline notice
     errorNotice_ = new InlineNotice(NoticeTone::Warning, this);
     errorNotice_->setObjectName(QStringLiteral("portalErrorNotice"));
     errorNotice_->hide();
@@ -746,7 +543,6 @@ void AddonPortalPage::buildUi()
         activeQuery_.clear();
         category_ = QStringLiteral("all");
         clearSearchBtn_->hide();
-        updateQuickTagStyles();
         updateCategoryStyles();
         loadPage(1, false, false);
     });
@@ -777,159 +573,18 @@ void AddonPortalPage::buildUi()
     root->addWidget(scrollArea_, 1);
 
     setAppearance(theme_, animated_);
-    updateSetupVisibility();
 }
 
-void AddonPortalPage::buildSetupPanel(QWidget *parent)
+void AddonPortalPage::openFilesModalForFirstItem()
 {
-    setupPanel_ = new QFrame(parent);
-    setupPanel_->setObjectName(QStringLiteral("cfApiKeySetupPanel"));
-    auto *lay = new QVBoxLayout(setupPanel_);
-    lay->setContentsMargins(16, 14, 16, 14);
-    lay->setSpacing(10);
-
-    auto *title = new QLabel(tr("CurseForge Connection & Optional Personal API Key"), setupPanel_);
-    QFont tf = title->font();
-    tf.setPixelSize(14);
-    tf.setWeight(QFont::Bold);
-    title->setFont(tf);
-    lay->addWidget(title);
-
-    auto *desc = new QLabel(
-        tr("The built-in CurseForge Bedrock gateway works automatically with zero setup and keeps API credentials off GitHub and out of the app binary. Optionally paste your own personal key from console.curseforge.com below to connect directly using your own quota."),
-        setupPanel_);
-    desc->setWordWrap(true);
-    desc->setObjectName(QStringLiteral("caption"));
-    lay->addWidget(desc);
-
-    auto *inputRow = new QHBoxLayout();
-    inputRow->setSpacing(8);
-    apiKeyInput_ = new QLineEdit(setupPanel_);
-    apiKeyInput_->setObjectName(QStringLiteral("cfApiKeyInput"));
-    apiKeyInput_->setEchoMode(QLineEdit::Password);
-    apiKeyInput_->setMinimumHeight(34);
-    apiKeyInput_->setPlaceholderText(tr("Optional personal CurseForge API key (stored locally)"));
-    apiKeyInput_->setText(content::provider::CurseForgeProvider::configuredApiKey());
-    inputRow->addWidget(apiKeyInput_, 1);
-
-    apiKeyToggle_ = new QPushButton(tr("Show"), setupPanel_);
-    apiKeyToggle_->setCursor(Qt::PointingHandCursor);
-    apiKeyToggle_->setMinimumHeight(34);
-    connect(apiKeyToggle_, &QPushButton::clicked, this, [this] {
-        const bool masked = (apiKeyInput_->echoMode() == QLineEdit::Password);
-        apiKeyInput_->setEchoMode(masked ? QLineEdit::Normal : QLineEdit::Password);
-        apiKeyToggle_->setText(masked ? tr("Hide") : tr("Show"));
-    });
-    inputRow->addWidget(apiKeyToggle_);
-    lay->addLayout(inputRow);
-
-    auto *btnRow = new QHBoxLayout();
-    btnRow->setSpacing(8);
-    testKeyBtn_ = new ActionButton(tr("Test Connection"), "check");
-    testKeyBtn_->setObjectName(QStringLiteral("cfTestKeyButton"));
-    connect(testKeyBtn_, &QPushButton::clicked, this, &AddonPortalPage::testApiKeyConnection);
-    saveKeyBtn_ = new ActionButton(tr("Save & Connect"), "plugins", true);
-    saveKeyBtn_->setObjectName(QStringLiteral("cfSaveKeyButton"));
-    connect(saveKeyBtn_, &QPushButton::clicked, this, &AddonPortalPage::saveAndConnectApiKey);
-    getKeyBtn_ = new ActionButton(tr("Get API Key…"), "worlds");
-    connect(getKeyBtn_, &QPushButton::clicked, this, [] {
-        QDesktopServices::openUrl(QUrl(QStringLiteral("https://console.curseforge.com/")));
-    });
-    clearKeyBtn_ = new ActionButton(tr("Use Built-In Gateway"), "trash");
-    clearKeyBtn_->setVariant(ActionButton::Variant::Destructive);
-    connect(clearKeyBtn_, &QPushButton::clicked, this, [this] {
-        content::provider::CurseForgeProvider::clearApiKey();
-        apiKeyInput_->clear();
-        forceShowSetup_ = false;
-        updateSetupVisibility();
-        reloadLive(true);
-        if (setupStatusLabel_)
-            setupStatusLabel_->setText(tr("Personal key cleared. Switched back to built-in gateway."));
-    });
-    btnRow->addWidget(saveKeyBtn_);
-    btnRow->addWidget(testKeyBtn_);
-    btnRow->addWidget(getKeyBtn_);
-    btnRow->addWidget(clearKeyBtn_);
-    btnRow->addStretch();
-    lay->addLayout(btnRow);
-
-    setupStatusLabel_ = label({}, "caption", setupPanel_);
-    setupStatusLabel_->setWordWrap(true);
-    lay->addWidget(setupStatusLabel_);
+    if (!items_.isEmpty())
+        openFilesDialog(items_.first());
 }
 
-void AddonPortalPage::updateSetupVisibility()
+void AddonPortalPage::loadNextPageForTesting()
 {
-    if (kind_ != PortalKind::CurseForge)
-        return;
-    const bool ready = content::provider::CurseForgeProvider::isReady();
-    const bool hasKey = content::provider::CurseForgeProvider::hasApiKey();
-    const bool showSetup = !ready || forceShowSetup_;
-    if (setupPanel_)
-        setupPanel_->setVisible(showSetup);
-    if (clearKeyBtn_)
-        clearKeyBtn_->setVisible(hasKey);
-    if (apiKeyBtn_)
-        apiKeyBtn_->setVisible(ready && !forceShowSetup_);
-    // Avoid duplicate error banner, loading skeletons, quick tags, and Load More while setup panel is open
-    if (showSetup) {
-        hideErrorNotice();
-        renderSkeletons(false);
-        if (quickTagsRow_) quickTagsRow_->hide();
-        if (emptyState_) emptyState_->hide();
-        if (footerBar_) footerBar_->hide();
-        if (controlBar_) controlBar_->setVisible(ready);
-        if (gridHost_) gridHost_->setVisible(ready && !items_.isEmpty());
-    } else {
-        if (controlBar_) controlBar_->show();
-        if (quickTagsRow_) quickTagsRow_->show();
-        if (gridHost_) gridHost_->show();
-    }
-}
-
-void AddonPortalPage::openApiKeySettings()
-{
-    if (kind_ != PortalKind::CurseForge)
-        return;
-    forceShowSetup_ = true;
-    if (apiKeyInput_)
-        apiKeyInput_->setText(content::provider::CurseForgeProvider::configuredApiKey());
-    if (setupStatusLabel_)
-        setupStatusLabel_->clear();
-    updateSetupVisibility();
-}
-
-void AddonPortalPage::testApiKeyConnection()
-{
-    if (!curseforge_ || !apiKeyInput_)
-        return;
-    const QString key = apiKeyInput_->text().trimmed();
-    testKeyBtn_->setLoading(true);
-    setupStatusLabel_->setText(tr("Testing connection to CurseForge Bedrock API v1…"));
-    curseforge_->testConnection(key, this, [this](bool ok, const QString &message) {
-        testKeyBtn_->setLoading(false);
-        setupStatusLabel_->setText(ok ? tr("Connected! %1").arg(message) : message);
-        setupStatusLabel_->setStyleSheet(QStringLiteral("color:%1; font-weight:600;")
-            .arg(ok ? QStringLiteral("#10B981") : theme_.error.name()));
-    });
-}
-
-void AddonPortalPage::saveAndConnectApiKey()
-{
-    if (!curseforge_ || !apiKeyInput_)
-        return;
-    const QString key = apiKeyInput_->text().trimmed();
-    if (key.isEmpty()) {
-        setupStatusLabel_->setText(tr("Paste a valid CurseForge x-api-key first."));
-        setupStatusLabel_->setStyleSheet(QStringLiteral("color:%1;").arg(theme_.error.name()));
-        return;
-    }
-    content::provider::CurseForgeProvider::saveApiKey(key);
-    forceShowSetup_ = false;
-    updateSetupVisibility();
-    reloadLive(true);
-    if (notify)
-        notify(tr("CurseForge API key saved locally. Loading Bedrock packs…"));
+    if (hasMore_ && !loading_ && !loadingMore_)
+        loadPage(currentPage_ + 1, true, false);
 }
 
 void AddonPortalPage::refreshTargetServer()
@@ -947,33 +602,22 @@ void AddonPortalPage::reloadLive(bool forceRefresh)
         if (mcpedl_) mcpedl_->clearCache();
         if (curseforge_) curseforge_->clearCache();
     }
-    if (kind_ == PortalKind::CurseForge && !content::provider::CurseForgeProvider::isReady()) {
-        updateSetupVisibility();
-        return;
-    }
     loadPage(1, false, forceRefresh);
 }
 
 void AddonPortalPage::showErrorNotice(const content::provider::ProviderError &err)
 {
-    if (isSetupPanelVisible())
-        return;
     const NoticeTone tone = (err.code == content::provider::ProviderErrorCode::AuthRequired)
         ? NoticeTone::Error : NoticeTone::Warning;
     const QString title = (err.code == content::provider::ProviderErrorCode::Offline)
         ? tr("Offline — Could Not Reach Provider")
         : (err.code == content::provider::ProviderErrorCode::AuthRequired)
-            ? tr("API Key Required or Rejected")
+            ? tr("Unable to Connect to Provider")
             : (err.code == content::provider::ProviderErrorCode::RateLimited)
                 ? tr("Rate Limit Reached")
                 : tr("Unable to Load Listings");
     errorNotice_->setNotice(tone, title, net::redactCredentials(err.message));
-    if (err.code == content::provider::ProviderErrorCode::AuthRequired && kind_ == PortalKind::CurseForge) {
-        errorNotice_->setActions(tr("Configure API Key"), [this] { openApiKeySettings(); },
-                                 tr("Retry"), [this] { loadPage(1, false, true); });
-    } else {
-        errorNotice_->setActions(tr("Retry"), [this] { loadPage(1, false, true); });
-    }
+    errorNotice_->setActions(tr("Retry"), [this] { loadPage(1, false, true); });
     errorNotice_->setAppearance(theme_, animated_);
     errorNotice_->show();
 }
@@ -988,7 +632,7 @@ void AddonPortalPage::renderSkeletons(bool show)
 {
     if (!skeletonHost_)
         return;
-    if (show && !isSetupPanelVisible()) {
+    if (show) {
         const int cols = computeColumnCount();
         for (int i = 0; i < skeletons_.size(); ++i) {
             skeletonGrid_->removeWidget(skeletons_[i]);
@@ -1006,22 +650,16 @@ void AddonPortalPage::renderSkeletons(bool show)
 
 void AddonPortalPage::loadPage(int page, bool append, bool forceRefresh)
 {
-    if (kind_ == PortalKind::CurseForge && !content::provider::CurseForgeProvider::isReady()) {
-        updateSetupVisibility();
-        return;
-    }
     if (append) {
         loadingMore_ = true;
         if (loadMoreBtn_) loadMoreBtn_->setLoading(true);
     } else {
-        // Cancel any superseded request and guarantee header controls stay interactive after completion/reset.
         if (mcpedl_) mcpedl_->cancel();
         if (curseforge_) curseforge_->cancel();
         loading_ = true;
         hideErrorNotice();
         renderSkeletons(true);
     }
-    if (syncBtn_) syncBtn_->setEnabled(true);
     if (refreshBtn_) refreshBtn_->setEnabled(true);
 
     content::provider::PortalQuery q;
@@ -1036,7 +674,6 @@ void AddonPortalPage::loadPage(int page, bool append, bool forceRefresh)
         loading_ = false;
         loadingMore_ = false;
         if (loadMoreBtn_) loadMoreBtn_->setLoading(false);
-        if (syncBtn_) syncBtn_->setEnabled(true);
         if (refreshBtn_) refreshBtn_->setEnabled(true);
         renderSkeletons(false);
 
@@ -1047,17 +684,7 @@ void AddonPortalPage::loadPage(int page, bool append, bool forceRefresh)
                 hasMore_ = false;
                 renderItems();
             }
-            if (res.error.code == content::provider::ProviderErrorCode::AuthRequired
-                && kind_ == PortalKind::CurseForge) {
-                forceShowSetup_ = true;
-                updateSetupVisibility();
-                if (setupStatusLabel_) {
-                    setupStatusLabel_->setText(res.error.message);
-                    setupStatusLabel_->setStyleSheet(QStringLiteral("color:%1;").arg(theme_.error.name()));
-                }
-            } else {
-                showErrorNotice(res.error);
-            }
+            showErrorNotice(res.error);
             updateFooterState();
             return;
         }
@@ -1123,13 +750,6 @@ void AddonPortalPage::renderItems()
         if (QWidget *w = li->widget())
             w->deleteLater();
         delete li;
-    }
-
-    if (isSetupPanelVisible()) {
-        gridHost_->hide();
-        emptyState_->hide();
-        footerBar_->hide();
-        return;
     }
 
     if (items_.isEmpty()) {
@@ -1343,16 +963,14 @@ void AddonPortalPage::updateFooterState()
         resultCountLabel_->setText(tr("%1 %2 for \u201c%3\u201d")
             .arg(shownTotal).arg(shownTotal == 1 ? tr("result") : tr("results"), activeQuery_));
     } else if (totalCount_ > items_.size()) {
-        resultCountLabel_->setText(tr("Showing %1 of %2 community uploads").arg(items_.size()).arg(totalCount_));
+        resultCountLabel_->setText(tr("%1 / %2 results").arg(items_.size()).arg(totalCount_));
     } else {
-        resultCountLabel_->setText(tr("Showing %1 community uploads").arg(items_.size()));
+        resultCountLabel_->setText(tr("%1 %2").arg(items_.size()).arg(items_.size() == 1 ? tr("result") : tr("results")));
     }
 
-    if (!isSetupPanelVisible()) {
-        footerBar_->show();
-        loadMoreBtn_->setVisible(hasMore_);
-        allLoadedLabel_->setVisible(!hasMore_);
-    }
+    footerBar_->show();
+    loadMoreBtn_->setVisible(hasMore_);
+    allLoadedLabel_->setVisible(!hasMore_);
 }
 
 void AddonPortalPage::openFilesDialog(const content::provider::PortalItem &item)
@@ -1767,20 +1385,6 @@ void AddonPortalPage::updateCategoryStyles()
         c.second->setStyleSheet(categoryPillStyle(category_ == c.first, kind_ == PortalKind::CurseForge, accent, theme_));
 }
 
-void AddonPortalPage::updateSortStyles()
-{
-    const QColor accent = accentColor();
-    for (const auto &s : cfSortButtons_)
-        s.second->setStyleSheet(sortSegmentStyle(sortKey_ == s.first, accent, theme_));
-}
-
-void AddonPortalPage::updateQuickTagStyles()
-{
-    const QColor accent = accentColor();
-    for (const auto &t : quickTagButtons_)
-        t.second->setStyleSheet(tagChipStyle(activeQuery_.compare(t.first, Qt::CaseInsensitive) == 0, accent, theme_));
-}
-
 void AddonPortalPage::updateHeaderContext()
 {
     const QColor accent = accentColor();
@@ -1806,11 +1410,6 @@ void AddonPortalPage::updateHeaderContext()
             "QFrame#portalControlBar { background:%1; border:1px solid %2; border-radius:14px; }")
             .arg(theme_.card.name(), theme_.border.name()));
     }
-    if (setupPanel_) {
-        setupPanel_->setStyleSheet(QStringLiteral(
-            "QFrame#cfApiKeySetupPanel { background:%1; border:1px solid rgba(%2,%3,%4,0.45); border-radius:14px; }")
-            .arg(theme_.card.name()).arg(accent.red()).arg(accent.green()).arg(accent.blue()));
-    }
     if (downloadBanner_) {
         downloadBanner_->setStyleSheet(QStringLiteral(
             "QFrame#portalDownloadBanner { background:%1; border:1px solid %2; border-radius:12px; }")
@@ -1823,18 +1422,10 @@ void AddonPortalPage::setAppearance(const Theme &theme, bool animated)
     theme_ = theme;
     animated_ = animated;
     updateHeaderContext();
-    if (extBadge_) extBadge_->setAppearance(theme);
-    if (liveBadge_) liveBadge_->setAppearance(theme);
-    if (syncBtn_) syncBtn_->setAppearance(theme, animated);
     if (refreshBtn_) refreshBtn_->setAppearance(theme, animated);
-    if (apiKeyBtn_) apiKeyBtn_->setAppearance(theme, animated);
     if (searchBtn_) searchBtn_->setAppearance(theme, animated);
     if (loadMoreBtn_) loadMoreBtn_->setAppearance(theme, animated);
     if (cancelDownloadBtn_) cancelDownloadBtn_->setAppearance(theme, animated);
-    if (testKeyBtn_) testKeyBtn_->setAppearance(theme, animated);
-    if (saveKeyBtn_) saveKeyBtn_->setAppearance(theme, animated);
-    if (getKeyBtn_) getKeyBtn_->setAppearance(theme, animated);
-    if (clearKeyBtn_) clearKeyBtn_->setAppearance(theme, animated);
     if (emptyState_) emptyState_->setAppearance(theme, animated);
     if (errorNotice_) errorNotice_->setAppearance(theme, animated);
     for (auto *sk : skeletons_)
@@ -1846,8 +1437,6 @@ void AddonPortalPage::setAppearance(const Theme &theme, bool animated)
             .arg(theme.inset.name(), theme.muted.name(), theme.border.name(), theme.text.name(), theme.hover.name()));
     }
     updateCategoryStyles();
-    updateSortStyles();
-    updateQuickTagStyles();
     renderItems();
 }
 
@@ -1855,11 +1444,9 @@ void AddonPortalPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
     refreshTargetServer();
-    updateSetupVisibility();
     if (!firstShown_) {
         firstShown_ = true;
-        if (kind_ == PortalKind::Mcpedl || content::provider::CurseForgeProvider::hasApiKey())
-            loadPage(1, false, false);
+        loadPage(1, false, false);
     }
 }
 
