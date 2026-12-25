@@ -154,13 +154,23 @@ void OptimizerConnection::retry()
 {
     if (!active_)
         return;
+    const bool wasConnected = (state_ == State::Connected) || everConnected_;
+    // Always tear down any active or half-open socket before attempting a fresh handshake.
+    if (socket_.state() != QLocalSocket::UnconnectedState) {
+        socket_.abort();
+    }
+    readBuffer_.clear();
+    pendingBodyLen_ = 0;
+    clientNonce_.clear();
+    serverNonce_.clear();
+    failAllPending(QStringLiteral("reconnecting"));
     gaveUp_ = false;
     reconnectAttempts_ = 0;
     backoffMs_ = 300;
     nextConnectMs_ = clock_.elapsed();
     if (!timer_.isActive())
         timer_.start();
-    setState(State::Waiting, tr("Retrying Optimizer IPC connection…"));
+    setState(wasConnected ? State::Reconnecting : State::Waiting, tr("Retrying Optimizer IPC connection…"));
     attemptConnect();
 }
 

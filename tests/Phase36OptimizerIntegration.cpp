@@ -6,12 +6,17 @@
 #include "ui/pages/OptimizationPage.hpp"
 
 #include <QApplication>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -120,6 +125,12 @@ int runPhase36OptimizerIntegration(const QStringList &)
                     } else if (action == "worldprep.about") {
                         writeFramed(sock, {{"type", "response"}, {"id", id}, {"ok", true}, {"code", "ok"},
                             {"payload", QJsonObject{{"upstream_author", "ozz (ozorical)"}}}});
+                    } else if (action == "worldprep.areas") {
+                        writeFramed(sock, {{"type", "response"}, {"id", id}, {"ok", true}, {"code", "ok"},
+                            {"payload", QJsonObject{{"active_slots", QJsonArray{
+                                QJsonObject{{"slot_name", "eo_prep0"}, {"cell_index", 3},
+                                            {"loaded_chunks", 12}, {"expected_chunks", 16},
+                                            {"stage", "settling"}, {"attempt", 1}}}}}}});
                     } else {
                         writeFramed(sock, {{"type", "response"}, {"id", id}, {"ok", true}, {"code", "ok"},
                             {"payload", QJsonObject{{"echo", action}}}});
@@ -174,15 +185,38 @@ int runPhase36OptimizerIntegration(const QStringList &)
         });
         pumpUntil(3000, [&] { return gotAbout; });
         ok &= check(gotAbout && author == "ozz (ozorical)", "Request/response correlation returns Chunkize attribution");
+
+        // Regression test: retry() while already Connected cleanly re-authenticates (never stuck in Waiting/Offline)
+        const int beforeRetryHandshakes = handshakeCount;
+        conn.retry();
+        pumpUntil(4000, [&] { return conn.isConnected() && handshakeCount > beforeRetryHandshakes; });
+        ok &= check(conn.isConnected() && handshakeCount > beforeRetryHandshakes,
+                    "retry() while Connected re-authenticates cleanly");
         conn.stop();
     }
-    server.close();
 
-    // 3. OptimizationPage 10-section UI, Gate A/B badges, Chunkize attribution, non-inert tabs
+    // 3. OptimizationPage 10-section UI, Gate A/B badges, offline button gating, seed auto-fill & areas table
     {
         QTemporaryDir temp;
         ok &= check(temp.isValid(), "Temp dir created for OptimizationPage test");
-        ServerManager manager(temp.filePath("servers.json"));
+        const QString srvDir = temp.filePath("srv");
+        QDir().mkpath(srvDir);
+        QFile props(srvDir + "/server.properties");
+        ok &= check(props.open(QIODevice::WriteOnly | QIODevice::Text), "Write test server.properties");
+        props.write("level-name=test-world\nlevel-seed=4310926\n");
+        props.close();
+
+        ServerManager manager(temp.filePath("registry"));
+        ServerDefinition def;
+        def.name = QStringLiteral("Phase36 Test");
+        def.directory = srvDir;
+        def.workingDirectory = srvDir;
+        def.executable = QApplication::applicationFilePath();
+        QString savedId;
+        const QString storeErr = manager.store(def, &savedId);
+        ok &= check(storeErr.isEmpty(), "Store test server in manager");
+        if (!savedId.isEmpty()) manager.select(savedId);
+
         MonitoringService monitor(manager);
         OptimizationPage page(manager, monitor);
         page.resize(1100, 720);
@@ -191,12 +225,36 @@ int runPhase36OptimizerIntegration(const QStringList &)
         ok &= check(page.findChild<QLabel *>("chunkizeAttribution") != nullptr, "Chunkize attribution label present");
         ok &= check(page.findChild<QLabel *>("worldPrepGateBNotice") != nullptr, "World Prep Gate B honesty notice present");
         ok &= check(page.findChild<QPlainTextEdit *>("optimizationAdvisorReport") != nullptr, "Legacy report widget preserved");
+        auto *seedEdit = page.findChild<QLineEdit *>("worldPrepSeedEdit");
+        ok &= check(seedEdit != nullptr && seedEdit->text() == "4310926", "World Prep seed auto-fills from server.properties");
+        auto *reconnectBtn = page.findChild<QPushButton *>("optimizerReconnectIpcBtn");
+        ok &= check(reconnectBtn != nullptr && reconnectBtn->isEnabled(), "Reconnect IPC button enabled when server selected");
+        auto *addonTable = page.findChild<QTableWidget *>("optimizerAddonTable");
+        ok &= check(addonTable != nullptr && addonTable->columnCount() == 6, "Add-on table includes Mean/Median/p95 columns");
         for (const auto &sec : {"overview", "addons", "workload", "autotune", "diagnostics",
                                 "workers", "worldprep", "reports", "capabilities", "config"}) {
             page.openSection(QString::fromLatin1(sec));
             ok &= check(page.currentSection() == QString::fromLatin1(sec), "Section tab navigation works");
         }
+
+        // Connect real mock IPC to active server and verify wpAreasTable populates
+        auto *proc = manager.active();
+        ok &= check(proc != nullptr, "Active server process present");
+        if (proc) {
+            proc->optimizer().connectDirect(endpoint, secretHex, sessionId, serverId);
+            pumpUntil(4000, [&] { return proc->optimizer().isConnected(); });
+            page.openSection(QStringLiteral("worldprep"));
+            auto *areasTable = page.findChild<QTableWidget *>("worldPrepAreasTable");
+            pumpUntil(3000, [&] { return areasTable && areasTable->rowCount() == 1; });
+            ok &= check(areasTable && areasTable->rowCount() == 1
+                        && areasTable->item(0, 0) && areasTable->item(0, 0)->text() == "eo_prep0",
+                        "World Prep areas table populates from worldprep.areas IPC response");
+            proc->optimizer().stop();
+            pumpUntil(1000, [&] { return !proc->optimizer().isConnected(); });
+            ok &= check(areasTable && areasTable->rowCount() == 0, "World Prep areas table clears when IPC goes offline");
+        }
     }
+    server.close();
 
     std::printf("phase36-optimizer-integration: %s\n", ok ? "PASSED" : "FAILED");
     return ok ? 0 : 1;

@@ -37,6 +37,9 @@ private:
     void render();
     void bindActiveServer();
     void updateFromIpc();
+    void updateIpcButtonStates();
+    void populateWorldPrepSeed(bool force = false);
+    void refreshWorldPrepAreas();
     void sendIpc(const QString &action, const QJsonObject &params = {},
                  std::function<void(bool ok, const QString &code, const QJsonObject &payload)> cb = {});
     void exportAdvisor();
@@ -64,9 +67,16 @@ private:
     OptimizerAdvisorExport advisor_;
     QPointer<ServerProcess> exportServer_;
     quint64 exportSession_ = 0, exportSequence_ = 0;
+    bool exportViaIpc_ = false;
+    QString exportPrevFile_;
+    QDateTime exportPrevModified_;
     QTimer exportTimer_;
     QElapsedTimer exportWait_;
+    QElapsedTimer wpAreasTimer_;
+    QString wpBoundServerId_;
     bool refreshing_ = false, applying_ = false, binaryPresent_ = false;
+    QList<ActionButton *> ipcButtons_;
+    ActionButton *reconnectIpcBtn_ = nullptr;
 
     SectionTabs *tabs_ = nullptr;
     QStackedWidget *stack_ = nullptr;
