@@ -21,17 +21,21 @@
 #include <QGridLayout>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLinearGradient>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QSizePolicy>
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
@@ -48,6 +52,119 @@ int artwork(const QString &name)
     if (name.contains("the end", Qt::CaseInsensitive)) return 2;
     return 0;
 }
+
+class WorldBanner final : public QWidget {
+public:
+    explicit WorldBanner(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setFixedHeight(174);
+        setToolTip(QObject::tr("Decorative voxel world artwork"));
+    }
+
+    QSize sizeHint() const override { return {480, 174}; }
+    QSize minimumSizeHint() const override { return {260, 174}; }
+
+    void setWorld(const QString &artPath, const QString &title, const QString &subtitle, bool active, const Theme &theme)
+    {
+        if (artPath_ != artPath) {
+            artPath_ = artPath;
+            pixmap_ = QPixmap(artPath);
+        }
+        title_ = title;
+        subtitle_ = subtitle;
+        active_ = active;
+        theme_ = theme;
+        update();
+    }
+
+    void setAppearance(const Theme &theme)
+    {
+        theme_ = theme;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        constexpr double radius = 14.0;
+        QPainterPath clip;
+        clip.addRoundedRect(bounds, radius, radius);
+        p.setClipPath(clip);
+
+        // Cover-crop artwork seamlessly across the entire panel width.
+        if (!pixmap_.isNull()) {
+            const QSizeF target = bounds.size();
+            const QSizeF src = pixmap_.size();
+            const double scale = qMax(target.width() / src.width(), target.height() / src.height());
+            const double drawW = src.width() * scale;
+            const double drawH = src.height() * scale;
+            const QRectF dst(bounds.center().x() - drawW * 0.5, bounds.center().y() - drawH * 0.5, drawW, drawH);
+            p.drawPixmap(dst, pixmap_, QRectF(0, 0, src.width(), src.height()));
+        } else {
+            p.fillRect(bounds, theme_.inset);
+        }
+
+        // Smooth bottom gradient scrim for legible white text over bright voxel sky/terrain.
+        QLinearGradient scrim(bounds.left(), bounds.top() + bounds.height() * 0.15, bounds.left(), bounds.bottom());
+        scrim.setColorAt(0.0, QColor(8, 10, 18, 18));
+        scrim.setColorAt(0.52, QColor(8, 10, 18, 110));
+        scrim.setColorAt(1.0, QColor(8, 10, 18, 224));
+        p.fillRect(bounds, scrim);
+
+        // Status pill top-right
+        const QString badgeText = active_ ? QObject::tr("Active World") : QObject::tr("Inactive World");
+        QFont badgeFont = font();
+        badgeFont.setPointSize(9);
+        badgeFont.setWeight(QFont::DemiBold);
+        p.setFont(badgeFont);
+        const QFontMetrics bfm(badgeFont);
+        const int bw = bfm.horizontalAdvance(badgeText) + 22;
+        const QRectF pill(bounds.right() - bw - 16, bounds.top() + 14, bw, 24);
+        QColor pillBg = active_ ? theme_.accent : QColor(15, 20, 32, 190);
+        if (active_) pillBg.setAlpha(215);
+        p.setPen(QPen(active_ ? QColor(255, 255, 255, 70) : QColor(255, 255, 255, 45), 1.0));
+        p.setBrush(pillBg);
+        p.drawRoundedRect(pill, 12, 12);
+        p.setPen(Qt::white);
+        p.drawText(pill, Qt::AlignCenter, badgeText);
+
+        // Title & subtitle bottom-left
+        QFont titleFont = font();
+        titleFont.setPointSize(20);
+        titleFont.setWeight(QFont::Bold);
+        p.setFont(titleFont);
+        const QRectF textArea = bounds.adjusted(20, 0, -20, -18);
+        const QFontMetrics tfm(titleFont);
+        const QString elidedTitle = tfm.elidedText(title_, Qt::ElideRight, int(textArea.width()));
+        p.setPen(Qt::white);
+        p.drawText(QRectF(textArea.left(), textArea.bottom() - 52, textArea.width(), 30),
+                   Qt::AlignLeft | Qt::AlignBottom, elidedTitle);
+
+        QFont subFont = font();
+        subFont.setPointSize(10);
+        p.setFont(subFont);
+        p.setPen(QColor(226, 232, 240, 225));
+        p.drawText(QRectF(textArea.left(), textArea.bottom() - 22, textArea.width(), 20),
+                   Qt::AlignLeft | Qt::AlignVCenter,
+                   QFontMetrics(subFont).elidedText(subtitle_, Qt::ElideRight, int(textArea.width())));
+
+        p.setClipping(false);
+        p.setPen(QPen(QColor(255, 255, 255, theme_.light ? 25 : 28), 1.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(bounds, radius, radius);
+    }
+
+private:
+    QString artPath_, title_, subtitle_;
+    QPixmap pixmap_;
+    bool active_ = false;
+    Theme theme_ = Theme::make(false);
+};
 
 class ClickableOptionCard final : public QFrame {
 public:
@@ -202,62 +319,218 @@ WorldsPage::WorldsPage(ServerManager &manager) : manager_(manager)
     actions->addStretch();
     layout->addLayout(actions);
     auto *split = new QSplitter;
+    split->setChildrenCollapsible(false);
     list_ = new QListWidget;
     list_->setAccessibleName(tr("Bedrock worlds"));
     list_->setIconSize({76, 48});
+    list_->setMinimumWidth(250);
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
     split->addWidget(list_);
+
     auto *card = panel();
-    auto *detail = new QVBoxLayout(card);
-    detail->setContentsMargins(16, 16, 16, 16);
-    picture_ = label({});
-    picture_->setAlignment(Qt::AlignCenter);
-    picture_->setToolTip(tr("Decorative voxel world artwork"));
-    detail->addWidget(picture_);
-    title_ = label({}, "section");
-    detail->addWidget(title_);
-    summary_ = label({}, "muted");
-    summary_->setTextFormat(Qt::PlainText);
-    summary_->setWordWrap(true);
-    summary_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    detail->addWidget(summary_);
-    auto *worldActions = new QHBoxLayout;
-    worldActions->setSpacing(8);
+    auto *cardLay = new QVBoxLayout(card);
+    cardLay->setContentsMargins(16, 16, 16, 16);
+    cardLay->setSpacing(12);
+
+    // Empty state shown when no world is selected
+    emptyView_ = new QWidget(card);
+    auto *emptyLay = new QVBoxLayout(emptyView_);
+    emptyLay->setAlignment(Qt::AlignCenter);
+    emptyLay->setSpacing(10);
+    emptyPicture_ = label({}, nullptr, emptyView_);
+    emptyPicture_->setAlignment(Qt::AlignCenter);
+    emptyArtwork(emptyPicture_, "worlds", true);
+    auto *emptyTitle = label(tr("No world selected"), "section", emptyView_);
+    emptyTitle->setAlignment(Qt::AlignCenter);
+    auto *emptySub = label(tr("Select a Bedrock world from the list, or create or import one to manage its options."), "caption", emptyView_);
+    emptySub->setWordWrap(true);
+    emptySub->setAlignment(Qt::AlignCenter);
+    emptyLay->addWidget(emptyPicture_);
+    emptyLay->addWidget(emptyTitle);
+    emptyLay->addWidget(emptySub);
+    cardLay->addWidget(emptyView_, 1);
+
+    // Rich full-panel content shown when a world is selected
+    detailContent_ = new QWidget(card);
+    auto *detail = new QVBoxLayout(detailContent_);
+    detail->setContentsMargins(0, 0, 0, 0);
+    detail->setSpacing(12);
+
+    banner_ = new WorldBanner(detailContent_);
+    detail->addWidget(banner_);
+
+    // 2x3 organized KPI stat tiles filling the width evenly
+    auto *statsGrid = new QGridLayout;
+    statsGrid->setHorizontalSpacing(10);
+    statsGrid->setVerticalSpacing(10);
+    const QStringList statLabels{
+        tr("Storage"), tr("Behavior Packs"), tr("Resource Packs"),
+        tr("Safety Snapshots"), tr("Game Mode"), tr("Difficulty")
+    };
+    for (int i = 0; i < 6; ++i) {
+        auto *tile = new QFrame(detailContent_);
+        tile->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        tile->setMinimumHeight(68);
+        auto *tLay = new QVBoxLayout(tile);
+        tLay->setContentsMargins(14, 12, 14, 12);
+        tLay->setSpacing(4);
+        auto *cap = label(statLabels[i], "caption", tile);
+        auto *val = label(QStringLiteral("—"), "section", tile);
+        val->setTextFormat(Qt::PlainText);
+        tLay->addWidget(cap);
+        tLay->addWidget(val);
+        statCards_[i] = tile;
+        statValues_[i] = val;
+        statsGrid->addWidget(tile, i / 3, i % 3);
+        statsGrid->setColumnStretch(i % 3, 1);
+    }
+    detail->addLayout(statsGrid);
+
+    // Structured location & metadata card
+    detailsCard_ = new QFrame(detailContent_);
+    auto *dcLay = new QHBoxLayout(detailsCard_);
+    dcLay->setContentsMargins(16, 14, 16, 14);
+    dcLay->setSpacing(16);
+
+    auto *dirTextCol = new QVBoxLayout;
+    dirTextCol->setSpacing(2);
+    dirTextCol->addWidget(label(tr("World Folder"), "caption", detailsCard_));
+    dirValue_ = label(QStringLiteral("—"), nullptr, detailsCard_);
+    dirValue_->setTextFormat(Qt::PlainText);
+    dirValue_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    dirTextCol->addWidget(dirValue_);
+    dcLay->addLayout(dirTextCol, 1);
+
+    auto *modCol = new QVBoxLayout;
+    modCol->setSpacing(2);
+    modCol->addWidget(label(tr("Last Modified"), "caption", detailsCard_));
+    modValue_ = label(QStringLiteral("—"), nullptr, detailsCard_);
+    modValue_->setTextFormat(Qt::PlainText);
+    modCol->addWidget(modValue_);
+    dcLay->addLayout(modCol, 1);
+
+    inlineOpenFolderBtn_ = new ActionButton(tr("Open folder"), QStringLiteral("files"));
+    dcLay->addWidget(inlineOpenFolderBtn_, 0, Qt::AlignVCenter);
+    detail->addWidget(detailsCard_);
+
+    warningNotice_ = new InlineNotice(NoticeTone::Warning, detailContent_);
+    warningNotice_->hide();
+    detail->addWidget(warningNotice_);
+
+    detail->addStretch(1);
+
+    // Bottom-anchored full-width action deck
+    auto *primaryRow = new QHBoxLayout;
+    primaryRow->setSpacing(10);
     optionsBtn_ = new ActionButton(tr("World Options"), QStringLiteral("settings"), true);
     optionsBtn_->setObjectName(QStringLiteral("worldOptionsButton"));
+    optionsBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     packsBtn_ = new ActionButton(tr("Manage world packs"), QStringLiteral("plugins"));
-    actionsBtn_ = new ActionButton(tr("World actions"));
-    worldActions->addWidget(optionsBtn_);
-    worldActions->addWidget(packsBtn_);
-    worldActions->addWidget(actionsBtn_);
-    worldActions->addStretch();
-    detail->addLayout(worldActions);
-    detail->addStretch();
+    packsBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    activateBtn_ = new ActionButton(tr("Activate world"), QStringLiteral("worlds"));
+    activateBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    primaryRow->addWidget(optionsBtn_, 1);
+    primaryRow->addWidget(packsBtn_, 1);
+    primaryRow->addWidget(activateBtn_, 1);
+    detail->addLayout(primaryRow);
+
+    auto *secondaryRow = new QHBoxLayout;
+    secondaryRow->setSpacing(10);
+    snapshotBtn_ = new ActionButton(tr("Create snapshot"), QStringLiteral("backups"));
+    snapshotBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    exportBtn_ = new ActionButton(tr("Export archive"), QStringLiteral("files"));
+    exportBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    actionsBtn_ = new ActionButton(tr("More actions…"));
+    actionsBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    secondaryRow->addWidget(snapshotBtn_, 1);
+    secondaryRow->addWidget(exportBtn_, 1);
+    secondaryRow->addWidget(actionsBtn_, 1);
+    detail->addLayout(secondaryRow);
+
+    detailContent_->hide();
+    cardLay->addWidget(detailContent_, 1);
+
     split->addWidget(card);
-    split->setSizes({380, 560});
+    split->setStretchFactor(0, 0);
+    split->setStretchFactor(1, 1);
+    split->setSizes({320, 680});
     layout->addWidget(split, 1);
     status_ = label({}, "caption");
     layout->addWidget(status_);
+
+    const auto currentWorld = [this]() -> const content::BedrockWorld * {
+        const int r = list_->currentRow();
+        return (r >= 0 && r < worlds_.size()) ? &worlds_[r] : nullptr;
+    };
+    const auto openCurrentFolder = [this, currentWorld] {
+        if (const auto *w = currentWorld(); w && manager_.active()) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(
+                QDir(manager_.active()->definition().directory).filePath("worlds/" + w->directory)));
+        }
+    };
+
     connect(list_, &QListWidget::currentRowChanged, this, &WorldsPage::details);
     connect(list_, &QListWidget::customContextMenuRequested, this, &WorldsPage::menu);
-    connect(optionsBtn_, &QPushButton::clicked, this, [this] {
-        if (list_->currentRow() >= 0 && list_->currentRow() < worlds_.size())
-            openWorldOptions(worlds_.at(list_->currentRow()));
+    connect(optionsBtn_, &QPushButton::clicked, this, [this, currentWorld] {
+        if (const auto *w = currentWorld()) openWorldOptions(*w);
     });
-    connect(actionsBtn_, &QPushButton::clicked, this, [this] { menu(list_->viewport()->rect().center()); });
-    connect(packsBtn_, &QPushButton::clicked, this, [this] {
-        if (list_->currentRow() >= 0 && managePacks) managePacks(worlds_.at(list_->currentRow()).directory);
+    connect(packsBtn_, &QPushButton::clicked, this, [this, currentWorld] {
+        if (const auto *w = currentWorld(); w && managePacks) managePacks(w->directory);
+    });
+    connect(activateBtn_, &QPushButton::clicked, this, [this, currentWorld] {
+        const auto *w = currentWorld();
+        if (!w || w->active || !manager_.active() || busy()) return;
+        const auto server = manager_.active()->definition();
+        const auto review = tr("Behavior Packs %1 · Resource Packs %2").arg(w->behaviors).arg(w->resources);
+        const auto warnings = content::worldPackWarnings(server, w->directory);
+        switchTo(w->directory, warnings.isEmpty() ? review : review + '\n' + warnings.mid(0, 8).join('\n'));
+    });
+    connect(snapshotBtn_, &QPushButton::clicked, this, [this, currentWorld] {
+        if (const auto *w = currentWorld(); w && !busy()) operation(content::WorldAction::Snapshot, w->directory);
+    });
+    connect(exportBtn_, &QPushButton::clicked, this, [this, currentWorld] {
+        const auto *w = currentWorld();
+        if (!w || !manager_.active() || busy()) return;
+        const auto server = manager_.active()->definition();
+        const auto external = content::worldPackWarnings(server, w->directory, true);
+        if (!external.isEmpty() && QMessageBox::question(this, tr("External pack references"),
+            tr("The exported world needs packs supplied separately. Continue?\n%1").arg(external.mid(0, 8).join('\n'))) != QMessageBox::Yes) return;
+        const auto path = QFileDialog::getSaveFileName(this, tr("Export world"), w->directory + ".mcworld",
+            tr("Bedrock world (*.mcworld);;ZIP archive (*.zip)"), nullptr, QFileDialog::DontConfirmOverwrite);
+        if (!path.isEmpty()) operation(content::WorldAction::Export, w->directory, path);
+    });
+    connect(inlineOpenFolderBtn_, &QPushButton::clicked, this, openCurrentFolder);
+    connect(actionsBtn_, &QPushButton::clicked, this, [this] {
+        if (actionsBtn_) menu(list_->viewport()->mapFromGlobal(actionsBtn_->mapToGlobal(QPoint(0, actionsBtn_->height()))));
     });
     connect(&manager_, &ServerManager::activeChanged, this, [this] { if (isVisible()) refresh(); });
+    updateDetailStyles();
+}
+
+void WorldsPage::updateDetailStyles()
+{
+    const QColor bg = theme_.light ? QColor(QStringLiteral("#F8FAFC")) : QColor(QStringLiteral("#131622"));
+    const QColor border = theme_.border.isValid() ? theme_.border : QColor(QStringLiteral("#262B3D"));
+    const QString tileCss = QStringLiteral(
+        "QFrame { background: %1; border: 1px solid %2; border-radius: 11px; }"
+        "QLabel { background: transparent; border: none; }")
+        .arg(bg.name(), border.name());
+    for (QFrame *tile : statCards_) {
+        if (tile) tile->setStyleSheet(tileCss);
+    }
+    if (detailsCard_) detailsCard_->setStyleSheet(tileCss);
 }
 
 void WorldsPage::setAppearance(const Theme &theme, bool animated)
 {
     theme_ = theme;
     animated_ = animated;
-    if (optionsBtn_) optionsBtn_->setAppearance(theme, animated);
-    if (packsBtn_) packsBtn_->setAppearance(theme, animated);
-    if (actionsBtn_) actionsBtn_->setAppearance(theme, animated);
+    updateDetailStyles();
+    if (auto *b = static_cast<WorldBanner *>(banner_)) b->setAppearance(theme);
+    if (warningNotice_) warningNotice_->setAppearance(theme, animated);
+    for (ActionButton *btn : {optionsBtn_, packsBtn_, activateBtn_, snapshotBtn_, exportBtn_, actionsBtn_, inlineOpenFolderBtn_}) {
+        if (btn) btn->setAppearance(theme, animated);
+    }
 }
 
 void WorldsPage::showEvent(QShowEvent *event)
@@ -310,30 +583,53 @@ void WorldsPage::details()
 {
     const int index = list_->currentRow();
     const bool hasSelection = index >= 0 && index < worlds_.size();
-    if (optionsBtn_) optionsBtn_->setEnabled(hasSelection);
-    if (packsBtn_) packsBtn_->setEnabled(hasSelection);
-    if (actionsBtn_) actionsBtn_->setEnabled(hasSelection);
-    if (!hasSelection) {
-        emptyArtwork(picture_, "worlds", true);
-        title_->setText(tr("No world selected"));
-        summary_->clear();
+    if (emptyView_) emptyView_->setVisible(!hasSelection);
+    if (detailContent_) detailContent_->setVisible(hasSelection);
+    if (!hasSelection)
         return;
-    }
+
     const auto &world = worlds_[index];
-    picture_->show();
-    if (isVisible() && MotionController::instance().shouldAnimateWidget(picture_, MotionController::Scope::MicroInteraction)) {
-        AnimationEngine::instance().fade(picture_, 0.72, 1.0, MotionController::Scope::MicroInteraction, 160, QStringLiteral("worldPreviewFade"));
-        AnimationEngine::instance().fade(summary_, 0.72, 1.0, MotionController::Scope::MicroInteraction, 150, QStringLiteral("worldSummaryFade"));
+    const QString modifiedStr = world.modified.isValid()
+        ? world.modified.toLocalTime().toString(QStringLiteral("MMM d, yyyy · HH:mm"))
+        : QStringLiteral("—");
+    if (auto *b = static_cast<WorldBanner *>(banner_)) {
+        b->setWorld(illustrations[artwork(world.name)], world.name,
+                    tr("Directory: %1").arg(world.directory), world.active, theme_);
     }
-    picture_->setPixmap(bundledArtwork(illustrations[artwork(world.name)], {410, 164}, devicePixelRatioF()));
-    title_->setText(world.name);
-    title_->setTextFormat(Qt::PlainText);
-    summary_->setText(tr("Directory  %1\nStorage  %2\nModified  %3\nBehavior Packs  %4  ·  Resource Packs  %5\nSafety snapshots  %6")
-        .arg(world.directory, formatBytes(world.size), world.modified.toString(Qt::ISODate))
-        .arg(world.behaviors).arg(world.resources).arg(world.snapshots)
-        + (world.gameMode.isEmpty() ? QString{} : tr("\nConfigured game mode  %1").arg(world.gameMode))
-        + (world.difficulty.isEmpty() ? QString{} : tr("\nConfigured difficulty  %1").arg(world.difficulty))
-        + (world.warning.isEmpty() ? QString{} : "\n" + world.warning));
+    const auto cap = [](const QString &s) {
+        if (s.isEmpty()) return QStringLiteral("—");
+        return s.left(1).toUpper() + s.mid(1);
+    };
+    statValues_[0]->setText(formatBytes(world.size));
+    statValues_[1]->setText(QString::number(world.behaviors));
+    statValues_[2]->setText(QString::number(world.resources));
+    statValues_[3]->setText(QString::number(world.snapshots));
+    statValues_[4]->setText(cap(world.gameMode));
+    statValues_[5]->setText(cap(world.difficulty));
+    dirValue_->setText(QStringLiteral("worlds/%1").arg(world.directory));
+    modValue_->setText(modifiedStr);
+
+    if (warningNotice_) {
+        if (!world.warning.isEmpty()) {
+            warningNotice_->setNotice(NoticeTone::Warning, tr("World warning"), world.warning);
+            warningNotice_->show();
+        } else {
+            warningNotice_->hide();
+        }
+    }
+
+    if (activateBtn_) {
+        activateBtn_->setEnabled(!world.active);
+        activateBtn_->setText(world.active ? tr("Active world") : tr("Activate world"));
+    }
+    for (ActionButton *btn : {optionsBtn_, packsBtn_, snapshotBtn_, exportBtn_, actionsBtn_, inlineOpenFolderBtn_}) {
+        if (btn) btn->setEnabled(true);
+    }
+
+    if (isVisible() && detailContent_
+        && MotionController::instance().shouldAnimateWidget(detailContent_, MotionController::Scope::MicroInteraction)) {
+        AnimationEngine::instance().fade(banner_, 0.78, 1.0, MotionController::Scope::MicroInteraction, 190, QStringLiteral("worldPreviewFade"));
+    }
 }
 
 void WorldsPage::operation(content::WorldAction action, const QString &world, const QString &argument,
