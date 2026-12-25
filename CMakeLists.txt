@@ -162,6 +162,7 @@ qt_add_executable(EndstoneManager WIN32
     src/ui/pages/ConfigurationWorkspace.cpp
     src/ui/pages/ServerPerformance.cpp
     src/ui/pages/PerformanceWorkspace.cpp
+    src/ui/pages/SettingsWorkspace.cpp
     src/ui/pages/WorldsWorkspace.cpp
     src/ui/pages/OptimizationPage.cpp
     src/ui/pages/WorldPreparation.cpp

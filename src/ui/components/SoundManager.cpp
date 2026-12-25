@@ -56,9 +56,9 @@ struct CategoryMeta {
 };
 
 constexpr std::array<CategoryMeta, static_cast<size_t>(SoundCategory::Count)> kCategoryMeta{{
-    {SoundCategory::Interface,       "ui",            "Interface",                        "ui/click",             45, true},
+    {SoundCategory::Interface,       "ui",            "Interface",                        "ui/click",             45, false},
     {SoundCategory::Navigation,      "navigation",    "Navigation & tabs",                "ui/navigation",        50, false},
-    {SoundCategory::Dialogs,         "dialogs",       "Dialogs & prompts",                "ui/dialog_open",       45, true},
+    {SoundCategory::Dialogs,         "dialogs",       "Dialogs & prompts",                "ui/dialog_open",       45, false},
     {SoundCategory::Success,         "success",       "Save & completion feedback",       "notifications/success",65, true},
     {SoundCategory::WarningsErrors,  "warnings",      "Warnings & errors",                "notifications/warning",85, true},
     {SoundCategory::ServerLifecycle, "server",        "Server lifecycle",                 "server/online",        90, true},
@@ -564,9 +564,16 @@ SoundSettings SoundSettings::load()
         s.categoryVolume[i] = legacyVol;
         if (ver >= 2) {
             s.categoryEnabled[i] = store.value(QStringLiteral("catEnabled/%1").arg(key), s.categoryEnabled[i]).toBool();
+            if (ver < 3 && (kCategoryMeta[i].category == SoundCategory::Interface
+                            || kCategoryMeta[i].category == SoundCategory::Navigation
+                            || kCategoryMeta[i].category == SoundCategory::Dialogs)) {
+                s.categoryEnabled[i] = false;
+            }
         } else {
-            // Migrate v1 settings cleanly: volume 0 means disabled
-            s.categoryEnabled[i] = (legacyVol > 0);
+            const bool isUiNoise = (kCategoryMeta[i].category == SoundCategory::Interface
+                                    || kCategoryMeta[i].category == SoundCategory::Navigation
+                                    || kCategoryMeta[i].category == SoundCategory::Dialogs);
+            s.categoryEnabled[i] = isUiNoise ? false : (legacyVol > 0);
             if (legacyVol == 0)
                 s.categoryVolume[i] = kCategoryMeta[i].defaultVolume;
         }
@@ -896,35 +903,8 @@ bool SoundManager::eventFilter(QObject *object, QEvent *event)
         stopAll();
     }
 
-    if (const auto *dialog = qobject_cast<const QDialog *>(object)) {
-        if (dialog->objectName() != QLatin1String("toast") && event->type() == QEvent::Show)
-            playEvent(SoundEvent::DialogOpen);
-        return false;
-    }
-
-    const auto *button = qobject_cast<const QAbstractButton *>(object);
-    if (!button || !button->isEnabled())
-        return false;
-
-    if (impl_->settings.hoverEnabled && event->type() == QEvent::Enter) {
-        playEvent(SoundEvent::HoverSubtle);
-        return false;
-    }
-
-    if (button->isDown() && event->type() == QEvent::MouseButtonRelease) {
-        const auto *mouse = static_cast<const QMouseEvent *>(event);
-        if (mouse->button() == Qt::LeftButton && button->rect().contains(mouse->position().toPoint())) {
-            if (qobject_cast<const QCheckBox *>(button))
-                playEvent(button->isChecked() ? SoundEvent::ToggleOff : SoundEvent::ToggleOn);
-            else if (button->objectName().endsWith(QLatin1String("Nav"))
-                     || button->objectName().contains(QLatin1String("Tab")))
-                return false; // Keep tab and sidebar navigation crisp and silent.
-            else if (button->objectName() == QLatin1String("sidebarToggle"))
-                playEvent(button->accessibleName().contains(tr("Expand")) ? SoundEvent::Expand : SoundEvent::Collapse);
-            else
-                playEvent(SoundEvent::UiClickSoft);
-        }
-    }
+    if (qobject_cast<const QDialog *>(object) || qobject_cast<const QAbstractButton *>(object))
+        return false; // Keep all button, toggle, tab, hover, and dialog interactions silent.
     return false;
 }
 

@@ -35,7 +35,8 @@ constexpr const char *titles[] = {
     "Performance",
     "Content",
     "Configuration",
-    "Worlds & Backups"
+    "Worlds & Backups",
+    "Settings"
 };
 constexpr const char *icons[] = {
     "dashboard",
@@ -45,7 +46,8 @@ constexpr const char *icons[] = {
     "performance",
     "content",
     "configuration",
-    "worlds"
+    "worlds",
+    "settings"
 };
 static_assert(std::size(titles) == static_cast<int>(Page::Count));
 static_assert(std::size(icons) == std::size(titles));
@@ -388,18 +390,6 @@ Sidebar::Sidebar(QWidget *parent)
     });
     server->addWidget(switcher_);
     layout->addWidget(serverCard_);
-
-    settingsButton_ = new QPushButton(tr("Settings & Tools").replace(QLatin1Char('&'), QLatin1String("&&")), contents_);
-    settingsButton_->setObjectName(QStringLiteral("sidebarSettingsButton"));
-    settingsButton_->setCursor(Qt::PointingHandCursor);
-    settingsButton_->setFocusPolicy(Qt::StrongFocus);
-    settingsButton_->setIconSize(QSize(16, 16));
-    settingsButton_->setAccessibleName(tr("Settings & Tools"));
-    connect(settingsButton_, &QPushButton::clicked, this, [this] {
-        if (settingsRequested)
-            settingsRequested(settingsButton_->mapToGlobal(QPoint(0, 0)));
-    });
-    layout->addWidget(settingsButton_);
     setAppearance(theme_, true);
 }
 
@@ -438,11 +428,6 @@ void Sidebar::syncCollapseControls(bool expanded)
     if (quickSwitchLabel_) quickSwitchLabel_->setVisible(expanded);
     if (serverTextGroup_) serverTextGroup_->setVisible(expanded);
     if (switcher_) switcher_->setVisible(expanded);
-    if (settingsButton_) {
-        const QString settingsTitle = tr("Settings & Tools");
-        settingsButton_->setText(expanded ? QString(settingsTitle).replace(QLatin1Char('&'), QLatin1String("&&")) : QString{});
-        settingsButton_->setToolTip(expanded ? tr("Preferences, themes, updates and diagnostics") : settingsTitle);
-    }
     for (auto *button : buttons_) {
         button->setToolTip(expanded ? QString{} : button->text());
     }
@@ -577,8 +562,6 @@ void Sidebar::setAppearance(const Theme &theme, bool animated)
     auto icon = bundledArtwork(QStringLiteral(":/artwork/server_default.png"), {23, 23}, devicePixelRatioF());
     serverIcon_->setPixmap(icon.isNull() ? interfaceIcon(QStringLiteral("servers"), theme.accent).pixmap(QSize(17, 17), devicePixelRatioF()) : icon);
     switcher_->setIcon(interfaceIcon(QStringLiteral("chevron-down"), theme.muted, 16));
-    if (settingsButton_)
-        settingsButton_->setIcon(interfaceIcon(QStringLiteral("settings"), theme.accent));
     if (quickSwitchLabel_) {
         const QColor capColor = theme.light ? theme.text : theme.muted;
         quickSwitchLabel_->setStyleSheet(QStringLiteral("color: %1; font-weight: 700; padding-top: 2px;").arg(capColor.name()));

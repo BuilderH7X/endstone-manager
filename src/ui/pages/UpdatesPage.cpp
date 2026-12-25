@@ -608,12 +608,12 @@ void UpdatesPage::rebuildOverviewCards()
     // Compatibility notice for active server
     if (!targetServers.isEmpty() && !targetServers.first().id.isEmpty()) {
         const auto compat = engine_.compatibilityForServer(targetServers.first(), prefs.channel);
-        if (compat.upstreamBedrockBlocked || compat.pairedUpdateRequired || !compat.findings.isEmpty()) {
+        if (compat.upstreamBedrockBlocked || compat.pairedUpdateRequired) {
             compatBanner_->setNotice(
                 compat.upstreamBedrockBlocked ? NoticeTone::Warning : NoticeTone::Info,
                 compat.upstreamBedrockBlocked
                     ? tr("Runtime Compatibility Protection Active")
-                    : tr("Runtime Pairing Summary"),
+                    : tr("Paired Runtime Update Required"),
                 compat.summary);
             compatBanner_->setVisible(true);
         } else {

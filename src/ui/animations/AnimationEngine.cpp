@@ -148,8 +148,9 @@ void AnimationEngine::cancel(QObject *target, const QString &key)
             anim->deleteLater();
         }
     }
-    if (key == QLatin1String("entrance") || key == QLatin1String("fade")
-        || key == QLatin1String("notifCenterClose") || key == QLatin1String("alertCardIn")) {
+    if (key == QLatin1String("entrance") || key == QLatin1String("entranceFade")
+        || key == QLatin1String("fade") || key == QLatin1String("notifCenterClose")
+        || key == QLatin1String("alertCardIn")) {
         if (auto *w = qobject_cast<QWidget *>(target)) {
             if (key == QLatin1String("entrance")) {
                 const QVariant saved = w->property("emSlideTargetGeo");
@@ -252,7 +253,8 @@ QAbstractAnimation *AnimationEngine::fade(QWidget *target, double from, double t
 
     auto *anim = new QPropertyAnimation(effect, "opacity", target);
     anim->setDuration(duration);
-    anim->setEasingCurve(motion.effectiveEasing(scope));
+    anim->setEasingCurve(scope == Scope::CardEntrance
+        ? design::motion::leviEase() : QEasingCurve(motion.effectiveEasing(scope)));
     anim->setStartValue(std::clamp(from, 0.0, 1.0));
     anim->setEndValue(std::clamp(to, 0.0, 1.0));
     attachFrameReporter(anim);
@@ -296,7 +298,7 @@ QAbstractAnimation *AnimationEngine::slide(QWidget *target, const QPoint &offset
     auto *anim = new QPropertyAnimation(target, "geometry", target);
     anim->setDuration(duration);
     anim->setEasingCurve(slideIn
-        ? (scope == Scope::CardEntrance ? QEasingCurve(design::motion::emphasisEase) : QEasingCurve(motion.effectiveEasing(scope)))
+        ? (scope == Scope::CardEntrance ? design::motion::leviEase() : QEasingCurve(motion.effectiveEasing(scope)))
         : QEasingCurve(design::motion::exitEase));
     anim->setStartValue(startGeo);
     anim->setEndValue(endGeo);
@@ -341,7 +343,8 @@ QAbstractAnimation *AnimationEngine::animateScalar(QObject *target, const QStrin
 
     auto *anim = new QVariantAnimation(target);
     anim->setDuration(duration);
-    anim->setEasingCurve(motion.effectiveEasing(scope));
+    anim->setEasingCurve(scope == Scope::CardEntrance
+        ? design::motion::leviEase() : QEasingCurve(motion.effectiveEasing(scope)));
     anim->setStartValue(from);
     anim->setEndValue(to);
     attachFrameReporter(anim);
@@ -387,7 +390,8 @@ QAbstractAnimation *AnimationEngine::animateColor(QObject *target, const QString
 
     auto *anim = new QVariantAnimation(target);
     anim->setDuration(duration);
-    anim->setEasingCurve(motion.effectiveEasing(scope));
+    anim->setEasingCurve(scope == Scope::CardEntrance
+        ? design::motion::leviEase() : QEasingCurve(motion.effectiveEasing(scope)));
     anim->setStartValue(0.0);
     anim->setEndValue(1.0);
     attachFrameReporter(anim);
@@ -441,7 +445,8 @@ QAbstractAnimation *AnimationEngine::animateHeight(QWidget *target, int fromHeig
 
     auto *anim = new QPropertyAnimation(target, "maximumHeight", target);
     anim->setDuration(duration);
-    anim->setEasingCurve(motion.effectiveEasing(scope));
+    anim->setEasingCurve(scope == Scope::CardEntrance
+        ? design::motion::leviEase() : QEasingCurve(motion.effectiveEasing(scope)));
     anim->setStartValue(qMax(0, fromHeight));
     anim->setEndValue(qMax(0, toHeight));
     attachFrameReporter(anim);

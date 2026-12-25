@@ -477,7 +477,7 @@ void ToggleSwitch::setAppearance(const Theme &theme)
 
 QSize ToggleSwitch::sizeHint() const
 {
-    return {44, 24};
+    return {46, 26};
 }
 
 void ToggleSwitch::nextCheckState()
@@ -549,35 +549,58 @@ void ToggleSwitch::hideEvent(QHideEvent *event)
 void ToggleSwitch::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const QRectF track(1.0, 2.0, width() - 2.0, height() - 4.0);
-    const double r = track.height() / 2.0;
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QRectF track(3.0, 3.0, width() - 6.0, height() - 6.0);
+    const double r = track.height() * 0.5;
+    const bool enabled = isEnabled();
+    const QColor accent = theme_.accent.isValid() ? theme_.accent : QColor(QStringLiteral("#8B5CF6"));
 
-    const QColor offTrack = blend(theme_.inset, theme_.hover, hoverAmount_);
-    const QColor onTrack = blend(theme_.accent, theme_.hoverAccent, hoverAmount_ * 0.5);
-    QColor trackColor = isEnabled() ? blend(offTrack, onTrack, position_) : theme_.inset;
-    const QColor focusCol = theme_.focus.isValid() ? theme_.focus : theme_.accent;
-    QColor borderColor = hasFocus() ? focusCol
-        : blend(theme_.border, theme_.accent, std::max(position_, hoverAmount_ * 0.7));
+    // Soft outer glow halo when checked or hovered (LeviLamina glowing pill switch).
+    const double glowAmt = enabled ? std::max(position_ * 0.65, hoverAmount_ * 0.55) : 0.0;
+    if (glowAmt > 0.02) {
+        QColor halo = accent;
+        halo.setAlphaF(static_cast<float>(0.28 * glowAmt));
+        p.setPen(Qt::NoPen);
+        p.setBrush(halo);
+        p.drawRoundedRect(track.adjusted(-2.5, -2.5, 2.5, 2.5), r + 2.5, r + 2.5);
+    }
 
-    p.setPen(QPen(borderColor, hasFocus() ? design::components::focusRingWidth : 1.0));
-    p.setBrush(trackColor);
+    const QColor offBase = theme_.light ? QColor(QStringLiteral("#CBD5E1")) : QColor(QStringLiteral("#232A38"));
+    const QColor offHover = theme_.light ? QColor(QStringLiteral("#B6C2D4")) : QColor(QStringLiteral("#2F384A"));
+    const QColor offTrack = blend(offBase, offHover, hoverAmount_);
+    const QColor onTrack = blend(accent, accent.lighter(114), hoverAmount_ * 0.55);
+    const QColor trackColor = enabled ? blend(offTrack, onTrack, position_) : (theme_.light ? QColor("#E2E8F0") : QColor("#1A1F29"));
+
+    if (enabled && position_ > 0.02 && theme_.gradients) {
+        QLinearGradient grad(track.topLeft(), track.bottomRight());
+        grad.setColorAt(0.0, blend(offTrack, accent.darker(108), position_));
+        grad.setColorAt(1.0, blend(offTrack, onTrack, position_));
+        p.setBrush(grad);
+    } else {
+        p.setBrush(trackColor);
+    }
+    const QColor focusCol = theme_.focus.isValid() ? theme_.focus : accent;
+    const QColor borderCol = hasFocus() ? focusCol
+        : (theme_.light ? QColor(0, 0, 0, 26) : QColor(255, 255, 255, static_cast<int>(18 + 26 * position_)));
+    p.setPen(QPen(borderCol, hasFocus() ? design::components::focusRingWidth : 1.0));
     p.drawRoundedRect(track, r, r);
 
-    const double baseKnobDia = track.height() - 6.0;
-    const double stretch = pressAmount_ * 3.0;
-    const double knobW = baseKnobDia + stretch;
-    const double minX = track.left() + 3.0;
-    const double maxX = track.right() - knobW - 3.0;
-    const double knobX = minX + (maxX - minX) * position_;
-    const QRectF knob(knobX, track.top() + 3.0, knobW, baseKnobDia);
+    // Pure white circular thumb with subtle shadow and smooth press pill stretch.
+    const double knobDia = track.height() - 4.0;
+    const double stretch = pressAmount_ * 3.5;
+    const double knobW = knobDia + stretch;
+    const double minX = track.left() + 2.0;
+    const double maxX = track.right() - knobW - 2.0;
+    const double knobX = minX + (maxX - minX) * std::clamp(position_, 0.0, 1.0);
+    const QRectF knob(knobX, track.top() + 2.0, knobW, knobDia);
 
     p.setPen(Qt::NoPen);
-    const QColor disabledFg = theme_.disabled.isValid() ? theme_.disabled : theme_.muted;
-    QColor knobColor = !isEnabled() ? disabledFg
-        : (position_ > 0.5 ? (theme_.onAccent.isValid() ? theme_.onAccent : QColor("#FFFFFF")) : theme_.text);
-    p.setBrush(knobColor);
-    p.drawRoundedRect(knob, baseKnobDia / 2.0, baseKnobDia / 2.0);
+    if (enabled) {
+        p.setBrush(QColor(0, 0, 0, theme_.light ? 38 : 95));
+        p.drawRoundedRect(knob.translated(0.0, 1.2), knobDia * 0.5, knobDia * 0.5);
+    }
+    p.setBrush(enabled ? QColor(QStringLiteral("#FFFFFF")) : QColor(QStringLiteral("#94A3B8")));
+    p.drawRoundedRect(knob, knobDia * 0.5, knobDia * 0.5);
 }
 
 StatusDot::StatusDot(QWidget *parent) : QWidget(parent)

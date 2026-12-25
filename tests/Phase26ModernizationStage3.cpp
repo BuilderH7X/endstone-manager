@@ -207,7 +207,7 @@ int runPhase26ModernizationStage3(const QStringList &arguments)
         tabs->setCurrentId(QStringLiteral("b"), true);
         pumpMs(40);
         tabs->setCurrentId(QStringLiteral("c"), true);
-        pumpMs(260);
+        pumpMs(420);
         if (tabs->currentId() != QStringLiteral("c"))
             return failModStage3(QStringLiteral("SectionTabs rapid switch lost final tab."));
 
@@ -248,7 +248,7 @@ int runPhase26ModernizationStage3(const QStringList &arguments)
         PageTransition::transitionTo(stack, p1, true);
         pumpMs(40);
         PageTransition::transitionTo(stack, p2, true);
-        pumpMs(260);
+        pumpMs(460);
         if (stack->currentWidget() != p2)
             return failModStage3(QStringLiteral("PageTransition::transitionTo did not land on latest target p2."));
         if (auto *ov = static_cast<PageTransition *>(
@@ -294,7 +294,7 @@ int runPhase26ModernizationStage3(const QStringList &arguments)
         win.navigate(p);
         pumpMs(45);
     }
-    pumpMs(280);
+    pumpMs(460);
     const qint64 navCycleMs = navTimer.elapsed();
 
     auto *contentNav = sidebar->findChild<QToolButton *>(QStringLiteral("contentNav"));

@@ -496,24 +496,24 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
     const auto balMetrics = measureNavCycleMs(true);
     const FrameTimingStats frameStats = mc.frameTimingStats();
 
-    // Open Application Settings & inspect all 4 tabs + proportional console warning
-    auto *settingsBtn = window.findChild<QPushButton *>(QStringLiteral("sidebarSettingsButton"));
+    // Open dedicated inline Settings tab & inspect all tabs + proportional console warning
+    auto *settingsBtn = window.findChild<QToolButton *>(QStringLiteral("settingsNav"));
     if (!settingsBtn)
-        return failStage4(QStringLiteral("sidebarSettingsButton not found."));
+        return failStage4(QStringLiteral("settingsNav not found."));
     window.openApplicationSettings(QStringLiteral("general"));
-    pumpMs(150);
-    auto *settingsDlg = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"));
-    if (!settingsDlg)
-        return failStage4(QStringLiteral("applicationSettingsDialog did not open."));
+    pumpMs(240);
+    auto *settingsView = window.findChild<QWidget *>(QStringLiteral("settingsWorkspace"));
+    if (!settingsView || !settingsView->isVisible())
+        return failStage4(QStringLiteral("settingsWorkspace did not open."));
     maxWin32Windows = qMax(maxWin32Windows, TopLevelWindowGuard::countOwnProcessVisibleTopLevelWindows());
     if (!screenshotDir.isEmpty())
-        saveShot(settingsDlg, screenshotDir, QStringLiteral("03-settings-general-accents-dark.png"));
+        saveShot(&window, screenshotDir, QStringLiteral("03-settings-general-accents-dark.png"));
 
     // Switch to Typography tab, verify proportional console warning
     window.openApplicationSettings(QStringLiteral("typography"));
-    pumpMs(150);
-    auto *conCombo = settingsDlg->findChild<QComboBox *>(QStringLiteral("typographyConsoleFontCombo"));
-    auto *monoWarn = settingsDlg->findChild<QWidget *>(QStringLiteral("typographyMonoWarning"));
+    pumpMs(240);
+    auto *conCombo = settingsView->findChild<QComboBox *>(QStringLiteral("typographyConsoleFontCombo"));
+    auto *monoWarn = settingsView->findChild<QWidget *>(QStringLiteral("typographyMonoWarning"));
     if (!conCombo || !monoWarn)
         return failStage4(QStringLiteral("Typography settings controls missing."));
     if (monoWarn->isVisible())
@@ -527,29 +527,28 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
     if (jmIdx >= 0) conCombo->setCurrentIndex(jmIdx);
     pumpMs(50);
     if (!screenshotDir.isEmpty())
-        saveShot(settingsDlg, screenshotDir, QStringLiteral("04-settings-typography-dark.png"));
+        saveShot(&window, screenshotDir, QStringLiteral("04-settings-typography-dark.png"));
 
     // Motion tab screenshot
     window.openApplicationSettings(QStringLiteral("motion"));
-    pumpMs(150);
+    pumpMs(240);
     if (!screenshotDir.isEmpty())
-        saveShot(settingsDlg, screenshotDir, QStringLiteral("06-settings-motion-dark.png"));
+        saveShot(&window, screenshotDir, QStringLiteral("06-settings-motion-dark.png"));
 
     // Updates tab smoke check
     window.openApplicationSettings(QStringLiteral("updates"));
-    pumpMs(120);
+    pumpMs(160);
 
     // Light theme screenshots (Typography & Dashboard)
     settings.setValue(QStringLiteral("appearance/light"), true);
-    if (auto *themeCombo = settingsDlg->findChild<QComboBox *>(QStringLiteral("themeOptions")))
+    if (auto *themeCombo = settingsView->findChild<QComboBox *>(QStringLiteral("themeOptions")))
         themeCombo->setCurrentIndex(1);
-    pumpMs(150);
+    pumpMs(200);
     window.openApplicationSettings(QStringLiteral("typography"));
     if (!screenshotDir.isEmpty())
-        saveShot(settingsDlg, screenshotDir, QStringLiteral("05-settings-typography-light.png"));
-    settingsDlg->close();
-    waitUntil([&] { return window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog")) == nullptr; }, 2000);
+        saveShot(&window, screenshotDir, QStringLiteral("05-settings-typography-light.png"));
     window.navigate(Page::Dashboard);
+    pumpMs(200);
     if (!screenshotDir.isEmpty())
         saveShot(&window, screenshotDir, QStringLiteral("02-dashboard-light-purple.png"));
 
@@ -557,14 +556,11 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
     settings.setValue(QStringLiteral("appearance/light"), false);
     Theme::saveAccentPreference(QStringLiteral("emerald"));
     window.openApplicationSettings(QStringLiteral("general"));
-    pumpMs(100);
-    if (auto *dlg = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"))) {
-        if (auto *themeCombo = dlg->findChild<QComboBox *>(QStringLiteral("themeOptions")))
-            themeCombo->setCurrentIndex(0);
-        dlg->close();
-        waitUntil([&] { return window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog")) == nullptr; }, 2000);
-    }
+    pumpMs(160);
+    if (auto *themeCombo = settingsView->findChild<QComboBox *>(QStringLiteral("themeOptions")))
+        themeCombo->setCurrentIndex(0);
     window.navigate(Page::Dashboard);
+    pumpMs(200);
     if (!screenshotDir.isEmpty())
         saveShot(&window, screenshotDir, QStringLiteral("09-dashboard-emerald-accent-dark.png"));
 
@@ -573,15 +569,9 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
     qApp->setLayoutDirection(Qt::RightToLeft);
     window.setLayoutDirection(Qt::RightToLeft);
     window.openApplicationSettings(QStringLiteral("typography"));
-    pumpMs(150);
-    if (!screenshotDir.isEmpty()) {
-        if (auto *dlg = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog")))
-            saveShot(dlg, screenshotDir, QStringLiteral("10-rtl-arabic-typography-dark.png"));
-    }
-    if (auto *dlg = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"))) {
-        dlg->close();
-        waitUntil([&] { return window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog")) == nullptr; }, 2000);
-    }
+    pumpMs(220);
+    if (!screenshotDir.isEmpty())
+        saveShot(&window, screenshotDir, QStringLiteral("10-rtl-arabic-typography-dark.png"));
     qApp->setLayoutDirection(Qt::LeftToRight);
     window.setLayoutDirection(Qt::LeftToRight);
 

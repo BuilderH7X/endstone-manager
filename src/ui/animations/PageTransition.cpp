@@ -54,11 +54,18 @@ void PageTransition::scheduleCardSettle(QWidget *page)
             if (cards.size() >= design::motion::maxCardEntranceStaggerItems)
                 break;
         }
-        // LeviLamina-style directional slide-left entrance on headers + spring settle on cards.
+        // Smooth LeviLamina-style directional slide-left on headers + soft rise & fade-in settle on cards.
         if (!headers.isEmpty())
-            AnimationEngine::instance().staggeredEntrance(headers, MotionController::Scope::CardEntrance, QPoint(-12, 0));
-        if (!cards.isEmpty())
-            AnimationEngine::instance().staggeredEntrance(cards, MotionController::Scope::CardEntrance, QPoint(0, 8));
+            AnimationEngine::instance().staggeredEntrance(headers, MotionController::Scope::CardEntrance, QPoint(-14, 0));
+        if (!cards.isEmpty()) {
+            const int limit = qMin(cards.size(), static_cast<qsizetype>(design::motion::maxCardEntranceStaggerItems));
+            for (int i = 0; i < limit; ++i) {
+                QWidget *card = cards[i];
+                const int ms = design::motion::cardEntranceMs + i * design::motion::cardEntranceStaggerMs;
+                AnimationEngine::instance().slide(card, QPoint(0, 10), true, MotionController::Scope::CardEntrance, ms, QStringLiteral("entrance"));
+                AnimationEngine::instance().fade(card, 0.0, 1.0, MotionController::Scope::CardEntrance, ms, QStringLiteral("entranceFade"));
+            }
+        }
     });
 }
 
@@ -91,7 +98,7 @@ void PageTransition::play(const QPixmap &outgoing, int direction, MotionControll
     }
     animation_.stop();
     animation_.setDuration(duration);
-    animation_.setEasingCurve(motion.effectiveEasing(scope));
+    animation_.setEasingCurve(design::motion::leviEase());
     frame_ = outgoing;
     direction_ = direction >= 0 ? 1 : -1;
     distancePx_ = qMax(0, distancePx);
@@ -190,11 +197,11 @@ void PageTransition::paintEvent(QPaintEvent *)
         painter.drawPixmap(QPointF(0.0, 0.0), frame_);
         return;
     }
-    // LeviLamina-inspired cinematic scale-down + diagonal lift as incoming page glides beneath.
-    const double scale = 1.0 - 0.026 * progress;
-    const double dist = static_cast<double>(distancePx_) * 1.45;
+    // Smooth, unhurried LeviLamina cross-glide (no purple glint flash).
+    const double scale = 1.0 - 0.014 * progress;
+    const double dist = static_cast<double>(distancePx_) * 1.15;
     const double dx = -dist * direction_ * progress;
-    const double dy = -8.0 * progress;
+    const double dy = -6.0 * progress;
     const QPointF center(width() * 0.5, height() * 0.5);
     painter.save();
     painter.translate(center.x() + dx, center.y() + dy);
@@ -202,18 +209,4 @@ void PageTransition::paintEvent(QPaintEvent *)
     painter.translate(-center.x(), -center.y());
     painter.drawPixmap(QPointF(0.0, 0.0), frame_);
     painter.restore();
-
-    // Soft sweeping light edge across the cut (accent-tinted shimmer, fades smoothly in and out).
-    const double envelope = 4.0 * progress * (1.0 - progress);
-    if (envelope > 0.005) {
-        const double edgeX = direction_ > 0 ? width() * (1.0 - progress) : width() * progress;
-        QLinearGradient edge(edgeX - 48.0, 0.0, edgeX + 48.0, 0.0);
-        QColor clear(139, 92, 246, 0);
-        QColor sheen(167, 139, 250, static_cast<int>(80 * envelope));
-        edge.setColorAt(0.0, clear);
-        edge.setColorAt(0.5, sheen);
-        edge.setColorAt(1.0, clear);
-        painter.setOpacity(1.0);
-        painter.fillRect(QRectF(edgeX - 48.0, 0.0, 96.0, height()), edge);
-    }
 }

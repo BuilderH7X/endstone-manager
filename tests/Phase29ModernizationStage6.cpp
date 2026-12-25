@@ -189,12 +189,12 @@ int runPhase29ModernizationStage6(const QStringList &arguments)
 
     // 2. TypographySettingsPage & MotionSettingsPage live previews
     win.openApplicationSettings(QStringLiteral("typography"));
-    pumpMs(200);
-    if (auto *dlg = win.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"))) {
-        saveShot(dlg, screenshotDir, QStringLiteral("03-typography-preview-dark.png"));
+    pumpMs(320);
+    if (win.findChild<QWidget *>(QStringLiteral("settingsWorkspace"))) {
+        saveShot(&win, screenshotDir, QStringLiteral("03-typography-preview-dark.png"));
         win.settingsTabs_->setCurrentId(QStringLiteral("motion"), true);
-        pumpMs(200);
-        saveShot(dlg, screenshotDir, QStringLiteral("04-motion-settings-dark.png"));
+        pumpMs(320);
+        saveShot(&win, screenshotDir, QStringLiteral("04-motion-settings-dark.png"));
 
         // Verify MotionQuality::Off stops animations cleanly and switches back
         if (auto *qCombo = win.motionPage_ ? win.motionPage_->findChild<QComboBox *>() : nullptr) {
@@ -210,10 +210,8 @@ int runPhase29ModernizationStage6(const QStringList &arguments)
             }
         }
         win.settingsTabs_->setCurrentId(QStringLiteral("updates"), true);
-        pumpMs(200);
-        saveShot(dlg, screenshotDir, QStringLiteral("05-updates-page-dark.png"));
-        dlg->close();
-        pumpMs(100);
+        pumpMs(320);
+        saveShot(&win, screenshotDir, QStringLiteral("05-updates-page-dark.png"));
     }
 
     // 3. ServerWizard step transitions, validation error state & clean cancel

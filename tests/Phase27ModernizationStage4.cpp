@@ -392,11 +392,9 @@ int runPhase27ModernizationStage4(const QStringList &arguments)
     saveShot(&win, screenshotDir, QStringLiteral("04-app-config-controls-dark.png"));
 
     win.openApplicationSettings(QStringLiteral("motion"));
-    pumpMs(200);
-    if (auto *dlg = win.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"))) {
-        saveShot(dlg, screenshotDir, QStringLiteral("05-app-settings-switches-dark.png"));
-        dlg->close();
-        pumpMs(80);
+    pumpMs(320);
+    if (win.findChild<QWidget *>(QStringLiteral("settingsWorkspace"))) {
+        saveShot(&win, screenshotDir, QStringLiteral("05-app-settings-switches-dark.png"));
     }
 
     // Verify at least one real production item view received InteractiveItemDelegate

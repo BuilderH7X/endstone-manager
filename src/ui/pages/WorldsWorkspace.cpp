@@ -76,10 +76,8 @@ QWidget *WorldsWorkspace::buildRecoveryView()
     layout->setContentsMargins(2, 6, 2, 12);
     layout->setSpacing(10);
 
-    recoveryNotice_ = new InlineNotice(NoticeTone::Info);
-    recoveryNotice_->setNotice(NoticeTone::Info, tr("Safe world recovery guarantee"),
-        tr("Archives are checksum-verified before touching live world files, and a pre-restore rollback point is retained automatically."));
-    layout->addWidget(recoveryNotice_);
+    recoveryNotice_ = new InlineNotice(NoticeTone::Info, page);
+    recoveryNotice_->hide();
 
     restoreCard_ = new ContentCard(tr("Offline & Live Backup Policy"),
         tr("Stop the server for full cold backups on any loader. Live Endstone backups coordinate save hold/query/resume automatically."));
@@ -105,6 +103,7 @@ void WorldsWorkspace::ensureSection(const QString &id)
 {
     if (id == "worlds" && !worlds_) {
         worlds_ = new WorldsPage(manager_);
+        worlds_->setAppearance(theme_, animated_);
         worlds_->managePacks = [this](const QString &world) {
             if (openWorldPacks) openWorldPacks(world);
         };
@@ -164,6 +163,7 @@ void WorldsWorkspace::updateContext()
     const auto &def = server->definition();
     const bool isLevi = !def.leviLamina.isEmpty();
     header_->setContextBadge(def.name, isLevi ? NoticeTone::Warning : NoticeTone::Accent);
+    if (livePolicyCard_) livePolicyCard_->setVisible(isLevi);
 }
 
 void WorldsWorkspace::setAppearance(const Theme &theme, bool animated)
@@ -176,6 +176,7 @@ void WorldsWorkspace::setAppearance(const Theme &theme, bool animated)
     if (recoveryNotice_) recoveryNotice_->setAppearance(theme, animated);
     if (restoreCard_) restoreCard_->setAppearance(theme);
     if (livePolicyCard_) livePolicyCard_->setAppearance(theme);
+    if (worlds_) worlds_->setAppearance(theme, animated);
     if (backups_) backups_->setAppearance(theme, animated);
     if (scheduler_) scheduler_->setAppearance(theme, animated);
 }

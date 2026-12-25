@@ -126,12 +126,13 @@ private:
     // Multicore
     QWidget *multicore_ = nullptr;
     ContentCard *multicoreCard_ = nullptr, *multicoreControlsCard_ = nullptr;
-    InlineNotice *multicoreScopeNotice_ = nullptr;
+    CompactMetricTile *mcHostTile_ = nullptr, *mcTopoTile_ = nullptr, *mcThreadsTile_ = nullptr, *mcAffinityTile_ = nullptr;
     CoreUtilizationGrid *coreGrid_ = nullptr;
-    QLabel *multicoreSummary_ = nullptr, *multicoreRecommendation_ = nullptr, *multicoreApplyStatus_ = nullptr;
+    QLabel *multicoreApplyStatus_ = nullptr;
     QLineEdit *affinityCoresEdit_ = nullptr;
     QComboBox *priorityCombo_ = nullptr;
     ActionButton *applyAffinityBtn_ = nullptr;
+    ActionButton *allCoresBtn_ = nullptr;
     QTimer multicoreTimer_;
     platform::HostTopology topology_;
     platform::CoreTickSnapshot prevTicks_;

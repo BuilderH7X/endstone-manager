@@ -389,13 +389,11 @@ int runPhase28ModernizationStage5(const QStringList &arguments)
 
     // Notification Settings tab screenshot
     win.openApplicationSettings(QStringLiteral("notifications"));
-    pumpMs(200);
-    if (auto *dlg = win.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"))) {
-        saveShot(dlg, screenshotDir, QStringLiteral("04-notif-settings-dark.png"));
-        dlg->reject();
-        pumpMs(100);
+    pumpMs(320);
+    if (win.findChild<QWidget *>(QStringLiteral("settingsWorkspace"))) {
+        saveShot(&win, screenshotDir, QStringLiteral("04-notif-settings-dark.png"));
     } else {
-        return failModStage5(QStringLiteral("Application Settings dialog failed to open."));
+        return failModStage5(QStringLiteral("Inline Settings workspace failed to open."));
     }
 
     // DialogTransition safety: confirm accept/reject/Escape/rapid reopen/result code

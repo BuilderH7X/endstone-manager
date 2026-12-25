@@ -464,10 +464,10 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
 
         // Streamlined Motion & Effects settings (no preview/VFX showcase cards)
         window.openApplicationSettings(QStringLiteral("motion"));
-        pumpMs(240);
-        auto *motionDlg = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"));
-        auto *motionPage = motionDlg ? motionDlg->findChild<MotionSettingsPage *>() : nullptr;
-        if (!motionDlg || !motionPage
+        pumpMs(420);
+        auto *settingsView = window.findChild<QWidget *>(QStringLiteral("settingsWorkspace"));
+        auto *motionPage = settingsView ? settingsView->findChild<MotionSettingsPage *>() : nullptr;
+        if (!settingsView || !motionPage
             || !motionPage->findChild<QWidget *>(QStringLiteral("motionEnabledToggle"))
             || !motionPage->findChild<QComboBox *>(QStringLiteral("motionQualityCombo"))
             || !motionPage->findChild<QSlider *>(QStringLiteral("motionSpeedSlider"))
@@ -482,9 +482,7 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
             return failP35("Removed MotionSettingsPage preview/VFX cards unexpectedly remained.");
         }
         pumpMs(80);
-        saveShot(motionDlg, screenshotDir, QStringLiteral("07_motion_settings.png"), 140);
-        motionDlg->close();
-        pumpMs(120);
+        saveShot(&window, screenshotDir, QStringLiteral("07_motion_settings.png"), 140);
 
         // ---------------------------------------------------------------------
         // 5. Extra regression assertions for bugs fixed in audit pass
@@ -603,11 +601,42 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
             window.navigate(Page::Performance, QStringLiteral("metrics"));
             saveShot(&window, extraDir, QStringLiteral("extra_05b_performance_metrics.png"), 280);
             window.navigate(Page::Performance, QStringLiteral("multicore"));
-            saveShot(&window, extraDir, QStringLiteral("extra_05c_performance_multicore.png"), 280);
+            saveShot(&window, extraDir, QStringLiteral("extra_05c_performance_multicore.png"), 520);
             window.navigate(Page::Configuration, QStringLiteral("general"));
-            saveShot(&window, extraDir, QStringLiteral("extra_06_config_tabs.png"), 280);
+            saveShot(&window, extraDir, QStringLiteral("extra_06_config_tabs.png"), 480);
+            if (auto *active = window.manager_.active()) {
+                const QString worldRoot = QDir(active->definition().directory).filePath(QStringLiteral("worlds/Survival"));
+                QDir().mkpath(QDir(worldRoot).filePath(QStringLiteral("db")));
+                QFile lvl(QDir(worldRoot).filePath(QStringLiteral("level.dat")));
+                if (lvl.open(QIODevice::WriteOnly)) {
+                    const char hdr[12] = {'\x0a','\x00','\x00','\x00','\x04','\x00','\x00','\x00','T','E','S','T'};
+                    lvl.write(hdr, sizeof(hdr));
+                }
+                QFile cur(QDir(worldRoot).filePath(QStringLiteral("db/CURRENT")));
+                if (cur.open(QIODevice::WriteOnly)) cur.write("MANIFEST-000001\n");
+                QFile nm(QDir(worldRoot).filePath(QStringLiteral("levelname.txt")));
+                if (nm.open(QIODevice::WriteOnly)) nm.write("Survival World");
+            }
             window.navigate(Page::Worlds, QStringLiteral("worlds"));
-            saveShot(&window, extraDir, QStringLiteral("extra_07_worlds_tabs.png"), 280);
+            saveShot(&window, extraDir, QStringLiteral("extra_07_worlds_tabs.png"), 520);
+            if (auto *woBtn = window.findChild<QPushButton *>(QStringLiteral("worldOptionsButton")); woBtn && woBtn->isEnabled()) {
+                QTimer::singleShot(180, &window, [&extraDir] {
+                    if (auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                        saveShot(dlg, extraDir, QStringLiteral("extra_07b_world_options_gameplay.png"), 220);
+                        if (auto *wt = dynamic_cast<SectionTabs *>(dlg->findChild<QWidget *>(QStringLiteral("worldOptionsTabs")))) {
+                            wt->setCurrentId(QStringLiteral("generation"), true);
+                            saveShot(dlg, extraDir, QStringLiteral("extra_07c_world_options_generation.png"), 460);
+                            wt->setCurrentId(QStringLiteral("network"), true);
+                            saveShot(dlg, extraDir, QStringLiteral("extra_07d_world_options_network.png"), 460);
+                            wt->setCurrentId(QStringLiteral("mechanics"), true);
+                            saveShot(dlg, extraDir, QStringLiteral("extra_07e_world_options_mechanics.png"), 460);
+                        }
+                        dlg->reject();
+                    }
+                });
+                woBtn->click();
+                pumpMs(120);
+            }
             window.navigate(Page::Content, QStringLiteral("compatibility"));
             saveShot(&window, extraDir, QStringLiteral("extra_08_compatibility.png"), 280);
 
@@ -636,14 +665,15 @@ int runPhase35UxPolishVfx(const QStringList &arguments)
             pumpMs(120);
 
             window.openApplicationSettings(QStringLiteral("general"));
-            pumpMs(260);
-            if (auto *sd = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"))) {
-                saveShot(sd, extraDir, QStringLiteral("extra_11_settings_general.png"), 160);
+            pumpMs(460);
+            if (window.findChild<QWidget *>(QStringLiteral("settingsWorkspace"))) {
+                saveShot(&window, extraDir, QStringLiteral("extra_11_settings_general.png"), 200);
+                if (window.settingsTabs_)
+                    window.settingsTabs_->setCurrentId(QStringLiteral("motion"), true);
+                saveShot(&window, extraDir, QStringLiteral("extra_11b_settings_motion.png"), 460);
                 if (window.settingsTabs_)
                     window.settingsTabs_->setCurrentId(QStringLiteral("updates"), true);
-                saveShot(sd, extraDir, QStringLiteral("extra_12_settings_updates.png"), 260);
-                sd->close();
-                pumpMs(120);
+                saveShot(&window, extraDir, QStringLiteral("extra_12_settings_updates.png"), 460);
             }
 
             // Light theme Content & MCPEDL header check

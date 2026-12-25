@@ -85,13 +85,13 @@ protected:
             ? int(qMax(1U, topology_.logicalProcessors)) : int(sample_.perCorePercent.size()));
         const int cols = columnCountForWidth(count, width() > 0 ? width() : 640);
         const int rows = (count + cols - 1) / cols;
-        setMinimumHeight(qMax(54, rows * 44 + (rows - 1) * 8 + 4));
+        setMinimumHeight(qMax(68, rows * 60 + (rows - 1) * 10 + 4));
     }
 
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
+        p.setRenderHint(QPainter::Antialiasing, true);
         const int count = sample_.perCorePercent.isEmpty()
             ? int(topology_.logicalProcessors) : int(sample_.perCorePercent.size());
         if (count <= 0) {
@@ -101,44 +101,62 @@ protected:
         }
         const int cols = columnCountForWidth(count, width());
         const int rows = (count + cols - 1) / cols;
-        const qreal gap = 8.0;
+        const qreal gap = 10.0;
         const qreal cellW = (width() - gap * (cols - 1)) / cols;
-        const qreal cellH = qMin<qreal>(40.0, (height() - gap * qMax(0, rows - 1) - 4.0) / qMax(1, rows));
+        const qreal cellH = qMin<qreal>(58.0, (height() - gap * qMax(0, rows - 1) - 4.0) / qMax(1, rows));
         const QFont baseFont = font();
-        QFont small = baseFont;
-        small.setPointSizeF(qMax(8.0, baseFont.pointSizeF() - 1.0));
-        p.setFont(small);
+        QFont labelFont = baseFont;
+        labelFont.setPointSizeF(qMax(8.5, baseFont.pointSizeF() - 0.5));
+        QFont valFont = baseFont;
+        valFont.setPointSizeF(qMax(10.0, baseFont.pointSizeF() + 1.0));
+        valFont.setWeight(QFont::Bold);
 
         for (int i = 0; i < count; ++i) {
             const int r = i / cols;
             const int c = i % cols;
-            const QRectF box(c * (cellW + gap), r * (cellH + gap), cellW, cellH);
-            p.setBrush(theme_.inset);
-            p.setPen(theme_.border);
-            p.drawRoundedRect(box, 6, 6);
-
+            const QRectF box(c * (cellW + gap) + 0.5, r * (cellH + gap) + 0.5, cellW - 1.0, cellH - 1.0);
             const bool hasVal = i < sample_.perCorePercent.size();
             const double pct = hasVal ? qBound(0.0, sample_.perCorePercent.at(i), 100.0) : 0.0;
             const bool pinned = sample_.currentAffinityCores.contains(i);
 
-            const QRectF barBg(box.left() + 8, box.bottom() - 10, box.width() - 16, 5);
-            p.setPen(Qt::NoPen);
-            p.setBrush(theme_.border);
-            p.drawRoundedRect(barBg, 2.5, 2.5);
-            if (hasVal && pct > 0.0) {
-                QColor fill = pct >= 85.0 ? theme_.error : (pct >= 60.0 ? theme_.warning : theme_.accent);
-                p.setBrush(fill);
-                p.drawRoundedRect(QRectF(barBg.left(), barBg.top(), barBg.width() * (pct / 100.0), barBg.height()), 2.5, 2.5);
+            QColor loadCol = !hasVal ? theme_.muted
+                : (pct >= 85.0 ? theme_.error : (pct >= 60.0 ? theme_.warning : theme_.accent));
+            QColor cardBg = theme_.inset;
+            if (pinned) {
+                cardBg = QColor::fromRgbF(
+                    theme_.inset.redF() * 0.88 + theme_.accent.redF() * 0.12,
+                    theme_.inset.greenF() * 0.88 + theme_.accent.greenF() * 0.12,
+                    theme_.inset.blueF() * 0.88 + theme_.accent.blueF() * 0.12);
             }
+            p.setBrush(cardBg);
+            p.setPen(QPen(pinned ? theme_.accent : theme_.border, 1.0));
+            p.drawRoundedRect(box, 9.0, 9.0);
 
             const int numa = (i < topology_.cores.size()) ? topology_.cores.at(i).numaNode : 0;
-            const QString leftTxt = pinned ? QStringLiteral("L%1 · N%2 ★").arg(i).arg(numa)
-                                           : QStringLiteral("L%1 · N%2").arg(i).arg(numa);
-            const QString rightTxt = hasVal ? QStringLiteral("%1%").arg(pct, 0, 'f', 0) : QStringLiteral("…");
-            p.setPen(theme_.text);
-            p.drawText(QRectF(box.left() + 8, box.top() + 4, box.width() - 16, 18), Qt::AlignLeft | Qt::AlignVCenter, leftTxt);
-            p.setPen(hasVal ? theme_.text : theme_.muted);
-            p.drawText(QRectF(box.left() + 8, box.top() + 4, box.width() - 16, 18), Qt::AlignRight | Qt::AlignVCenter, rightTxt);
+            const QString leftTxt = pinned ? QStringLiteral("Core %1 · N%2 ★").arg(i).arg(numa)
+                                           : QStringLiteral("Core %1").arg(i);
+            const QString rightTxt = hasVal ? QStringLiteral("%1%").arg(pct, 0, 'f', 0) : QStringLiteral("—");
+
+            p.setFont(labelFont);
+            p.setPen(theme_.muted);
+            p.drawText(QRectF(box.left() + 12, box.top() + 8, box.width() - 62, 20), Qt::AlignLeft | Qt::AlignVCenter, leftTxt);
+
+            p.setFont(valFont);
+            p.setPen(hasVal ? loadCol : theme_.muted);
+            p.drawText(QRectF(box.right() - 56, box.top() + 8, 44, 20), Qt::AlignRight | Qt::AlignVCenter, rightTxt);
+
+            const QRectF barBg(box.left() + 12, box.bottom() - 16, box.width() - 24, 7.0);
+            p.setPen(Qt::NoPen);
+            p.setBrush(theme_.light ? QColor("#DCE2EE") : QColor("#222838"));
+            p.drawRoundedRect(barBg, 3.5, 3.5);
+            if (hasVal && pct > 0.5) {
+                const qreal fillW = qMax<qreal>(7.0, barBg.width() * (pct / 100.0));
+                QLinearGradient fg(barBg.left(), barBg.top(), barBg.left() + fillW, barBg.top());
+                fg.setColorAt(0.0, loadCol.darker(108));
+                fg.setColorAt(1.0, loadCol.lighter(112));
+                p.setBrush(fg);
+                p.drawRoundedRect(QRectF(barBg.left(), barBg.top(), fillW, barBg.height()), 3.5, 3.5);
+            }
         }
     }
 
@@ -368,45 +386,55 @@ QWidget *PerformanceWorkspace::buildMulticore()
     QVBoxLayout *layout = nullptr;
     auto *scroll = scrollHost(page, layout);
 
-    multicoreScopeNotice_ = new InlineNotice(NoticeTone::Info);
-    multicoreScopeNotice_->setNotice(NoticeTone::Info,
-        tr("Host vs. server CPU"),
-        tr("Bars show total OS load across all apps; compare with Server Process CPU for BDS gameplay usage."));
-    layout->addWidget(multicoreScopeNotice_);
+    // Top 4-card KPI strip for instant readability
+    auto *kpiRow = new QGridLayout;
+    kpiRow->setHorizontalSpacing(10);
+    kpiRow->setVerticalSpacing(10);
+    mcHostTile_ = new CompactMetricTile(tr("Host CPU"), QStringLiteral("—"), tr("All OS processes"));
+    mcTopoTile_ = new CompactMetricTile(tr("CPU Topology"),
+        tr("%1C / %2T").arg(topology_.physicalCores).arg(topology_.logicalProcessors),
+        tr("%1 NUMA node(s)").arg(topology_.numaNodes));
+    mcThreadsTile_ = new CompactMetricTile(tr("Server Process"), QStringLiteral("Offline"), tr("— threads"));
+    mcAffinityTile_ = new CompactMetricTile(tr("Priority & Affinity"), tr("Normal"), tr("All cores"));
+    kpiRow->addWidget(mcHostTile_, 0, 0);
+    kpiRow->addWidget(mcTopoTile_, 0, 1);
+    kpiRow->addWidget(mcThreadsTile_, 0, 2);
+    kpiRow->addWidget(mcAffinityTile_, 0, 3);
+    layout->addLayout(kpiRow);
 
-    multicoreCard_ = new ContentCard(tr("CPU Cores & Threads"),
-        tr("Updates every second while visible."));
-    multicoreSummary_ = label({}, "smallStrong");
-    multicoreSummary_->setWordWrap(true);
-    static_cast<QVBoxLayout *>(multicoreCard_->layout())->insertWidget(2, multicoreSummary_);
-
+    multicoreCard_ = new ContentCard(tr("Logical Cores"), tr("Live per-core load while this tab is open."));
+    multicoreCard_->setMetadata(tr("%1 physical / %2 logical").arg(topology_.physicalCores).arg(topology_.logicalProcessors));
     coreGrid_ = new CoreUtilizationGrid;
     coreGrid_->setObjectName("performanceCoreGrid");
-    static_cast<QVBoxLayout *>(multicoreCard_->layout())->insertWidget(3, coreGrid_);
-
-    multicoreRecommendation_ = label(platform::buildHardwareThreadRecommendation(topology_), "caption");
-    multicoreRecommendation_->setWordWrap(true);
-    static_cast<QVBoxLayout *>(multicoreCard_->layout())->insertWidget(4, multicoreRecommendation_);
-    multicoreCard_->setMetadata(tr("%1 physical / %2 logical · %3 NUMA · %4 group(s)")
-        .arg(topology_.physicalCores).arg(topology_.logicalProcessors)
-        .arg(topology_.numaNodes).arg(topology_.processorGroups));
+    static_cast<QVBoxLayout *>(multicoreCard_->layout())->insertWidget(2, coreGrid_);
     layout->addWidget(multicoreCard_);
 
-    // Reviewed Affinity & Priority Controls
+    // Clean 2-column Affinity & Priority card
     multicoreControlsCard_ = new ContentCard(tr("Process Affinity & Priority"),
-        tr("Optional controls for running servers. Real-time priority is omitted to keep the system responsive."));
-    auto *cForm = new QFormLayout;
-    cForm->setHorizontalSpacing(14);
-    cForm->setVerticalSpacing(8);
+        tr("Assign logical cores or scheduling priority to the running server process."));
+    auto *cGrid = new QGridLayout;
+    cGrid->setHorizontalSpacing(14);
+    cGrid->setVerticalSpacing(8);
 
     QStringList allCores;
     for (unsigned i = 0; i < topology_.logicalProcessors; ++i)
         allCores << QString::number(i);
+    auto *coresLbl = label(tr("Logical cores"), "smallStrong");
+    auto *coresRow = new QHBoxLayout;
+    coresRow->setSpacing(6);
     affinityCoresEdit_ = new QLineEdit(allCores.join(','));
     affinityCoresEdit_->setObjectName("multicoreAffinityInput");
-    affinityCoresEdit_->setPlaceholderText(tr("Comma-separated logical cores (e.g. 0,1,2,3 or all detected cores)"));
-    cForm->addRow(tr("Logical cores"), affinityCoresEdit_);
+    affinityCoresEdit_->setPlaceholderText(tr("e.g. 0,1,2,3"));
+    allCoresBtn_ = new ActionButton(tr("All cores"), "cpu");
+    connect(allCoresBtn_, &QPushButton::clicked, this, [this, allCores] {
+        affinityCoresEdit_->setText(allCores.join(','));
+    });
+    coresRow->addWidget(affinityCoresEdit_, 1);
+    coresRow->addWidget(allCoresBtn_);
+    cGrid->addWidget(coresLbl, 0, 0);
+    cGrid->addLayout(coresRow, 1, 0);
 
+    auto *prioLbl = label(tr("Process priority"), "smallStrong");
     priorityCombo_ = new QComboBox;
     priorityCombo_->setObjectName("multicorePriorityCombo");
     priorityCombo_->addItem(platform::processPriorityLabel(platform::ProcessPriority::BelowNormal), int(platform::ProcessPriority::BelowNormal));
@@ -414,17 +442,22 @@ QWidget *PerformanceWorkspace::buildMulticore()
     priorityCombo_->addItem(platform::processPriorityLabel(platform::ProcessPriority::AboveNormal), int(platform::ProcessPriority::AboveNormal));
     priorityCombo_->addItem(platform::processPriorityLabel(platform::ProcessPriority::High), int(platform::ProcessPriority::High));
     priorityCombo_->setCurrentIndex(1);
-    cForm->addRow(tr("Process priority"), priorityCombo_);
+    cGrid->addWidget(prioLbl, 0, 1);
+    cGrid->addWidget(priorityCombo_, 1, 1);
+    cGrid->setColumnStretch(0, 3);
+    cGrid->setColumnStretch(1, 2);
 
-    multicoreApplyStatus_ = label(tr("Starts automatically at Normal priority across all allowed OS cores."), "caption");
+    static_cast<QVBoxLayout *>(multicoreControlsCard_->layout())->insertLayout(2, cGrid);
+
+    auto *footer = new QHBoxLayout;
+    multicoreApplyStatus_ = label(tr("Start the server to apply custom affinity or priority."), "caption");
     multicoreApplyStatus_->setWordWrap(true);
-    cForm->addRow(QString{}, multicoreApplyStatus_);
-
-    static_cast<QVBoxLayout *>(multicoreControlsCard_->layout())->insertLayout(2, cForm);
-    applyAffinityBtn_ = new ActionButton(tr("Review & apply affinity / priority…"), "cpu", true);
+    footer->addWidget(multicoreApplyStatus_, 1);
+    applyAffinityBtn_ = new ActionButton(tr("Apply Affinity & Priority"), "cpu", true);
     applyAffinityBtn_->setObjectName("multicoreApplyButton");
     connect(applyAffinityBtn_, &QPushButton::clicked, this, &PerformanceWorkspace::applyMulticoreSettings);
-    multicoreControlsCard_->addAction(applyAffinityBtn_);
+    footer->addWidget(applyAffinityBtn_);
+    static_cast<QVBoxLayout *>(multicoreControlsCard_->layout())->insertLayout(3, footer);
     layout->addWidget(multicoreControlsCard_);
 
     layout->addStretch();
@@ -438,9 +471,7 @@ QWidget *PerformanceWorkspace::buildBenchmarks()
     auto *scroll = scrollHost(page, layout);
 
     benchmarkAttributionNotice_ = new InlineNotice(NoticeTone::Info);
-    benchmarkAttributionNotice_->setNotice(NoticeTone::Info,
-        tr("Benchmark tip"),
-        tr("Run benchmarks on a test server with identical settings before and after changes for accurate comparisons."));
+    benchmarkAttributionNotice_->hide();
     layout->addWidget(benchmarkAttributionNotice_);
 
     benchmarkCard_ = new ContentCard(tr("Benchmark Center · Baseline vs. Candidate Comparison"),
@@ -654,16 +685,18 @@ void PerformanceWorkspace::refreshOverview()
 
     // Performance health badge based on documented thresholds
     if (!online) {
-        healthNotice_->setNotice(NoticeTone::Muted, tr("Server offline"),
-            tr("No fabricated telemetry shown while stopped. Manager GUI currently uses %1 CPU and %2 RAM.").arg(mgrCpuStr, mgrRamStr));
+        healthNotice_->hide();
     } else if (mspt && *mspt >= 50.0) {
+        healthNotice_->show();
         healthNotice_->setNotice(NoticeTone::Error, tr("Critical tick load (MSPT %1 ms >= 50 ms budget)").arg(*mspt, 0, 'f', 1),
             tr("Tick rate has exceeded the 50 ms real-time budget. Inspect Recent Lag Incidents below."));
     } else if ((mspt && *mspt >= 35.0) || (tps && *tps < 18.0)) {
+        healthNotice_->show();
         healthNotice_->setNotice(NoticeTone::Warning, tr("Elevated tick load (TPS %1 · MSPT %2 ms)")
                 .arg(tps ? QString::number(*tps, 'f', 2) : QStringLiteral("—"), mspt ? QString::number(*mspt, 'f', 2) : QStringLiteral("—")),
             tr("Monitor MSPT trends and avoid adding unprofiled scripts or high view-distance simultaneously."));
     } else {
+        healthNotice_->show();
         healthNotice_->setNotice(NoticeTone::Accent, tr("Healthy server performance"),
             tr("Server CPU %1 / RAM %2 · Separate from Manager GUI (%3 / %4).")
                 .arg(latest && latest->cpu ? QString::number(*latest->cpu, 'f', 1) + "%" : tr("—"),
@@ -737,26 +770,32 @@ void PerformanceWorkspace::refreshMulticore()
     latestCoreSample_ = platform::computeCoreUtilization(prevTicks_, snap, latest ? latest->cpu : std::nullopt, pid, topology_);
     prevTicks_ = snap;
 
-    const QString hostStr = latestCoreSample_.hostTotalPercent
-        ? tr("%1% host-wide average").arg(*latestCoreSample_.hostTotalPercent, 0, 'f', 1)
-        : tr("collecting baseline delta…");
-    const QString procStr = latestCoreSample_.serverProcessCpuPercent
-        ? tr("%1% server tree").arg(*latestCoreSample_.serverProcessCpuPercent, 0, 'f', 1)
-        : tr("server offline");
-    const QString thrStr = latestCoreSample_.serverThreadCount
+    const QString hostVal = latestCoreSample_.hostTotalPercent
+        ? QStringLiteral("%1%").arg(*latestCoreSample_.hostTotalPercent, 0, 'f', 1)
+        : QStringLiteral("—");
+    const QString procVal = latestCoreSample_.serverProcessCpuPercent
+        ? QStringLiteral("%1%").arg(*latestCoreSample_.serverProcessCpuPercent, 0, 'f', 1)
+        : tr("Offline");
+    const QString thrSub = latestCoreSample_.serverThreadCount
         ? tr("%1 OS threads").arg(*latestCoreSample_.serverThreadCount)
         : tr("— threads");
     const QString priStr = latestCoreSample_.currentPriority
         ? platform::processPriorityLabel(*latestCoreSample_.currentPriority)
-        : tr("—");
+        : tr("Normal");
+    const QString affSub = latestCoreSample_.currentAffinityCores.isEmpty()
+        ? tr("All cores")
+        : tr("%1 core(s)").arg(latestCoreSample_.currentAffinityCores.size());
 
-    multicoreSummary_->setText(tr("Host: %1  |  Active Server: %2 · %3 · Priority: %4 · Affinity cores: %5")
-        .arg(hostStr, procStr, thrStr, priStr,
-             latestCoreSample_.currentAffinityCores.isEmpty()
-                 ? tr("default")
-                 : QStringLiteral("%1 core(s)").arg(latestCoreSample_.currentAffinityCores.size())));
+    if (mcHostTile_) mcHostTile_->setValue(hostVal, tr("All OS processes"));
+    if (mcThreadsTile_) mcThreadsTile_->setValue(procVal, thrSub);
+    if (mcAffinityTile_) mcAffinityTile_->setValue(priStr, affSub);
     coreGrid_->setData(topology_, latestCoreSample_, theme_);
     applyAffinityBtn_->setEnabled(pid > 0);
+    if (multicoreApplyStatus_) {
+        multicoreApplyStatus_->setText(pid > 0
+            ? tr("Running PID %1 — changes apply to this session only.").arg(pid)
+            : tr("Start the server to apply custom affinity or priority."));
+    }
 }
 
 void PerformanceWorkspace::applyMulticoreSettings()
@@ -846,10 +885,12 @@ void PerformanceWorkspace::updateBenchmarkOutput()
             benchmarkAttributionNotice_->setNotice(NoticeTone::Warning,
                 tr("Controlled benchmark difference detected"),
                 cmp.attributionWarnings.join('\n'));
+            benchmarkAttributionNotice_->show();
         } else {
             benchmarkAttributionNotice_->setNotice(NoticeTone::Accent,
                 tr("Comparable baseline vs. candidate environment"),
                 tr("Loader, BDS version, world and thread properties match across baseline and candidate."));
+            benchmarkAttributionNotice_->show();
         }
     } else if (benchmarkBaseline_) {
         benchmarkReportEdit_->setPlainText(QString::fromUtf8(QJsonDocument(benchmarkBaseline_->toJson()).toJson(QJsonDocument::Indented)));
@@ -929,10 +970,10 @@ void PerformanceWorkspace::setAppearance(const Theme &theme, bool animated)
     for (auto *tile : {tileTps_, tileMspt_, tilePlayers_, tileCpu_, tileRam_, tileUptimePing_, tileStorage_}) {
         if (tile) tile->setAppearance(theme);
     }
-    if (multicoreScopeNotice_) multicoreScopeNotice_->setAppearance(theme, animated);
     if (multicoreCard_) multicoreCard_->setAppearance(theme);
     if (multicoreControlsCard_) multicoreControlsCard_->setAppearance(theme);
     if (applyAffinityBtn_) applyAffinityBtn_->setAppearance(theme, animated);
+    if (allCoresBtn_) allCoresBtn_->setAppearance(theme, animated);
     if (coreGrid_) coreGrid_->setAppearance(theme);
     if (benchmarkAttributionNotice_) benchmarkAttributionNotice_->setAppearance(theme, animated);
     if (benchmarkCard_) benchmarkCard_->setAppearance(theme);

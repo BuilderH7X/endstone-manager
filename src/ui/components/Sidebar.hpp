@@ -21,6 +21,7 @@ enum class Page {
     Content,
     Configuration,
     Worlds,
+    Settings,
     Count
 };
 
@@ -60,7 +61,6 @@ private:
     QLabel *workspaceLabel_ = nullptr, *quickSwitchLabel_ = nullptr;
     ArtworkBackdrop *artwork_ = nullptr;
     QToolButton *toggle_ = nullptr, *switcher_ = nullptr;
-    QPushButton *settingsButton_ = nullptr;
     QLabel *serverIcon_ = nullptr, *serverName_ = nullptr, *serverStatus_ = nullptr;
     std::array<QToolButton *, static_cast<int>(Page::Count)> buttons_{};
 };

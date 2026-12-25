@@ -98,7 +98,7 @@ const char *soundEventAssetPath(SoundEvent event);
 QString soundEventId(SoundEvent event);
 
 struct SoundSettings {
-    static constexpr int kSchemaVersion = 2;
+    static constexpr int kSchemaVersion = 3;
 
     int schemaVersion = kSchemaVersion;
     bool enabled = true;

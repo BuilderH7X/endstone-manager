@@ -32,6 +32,10 @@ class PageTransition;
 class PerformanceWorkspace;
 class QCloseEvent;
 class QDialog;
+class QDragEnterEvent;
+class QDragLeaveEvent;
+class QDragMoveEvent;
+class QDropEvent;
 class QFrame;
 class QLabel;
 class QMenu;
@@ -39,6 +43,7 @@ class QStackedWidget;
 class QToolButton;
 class SectionTabs;
 class ServersPage;
+class SettingsWorkspace;
 class SoundManager;
 class SoundSettingsPage;
 class StatusDot;
@@ -66,6 +71,10 @@ protected:
     void changeEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
 
 private:
 #ifdef ENDSTONE_SMOKE_TEST
@@ -108,6 +117,7 @@ private:
     void triggerVfx(VfxKind kind, const QPoint &anchorInShell = {}, const QColor &color = {}, const QString &label = {});
     bool confirmApplicationExit();
     void openApplicationSettings(const QString &initialTab = {});
+    void handleDroppedPath(const QString &path);
     void openFilesDialog();
     void openSettingsMenu(const QPoint &where);
     void updateMaximizeButton();
@@ -161,6 +171,9 @@ private:
     ContentWorkspace *contentWorkspace_ = nullptr;
     ConfigurationWorkspace *configWorkspace_ = nullptr;
     WorldsWorkspace *worldsWorkspace_ = nullptr;
+    SettingsWorkspace *settingsWorkspace_ = nullptr;
+    QFrame *dropOverlay_ = nullptr;
+    QLabel *dropOverlayLabel_ = nullptr;
     QPointer<QDialog> settingsDialog_, filesDialog_;
     QPointer<FilesPage> filesPage_;
     QPointer<UpdatesPage> updatesPage_;

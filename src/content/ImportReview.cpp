@@ -120,6 +120,16 @@ ImportReview inspectImport(const QString &path, const ServerDefinition &server)
                 return review;
             }
         }
+        if (isBedrockWorldDirectory(review.source)) {
+            review.kind = ImportReview::Kind::World;
+            review.worldDirectory = review.source;
+            const auto displayName = QString::fromUtf8(boundedRead(QDir(review.source).filePath("levelname.txt"), 256)).trimmed();
+            review.worldName = displayName.isEmpty() ? file.fileName() : displayName;
+            review.details << tr("Unpacked Bedrock world folder")
+                           << review.worldName
+                           << tr("The world will be imported as a copy under worlds/.");
+            return review;
+        }
         review.kind = ImportReview::Kind::Packs;
         review.packs = inspectPacks(review.source, server);
         review.error = review.packs.error;

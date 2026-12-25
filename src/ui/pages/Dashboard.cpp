@@ -947,12 +947,7 @@ void Dashboard::updateMetrics()
     if (telemetryNotice_) {
         if (!server_) {
             telemetryNotice_->hide();
-        } else if (server_->state() == ServerProcess::State::Online && !server_->definition().leviLamina.isEmpty()) {
-            telemetryNotice_->setNotice(NoticeTone::Info, tr("Native LeviLamina telemetry note"),
-                tr("Process CPU, RAM and player query metrics are live. Full native LeviLamina TPS/MSPT companion hooks arrive in a future update."));
-            telemetryNotice_->clearActions();
-            telemetryNotice_->show();
-        } else if (server_->state() == ServerProcess::State::Online && !fresh) {
+        } else if (server_->state() == ServerProcess::State::Online && server_->definition().leviLamina.isEmpty() && !fresh) {
             telemetryNotice_->setNotice(NoticeTone::Warning, tr("Gameplay TPS & MSPT unavailable"),
                 tr("Companion status: %1. Verify or install the Endstone companion, or retry the local connection.").arg(link));
             telemetryNotice_->setActions(

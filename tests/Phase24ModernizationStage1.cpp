@@ -446,13 +446,12 @@ int runPhase24ModernizationStage1(const QStringList &arguments)
     saveShot(&window, screenshotDir, QStringLiteral("03-console-dark.png"));
 
     window.openApplicationSettings(QStringLiteral("general"));
-    pumpMs(180);
-    if (auto *settingsDlg = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"))) {
-        saveShot(settingsDlg, screenshotDir, QStringLiteral("04-settings-general-dark.png"));
+    pumpMs(260);
+    if (auto *settingsView = window.findChild<QWidget *>(QStringLiteral("settingsWorkspace"))) {
+        saveShot(&window, screenshotDir, QStringLiteral("04-settings-general-dark.png"));
         window.openApplicationSettings(QStringLiteral("typography"));
-        saveShot(settingsDlg, screenshotDir, QStringLiteral("05-settings-typography-dark.png"));
-        settingsDlg->close();
-        pumpMs(100);
+        pumpMs(260);
+        saveShot(&window, screenshotDir, QStringLiteral("05-settings-typography-dark.png"));
     }
 
     // Confirm dialog animation test

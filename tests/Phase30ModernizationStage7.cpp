@@ -751,27 +751,26 @@ int runPhase30ModernizationStage7(const QStringList &arguments)
     window.light_ = false;
     window.applyAppearance();
     window.openApplicationSettings(QStringLiteral("audio"));
-    pumpMs(160);
+    pumpMs(320);
     if (!window.soundSettingsPage_)
-        return failStage7("SoundSettingsPage was not created inside Application Settings.");
-    saveShot(window.settingsDialog_.data(), screenshotDir, QStringLiteral("06-sound-settings-dark.png"));
+        return failStage7("SoundSettingsPage was not created inside Settings workspace.");
+    saveShot(&window, screenshotDir, QStringLiteral("06-sound-settings-dark.png"));
 
     // Muted state
     window.sounds_->toggleMute();
     window.soundSettingsPage_->loadFromManager();
-    saveShot(window.settingsDialog_.data(), screenshotDir, QStringLiteral("08-sound-settings-muted.png"));
+    saveShot(&window, screenshotDir, QStringLiteral("08-sound-settings-muted.png"));
     window.sounds_->toggleMute();
 
     // Light theme sound settings
     window.light_ = true;
     window.applyAppearance();
-    saveShot(window.settingsDialog_.data(), screenshotDir, QStringLiteral("07-sound-settings-light.png"));
+    saveShot(&window, screenshotDir, QStringLiteral("07-sound-settings-light.png"));
 
     // Narrow sound settings
-    window.settingsDialog_->resize(680, 720);
-    saveShot(window.settingsDialog_.data(), screenshotDir, QStringLiteral("09-sound-settings-narrow.png"));
+    window.resize(940, 720);
+    saveShot(&window, screenshotDir, QStringLiteral("09-sound-settings-narrow.png"));
 
-    window.settingsDialog_->close();
     window.close();
 
     std::fprintf(stdout, "[Stage 7] ALL Modernization Stage 7 tests PASSED.\n");

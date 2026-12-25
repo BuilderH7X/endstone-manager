@@ -786,11 +786,10 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     QApplication::processEvents();
     const qint64 updatesOpenMs = openTimer.elapsed();
 
-    auto *settingsDlg = window.findChild<QDialog *>(QStringLiteral("applicationSettingsDialog"));
+    auto *settingsView = window.findChild<QWidget *>(QStringLiteral("settingsWorkspace"));
     auto *updatesPage = window.findChild<UpdatesPage *>(QStringLiteral("updatesPage"));
-    if (!settingsDlg || !updatesPage)
-        return failS3("Application Settings -> Updates tab missing inside MainWindow");
-    guard.allow(settingsDlg);
+    if (!settingsView || !updatesPage)
+        return failS3("Inline Settings -> Updates tab missing inside MainWindow");
     updatesPage->selfUpdater().useTestNetwork(uiNetwork);
 
     // Seed with mocked releases synchronously via transport
@@ -821,7 +820,7 @@ int runPhase20Stage3Updates(const QStringList &arguments)
         w->grab().save(QDir(screenshotDir).filePath(name));
     };
 
-    captureWidget(settingsDlg, QStringLiteral("stage3-updates-overview-dark.png"));
+    captureWidget(&window, QStringLiteral("stage3-updates-overview-dark.png"));
 
     QElapsedTimer histTimer;
     histTimer.start();
@@ -830,7 +829,7 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     const qint64 historyLoadMs = histTimer.elapsed();
     if (updatesPage->releaseHistoryCount() < 3)
         return failS3("Release History failed to list parsed official releases");
-    captureWidget(settingsDlg, QStringLiteral("stage3-release-history.png"));
+    captureWidget(&window, QStringLiteral("stage3-release-history.png"));
 
     if (auto *whatsBtn = updatesPage->findChild<QPushButton *>(QStringLiteral("openWhatsNewButton"))) {
         whatsBtn->click();
@@ -844,7 +843,7 @@ int runPhase20Stage3Updates(const QStringList &arguments)
 
     updatesPage->openSection(QStringLiteral("preferences"));
     QApplication::processEvents();
-    captureWidget(settingsDlg, QStringLiteral("stage3-updates-preferences.png"));
+    captureWidget(&window, QStringLiteral("stage3-updates-preferences.png"));
 
     updatesPage->openSection(QStringLiteral("overview"));
     QApplication::processEvents();
@@ -882,17 +881,16 @@ int runPhase20Stage3Updates(const QStringList &arguments)
     window.light_ = true;
     window.applyAppearance();
     QApplication::processEvents();
-    captureWidget(settingsDlg, QStringLiteral("stage3-updates-overview-light.png"));
+    captureWidget(&window, QStringLiteral("stage3-updates-overview-light.png"));
 
-    settingsDlg->setLayoutDirection(Qt::RightToLeft);
+    window.setLayoutDirection(Qt::RightToLeft);
     QApplication::processEvents();
-    captureWidget(settingsDlg, QStringLiteral("stage3-updates-rtl.png"));
-    settingsDlg->setLayoutDirection(Qt::LeftToRight);
+    captureWidget(&window, QStringLiteral("stage3-updates-rtl.png"));
+    window.setLayoutDirection(Qt::LeftToRight);
 
     const int relCount = updatesPage->releaseHistoryCount();
     const int cardCount = updatesPage->componentCardCount();
     const int maxWin32 = visibleTopLevelWin32Count();
-    settingsDlg->close();
     window.hide();
     QApplication::processEvents();
 

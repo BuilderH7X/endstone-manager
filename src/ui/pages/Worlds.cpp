@@ -1,7 +1,11 @@
 #include "ui/pages/Worlds.hpp"
+#include "content/Configuration.hpp"
 #include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
+#include "ui/animations/PageTransition.hpp"
 #include "ui/components/SoundManager.hpp"
+#include "ui/components/WorkspaceKit.hpp"
+#include "ui/themes/DesignTokens.hpp"
 #include "server/ServerManager.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/components/Artwork.hpp"
@@ -14,17 +18,24 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QFutureWatcher>
+#include <QGridLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QSettings>
 #include <QSignalBlocker>
+#include <QSlider>
+#include <QSpinBox>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -37,6 +48,138 @@ int artwork(const QString &name)
     if (name.contains("the end", Qt::CaseInsensitive)) return 2;
     return 0;
 }
+
+class ClickableOptionCard final : public QFrame {
+public:
+    ClickableOptionCard(const QString &title, const QString &desc, ToggleSwitch *toggle,
+                        const Theme &theme, QWidget *parent = nullptr)
+        : QFrame(parent), toggle_(toggle), theme_(theme)
+    {
+        setCursor(Qt::PointingHandCursor);
+        auto *row = new QHBoxLayout(this);
+        row->setContentsMargins(14, 12, 14, 12);
+        row->setSpacing(12);
+        auto *textCol = new QVBoxLayout;
+        textCol->setContentsMargins(0, 0, 0, 0);
+        textCol->setSpacing(2);
+        titleLabel_ = new QLabel(title, this);
+        titleLabel_->setTextFormat(Qt::PlainText);
+        auto *descLabel = new QLabel(desc, this);
+        descLabel->setTextFormat(Qt::PlainText);
+        descLabel->setWordWrap(true);
+        descLabel->setObjectName(QStringLiteral("caption"));
+        textCol->addWidget(titleLabel_);
+        textCol->addWidget(descLabel);
+        row->addLayout(textCol, 1);
+        row->addWidget(toggle_, 0, Qt::AlignVCenter);
+        connect(toggle_, &QAbstractButton::toggled, this, [this] { updateVisual(); });
+        updateVisual();
+    }
+
+    void updateVisual()
+    {
+        const bool on = toggle_ && toggle_->isChecked();
+        const QColor bg = theme_.light
+            ? (on ? QColor(QStringLiteral("#F5F3FF")) : QColor(QStringLiteral("#F8FAFC")))
+            : (on ? QColor(QStringLiteral("#1B1E2E")) : QColor(QStringLiteral("#131622")));
+        const QColor border = on
+            ? theme_.accent
+            : (theme_.border.isValid() ? theme_.border : QColor(QStringLiteral("#262B3D")));
+        QColor activeBorder = border;
+        if (on) activeBorder.setAlpha(theme_.light ? 160 : 150);
+        setStyleSheet(QStringLiteral(
+            "QFrame { background: %1; border: 1px solid %2; border-radius: 12px; }"
+            "QLabel { background: transparent; border: none; }")
+            .arg(bg.name(),
+                 QStringLiteral("rgba(%1,%2,%3,%4)")
+                     .arg(activeBorder.red()).arg(activeBorder.green()).arg(activeBorder.blue())
+                     .arg(activeBorder.alphaF(), 0, 'f', 2)));
+        if (titleLabel_) {
+            QFont f = titleLabel_->font();
+            f.setWeight(QFont::DemiBold);
+            titleLabel_->setFont(f);
+        }
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && toggle_ && toggle_->isEnabled()) {
+            toggle_->toggle();
+            event->accept();
+            return;
+        }
+        QFrame::mousePressEvent(event);
+    }
+
+private:
+    ToggleSwitch *toggle_ = nullptr;
+    QLabel *titleLabel_ = nullptr;
+    Theme theme_;
+};
+
+class SelectableChoiceCard final : public QFrame {
+public:
+    SelectableChoiceCard(const QString &title, const QString &desc, const Theme &theme,
+                         std::function<void()> onClick, QWidget *parent = nullptr)
+        : QFrame(parent), theme_(theme), onClick_(std::move(onClick))
+    {
+        setCursor(Qt::PointingHandCursor);
+        auto *col = new QVBoxLayout(this);
+        col->setContentsMargins(14, 12, 14, 12);
+        col->setSpacing(4);
+        auto *top = new QHBoxLayout;
+        titleLabel_ = new QLabel(title, this);
+        titleLabel_->setTextFormat(Qt::PlainText);
+        QFont f = titleLabel_->font();
+        f.setWeight(QFont::DemiBold);
+        titleLabel_->setFont(f);
+        checkLabel_ = new QLabel(QStringLiteral("●"), this);
+        top->addWidget(titleLabel_);
+        top->addStretch();
+        top->addWidget(checkLabel_);
+        auto *descLabel = new QLabel(desc, this);
+        descLabel->setTextFormat(Qt::PlainText);
+        descLabel->setWordWrap(true);
+        descLabel->setObjectName(QStringLiteral("caption"));
+        col->addLayout(top);
+        col->addWidget(descLabel);
+        setSelected(false);
+    }
+
+    void setSelected(bool selected)
+    {
+        const QColor bg = theme_.light
+            ? (selected ? QColor(QStringLiteral("#F5F3FF")) : QColor(QStringLiteral("#F8FAFC")))
+            : (selected ? QColor(QStringLiteral("#1D1F30")) : QColor(QStringLiteral("#131622")));
+        const QColor border = selected ? theme_.accent : theme_.border;
+        setStyleSheet(QStringLiteral(
+            "QFrame { background: %1; border: %2px solid %3; border-radius: 12px; }"
+            "QLabel { background: transparent; border: none; }")
+            .arg(bg.name())
+            .arg(selected ? 2 : 1)
+            .arg(border.name()));
+        checkLabel_->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
+            .arg(selected ? theme_.accent.name() : QStringLiteral("transparent")));
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && onClick_) {
+            onClick_();
+            event->accept();
+            return;
+        }
+        QFrame::mousePressEvent(event);
+    }
+
+private:
+    QLabel *titleLabel_ = nullptr;
+    QLabel *checkLabel_ = nullptr;
+    Theme theme_;
+    std::function<void()> onClick_;
+};
 }
 
 WorldsPage::WorldsPage(ServerManager &manager) : manager_(manager)
@@ -79,10 +222,14 @@ WorldsPage::WorldsPage(ServerManager &manager) : manager_(manager)
     summary_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     detail->addWidget(summary_);
     auto *worldActions = new QHBoxLayout;
-    auto *packs = new QPushButton(tr("Manage world packs"));
-    auto *options = new QPushButton(tr("World actions"));
-    worldActions->addWidget(packs);
-    worldActions->addWidget(options);
+    worldActions->setSpacing(8);
+    optionsBtn_ = new ActionButton(tr("World Options"), QStringLiteral("settings"), true);
+    optionsBtn_->setObjectName(QStringLiteral("worldOptionsButton"));
+    packsBtn_ = new ActionButton(tr("Manage world packs"), QStringLiteral("plugins"));
+    actionsBtn_ = new ActionButton(tr("World actions"));
+    worldActions->addWidget(optionsBtn_);
+    worldActions->addWidget(packsBtn_);
+    worldActions->addWidget(actionsBtn_);
     worldActions->addStretch();
     detail->addLayout(worldActions);
     detail->addStretch();
@@ -93,11 +240,24 @@ WorldsPage::WorldsPage(ServerManager &manager) : manager_(manager)
     layout->addWidget(status_);
     connect(list_, &QListWidget::currentRowChanged, this, &WorldsPage::details);
     connect(list_, &QListWidget::customContextMenuRequested, this, &WorldsPage::menu);
-    connect(options, &QPushButton::clicked, this, [this] { menu(list_->viewport()->rect().center()); });
-    connect(packs, &QPushButton::clicked, this, [this] {
+    connect(optionsBtn_, &QPushButton::clicked, this, [this] {
+        if (list_->currentRow() >= 0 && list_->currentRow() < worlds_.size())
+            openWorldOptions(worlds_.at(list_->currentRow()));
+    });
+    connect(actionsBtn_, &QPushButton::clicked, this, [this] { menu(list_->viewport()->rect().center()); });
+    connect(packsBtn_, &QPushButton::clicked, this, [this] {
         if (list_->currentRow() >= 0 && managePacks) managePacks(worlds_.at(list_->currentRow()).directory);
     });
     connect(&manager_, &ServerManager::activeChanged, this, [this] { if (isVisible()) refresh(); });
+}
+
+void WorldsPage::setAppearance(const Theme &theme, bool animated)
+{
+    theme_ = theme;
+    animated_ = animated;
+    if (optionsBtn_) optionsBtn_->setAppearance(theme, animated);
+    if (packsBtn_) packsBtn_->setAppearance(theme, animated);
+    if (actionsBtn_) actionsBtn_->setAppearance(theme, animated);
 }
 
 void WorldsPage::showEvent(QShowEvent *event)
@@ -149,7 +309,11 @@ void WorldsPage::refresh()
 void WorldsPage::details()
 {
     const int index = list_->currentRow();
-    if (index < 0 || index >= worlds_.size()) {
+    const bool hasSelection = index >= 0 && index < worlds_.size();
+    if (optionsBtn_) optionsBtn_->setEnabled(hasSelection);
+    if (packsBtn_) packsBtn_->setEnabled(hasSelection);
+    if (actionsBtn_) actionsBtn_->setEnabled(hasSelection);
+    if (!hasSelection) {
         emptyArtwork(picture_, "worlds", true);
         title_->setText(tr("No world selected"));
         summary_->clear();
@@ -293,6 +457,8 @@ void WorldsPage::menu(const QPoint &position)
     const auto world = worlds_[row];
     using A = content::WorldAction;
     QMenu actions;
+    actions.addAction(tr("World Options…"), this, [&] { openWorldOptions(world); });
+    actions.addSeparator();
     actions.addAction(tr("Activate"), this, [&] {
         const auto review = tr("Behavior Packs %1 · Resource Packs %2").arg(world.behaviors).arg(world.resources);
         const auto warnings = content::worldPackWarnings(server, world.directory);
@@ -334,4 +500,520 @@ void WorldsPage::menu(const QPoint &position)
             operation(A::Remove, world.directory);
     })->setEnabled(!world.active);
     actions.exec(list_->viewport()->mapToGlobal(position));
+}
+
+void WorldsPage::openWorldOptions(const content::BedrockWorld &world)
+{
+    auto *server = manager_.active();
+    if (!server) return;
+    const ServerDefinition def = server->definition();
+    const bool isRunning = server->running();
+
+    const content::ConfigFile cfg = content::readConfig(def.directory, QStringLiteral("server.properties"), true);
+    if (!cfg.error.isEmpty()) {
+        QMessageBox::warning(this, tr("World Options"), cfg.error);
+        return;
+    }
+    const ServerProperties props = content::properties(cfg.original);
+    const auto propStr = [&props](const char *k, const QString &fallback = {}) {
+        return props.value(QLatin1String(k), fallback);
+    };
+    const auto propBool = [&props](const char *k, bool fallback) {
+        const QString v = props.value(QLatin1String(k)).trimmed().toLower();
+        if (v == QLatin1String("true")) return true;
+        if (v == QLatin1String("false")) return false;
+        return fallback;
+    };
+    const auto propInt = [&props](const char *k, int fallback) {
+        bool ok = false;
+        const int v = props.value(QLatin1String(k)).toInt(&ok);
+        return ok ? v : fallback;
+    };
+
+    const QString ruleKeyPrefix = QStringLiteral("worldOptions/%1/%2/").arg(def.id, world.directory);
+    QSettings appSettings;
+    const auto ruleBool = [&appSettings, &ruleKeyPrefix](const char *k, bool fallback) {
+        return appSettings.value(ruleKeyPrefix + QLatin1String(k), fallback).toBool();
+    };
+    const int initialSleepPct = qBound(0, appSettings.value(ruleKeyPrefix + QStringLiteral("playerssleepingpercentage"), 100).toInt(), 100);
+    const int initialTickSpeed = qBound(0, appSettings.value(ruleKeyPrefix + QStringLiteral("randomtickspeed"), 1).toInt(), 4096);
+
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("worldOptionsDialog"));
+    dlg.setWindowTitle(tr("World Options — %1").arg(world.name));
+    dlg.resize(860, 720);
+    dlg.setMinimumSize(680, 500);
+    theme_.apply(&dlg);
+
+    auto *root = new QVBoxLayout(&dlg);
+    root->setContentsMargins(22, 18, 22, 18);
+    root->setSpacing(12);
+
+    // Header
+    auto *headerRow = new QHBoxLayout;
+    auto *titleCol = new QVBoxLayout;
+    titleCol->setSpacing(2);
+    auto *hdrTitle = label(tr("World Options — %1").arg(world.name), "heading", &dlg);
+    hdrTitle->setTextFormat(Qt::PlainText);
+    auto *hdrSub = label(world.active ? tr("Active world · server.properties & game rules")
+                                      : tr("World %1 · server.properties applies to the server").arg(world.directory),
+                         "caption", &dlg);
+    titleCol->addWidget(hdrTitle);
+    titleCol->addWidget(hdrSub);
+    headerRow->addLayout(titleCol, 1);
+    auto *badge = new StatusBadge(isRunning ? tr("Server running") : tr("Server stopped"),
+                                  isRunning ? NoticeTone::Warning : NoticeTone::Accent, &dlg);
+    badge->setAppearance(theme_);
+    headerRow->addWidget(badge, 0, Qt::AlignVCenter);
+    root->addLayout(headerRow);
+
+    if (isRunning) {
+        auto *warn = new InlineNotice(NoticeTone::Warning, &dlg);
+        warn->setNotice(NoticeTone::Warning, tr("Server is running"),
+                        tr("Stop the server to edit server.properties safely. Gamerule toggles apply live."));
+        warn->setAppearance(theme_, animated_);
+        root->addWidget(warn);
+    }
+
+    auto *tabs = new SectionTabs(&dlg);
+    tabs->setObjectName(QStringLiteral("worldOptionsTabs"));
+    tabs->addTab(QStringLiteral("gameplay"), tr("Gameplay"), QStringLiteral("players"));
+    tabs->addTab(QStringLiteral("generation"), tr("Generation"), QStringLiteral("worlds"));
+    tabs->addTab(QStringLiteral("network"), tr("Network"), QStringLiteral("servers"));
+    tabs->addTab(QStringLiteral("mechanics"), tr("Mechanics"), QStringLiteral("performance"));
+    tabs->setAppearance(theme_);
+    root->addWidget(tabs);
+
+    auto *stack = new QStackedWidget(&dlg);
+    stack->setObjectName(QStringLiteral("worldOptionsStack"));
+    root->addWidget(stack, 1);
+
+    const auto makeScrollTab = [&stack]() {
+        auto *scroll = new QScrollArea(stack);
+        scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->viewport()->setAutoFillBackground(false);
+        auto *inner = new QWidget(scroll);
+        inner->setObjectName(QStringLiteral("pageRoot"));
+        inner->setAttribute(Qt::WA_StyledBackground);
+        auto *lay = new QVBoxLayout(inner);
+        lay->setContentsMargins(2, 6, 6, 12);
+        lay->setSpacing(12);
+        scroll->setWidget(inner);
+        stack->addWidget(scroll);
+        return std::pair{inner, lay};
+    };
+
+    const auto makeCard = [this](const QString &title, QWidget *parent) {
+        auto *card = panel("card", parent);
+        auto *lay = new QVBoxLayout(card);
+        lay->setContentsMargins(16, 14, 16, 14);
+        lay->setSpacing(12);
+        lay->addWidget(label(title, "section", card));
+        Q_UNUSED(this);
+        return std::pair{card, lay};
+    };
+
+    const auto makeToggle = [this](bool initial, QWidget *parent, bool enabled = true) {
+        auto *sw = new ToggleSwitch(initial, parent);
+        sw->setAppearance(theme_);
+        sw->setEnabled(enabled);
+        return sw;
+    };
+
+    // ─── TAB 1: GAMEPLAY ───
+    auto [gpInner, gpLay] = makeScrollTab();
+    auto [coreCard, coreLay] = makeCard(tr("Core Game Parameters"), gpInner);
+    auto *coreGrid = new QGridLayout;
+    coreGrid->setHorizontalSpacing(14);
+    coreGrid->setVerticalSpacing(6);
+
+    auto *modeCombo = new QComboBox(coreCard);
+    modeCombo->addItems({QStringLiteral("survival"), QStringLiteral("creative"), QStringLiteral("adventure")});
+    modeCombo->setCurrentText(propStr("gamemode", QStringLiteral("survival")));
+    modeCombo->setEnabled(!isRunning);
+
+    auto *diffCombo = new QComboBox(coreCard);
+    diffCombo->addItems({QStringLiteral("peaceful"), QStringLiteral("easy"), QStringLiteral("normal"), QStringLiteral("hard")});
+    diffCombo->setCurrentText(propStr("difficulty", QStringLiteral("easy")));
+    diffCombo->setEnabled(!isRunning);
+
+    auto *permCombo = new QComboBox(coreCard);
+    permCombo->addItem(tr("Visitor (Read-Only)"), QStringLiteral("visitor"));
+    permCombo->addItem(tr("Member (Standard)"), QStringLiteral("member"));
+    permCombo->addItem(tr("Operator (Admin)"), QStringLiteral("operator"));
+    permCombo->setCurrentIndex(qMax(0, permCombo->findData(propStr("default-player-permission-level", QStringLiteral("member")))));
+    permCombo->setEnabled(!isRunning);
+
+    coreGrid->addWidget(label(tr("Game Mode"), "caption", coreCard), 0, 0);
+    coreGrid->addWidget(label(tr("Difficulty"), "caption", coreCard), 0, 1);
+    coreGrid->addWidget(label(tr("Default Player Role"), "caption", coreCard), 0, 2);
+    coreGrid->addWidget(modeCombo, 1, 0);
+    coreGrid->addWidget(diffCombo, 1, 1);
+    coreGrid->addWidget(permCombo, 1, 2);
+    coreLay->addLayout(coreGrid);
+    gpLay->addWidget(coreCard);
+
+    // Players Sleeping % Card
+    auto [sleepCard, sleepLay] = makeCard(tr("Players Sleeping Percentage"), gpInner);
+    auto *sleepTop = new QHBoxLayout;
+    auto *sleepVal = label(QStringLiteral("%1%").arg(initialSleepPct), "section", sleepCard);
+    auto *sleepHint = label(initialSleepPct == 0 ? tr("Any single player skips night")
+                            : initialSleepPct == 100 ? tr("All players must sleep")
+                            : tr("%1% of online players must sleep").arg(initialSleepPct),
+                            "caption", sleepCard);
+    sleepTop->addWidget(sleepHint, 1);
+    sleepTop->addWidget(sleepVal);
+    sleepLay->addLayout(sleepTop);
+
+    auto *sleepSlider = new QSlider(Qt::Horizontal, sleepCard);
+    sleepSlider->setObjectName(QStringLiteral("worldSleepingSlider"));
+    sleepSlider->setRange(0, 100);
+    sleepSlider->setSingleStep(5);
+    sleepSlider->setPageStep(25);
+    sleepSlider->setValue(initialSleepPct);
+    sleepLay->addWidget(sleepSlider);
+
+    auto *presetRow = new QHBoxLayout;
+    presetRow->setSpacing(8);
+    QList<QPushButton *> sleepPresets;
+    const QList<std::pair<int, QString>> presets{{0, tr("0% — Any Player")}, {25, QStringLiteral("25%")},
+                                                 {50, tr("50% — Half")}, {100, tr("100% — All Players")}};
+    const auto syncSleepUi = [this, sleepVal, sleepHint, &sleepPresets, presets](int pct) {
+        sleepVal->setText(QStringLiteral("%1%").arg(pct));
+        sleepHint->setText(pct == 0 ? tr("Any single player skips night")
+                           : pct == 100 ? tr("All players must sleep")
+                           : tr("%1% of online players must sleep").arg(pct));
+        for (int i = 0; i < sleepPresets.size(); ++i) {
+            const bool active = presets[i].first == pct;
+            if (auto *ab = dynamic_cast<ActionButton *>(sleepPresets[i]))
+                ab->setVariant(active ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
+        }
+    };
+    for (const auto &[val, text] : presets) {
+        auto *btn = new ActionButton(text);
+        btn->setAppearance(theme_, animated_);
+        sleepPresets.append(btn);
+        presetRow->addWidget(btn);
+        connect(btn, &QPushButton::clicked, &dlg, [sleepSlider, val] { sleepSlider->setValue(val); });
+    }
+    presetRow->addStretch();
+    sleepLay->addLayout(presetRow);
+    connect(sleepSlider, &QSlider::valueChanged, &dlg, syncSleepUi);
+    syncSleepUi(initialSleepPct);
+    gpLay->addWidget(sleepCard);
+
+    // Gameplay Rules & Permissions (2-col LeviLamina card grid)
+    auto [rulesCard, rulesLay] = makeCard(tr("Gameplay Rules & Permissions"), gpInner);
+    auto *rulesGrid = new QGridLayout;
+    rulesGrid->setHorizontalSpacing(10);
+    rulesGrid->setVerticalSpacing(10);
+    auto *swForceMode = makeToggle(propBool("force-gamemode", false), rulesCard, !isRunning);
+    auto *swCheats = makeToggle(propBool("allow-cheats", false), rulesCard, !isRunning);
+    auto *swPvp = makeToggle(ruleBool("pvp", true), rulesCard);
+    auto *swCoords = makeToggle(ruleBool("showcoordinates", true), rulesCard);
+    auto *swMobGrief = makeToggle(ruleBool("mobgriefing", true), rulesCard);
+    auto *swNatRegen = makeToggle(ruleBool("naturalregeneration", true), rulesCard);
+    auto *swKeepInv = makeToggle(ruleBool("keepinventory", false), rulesCard);
+    rulesGrid->addWidget(new ClickableOptionCard(tr("Force Gamemode"), tr("Reset joining players to the world default gamemode"), swForceMode, theme_, rulesCard), 0, 0);
+    rulesGrid->addWidget(new ClickableOptionCard(tr("Allow Cheats"), tr("Enable operator commands and cheats in server.properties"), swCheats, theme_, rulesCard), 0, 1);
+    rulesGrid->addWidget(new ClickableOptionCard(tr("Player vs Player (PvP)"), tr("Allow combat and damage between players"), swPvp, theme_, rulesCard), 1, 0);
+    rulesGrid->addWidget(new ClickableOptionCard(tr("Show Coordinates"), tr("Display XYZ position on the HUD for all players"), swCoords, theme_, rulesCard), 1, 1);
+    rulesGrid->addWidget(new ClickableOptionCard(tr("Mob Griefing"), tr("Allow creepers, endermen, and mobs to alter blocks"), swMobGrief, theme_, rulesCard), 2, 0);
+    rulesGrid->addWidget(new ClickableOptionCard(tr("Natural Regeneration"), tr("Players regenerate health naturally when full"), swNatRegen, theme_, rulesCard), 2, 1);
+    rulesGrid->addWidget(new ClickableOptionCard(tr("Keep Inventory on Death"), tr("Retain items and XP when players die"), swKeepInv, theme_, rulesCard), 3, 0);
+    rulesLay->addLayout(rulesGrid);
+    gpLay->addWidget(rulesCard);
+    gpLay->addStretch();
+
+    // ─── TAB 2: GENERATION ───
+    auto [genInner, genLay] = makeScrollTab();
+    auto [idCard, idLay] = makeCard(tr("World Identity & Seed"), genInner);
+    auto *idGrid = new QGridLayout;
+    idGrid->setHorizontalSpacing(14);
+    idGrid->setVerticalSpacing(6);
+    auto *levelNameEdit = new QLineEdit(propStr("level-name", world.directory), idCard);
+    levelNameEdit->setEnabled(!isRunning);
+    auto *levelSeedEdit = new QLineEdit(propStr("level-seed"), idCard);
+    levelSeedEdit->setPlaceholderText(tr("Leave blank for random seed"));
+    levelSeedEdit->setEnabled(!isRunning);
+    idGrid->addWidget(label(tr("Active World Directory (level-name)"), "caption", idCard), 0, 0);
+    idGrid->addWidget(label(tr("World Seed (level-seed)"), "caption", idCard), 0, 1);
+    idGrid->addWidget(levelNameEdit, 1, 0);
+    idGrid->addWidget(levelSeedEdit, 1, 1);
+    idLay->addLayout(idGrid);
+    genLay->addWidget(idCard);
+
+    auto [typeCard, typeLay] = makeCard(tr("World Type (level-type)"), genInner);
+    auto *typeRow = new QHBoxLayout;
+    typeRow->setSpacing(10);
+    QString selectedLevelType = propStr("level-type", QStringLiteral("DEFAULT")).toUpper();
+    if (selectedLevelType != QLatin1String("FLAT") && selectedLevelType != QLatin1String("LEGACY"))
+        selectedLevelType = QStringLiteral("DEFAULT");
+    QList<std::pair<QString, SelectableChoiceCard *>> typeCards;
+    const auto refreshTypeCards = [&typeCards, &selectedLevelType] {
+        for (const auto &[id, c] : typeCards)
+            c->setSelected(id == selectedLevelType);
+    };
+    for (const auto &[id, title, desc] : QList<std::tuple<QString, QString, QString>>{
+             {QStringLiteral("DEFAULT"), tr("Default"), tr("Infinite terrain, biomes, and caves")},
+             {QStringLiteral("FLAT"), tr("Flat"), tr("Completely flat bedrock plane")},
+             {QStringLiteral("LEGACY"), tr("Legacy"), tr("Classic limited boundary world")}}) {
+        auto *card = new SelectableChoiceCard(title, desc, theme_, [&selectedLevelType, id, &refreshTypeCards, isRunning] {
+            if (isRunning) return;
+            selectedLevelType = id;
+            refreshTypeCards();
+        }, typeCard);
+        card->setEnabled(!isRunning);
+        typeCards.append({id, card});
+        typeRow->addWidget(card, 1);
+    }
+    refreshTypeCards();
+    typeLay->addLayout(typeRow);
+    genLay->addWidget(typeCard);
+    genLay->addStretch();
+
+    // ─── TAB 3: NETWORK ───
+    auto [netInner, netLay] = makeScrollTab();
+    auto [tpCard, tpLay] = makeCard(tr("Network Transport Protocol"), netInner);
+    auto *tpRow = new QHBoxLayout;
+    tpRow->setSpacing(10);
+    QString selectedTransport = propStr("transport", QStringLiteral("raknet")).toLower();
+    if (selectedTransport != QLatin1String("nethernet")) selectedTransport = QStringLiteral("raknet");
+    QList<std::pair<QString, SelectableChoiceCard *>> tpCards;
+    const auto refreshTpCards = [&tpCards, &selectedTransport] {
+        for (const auto &[id, c] : tpCards)
+            c->setSelected(id == selectedTransport);
+    };
+    for (const auto &[id, title, desc] : QList<std::tuple<QString, QString, QString>>{
+             {QStringLiteral("raknet"), tr("RakNet (UDP) — Recommended"), tr("Standard Bedrock UDP networking for all clients and LAN.")},
+             {QStringLiteral("nethernet"), tr("NetherNet (WebRTC)"), tr("Experimental WebRTC transport; may affect LAN discovery.")}}) {
+        auto *card = new SelectableChoiceCard(title, desc, theme_, [&selectedTransport, id, &refreshTpCards, isRunning] {
+            if (isRunning) return;
+            selectedTransport = id;
+            refreshTpCards();
+        }, tpCard);
+        card->setEnabled(!isRunning);
+        tpCards.append({id, card});
+        tpRow->addWidget(card, 1);
+    }
+    refreshTpCards();
+    tpLay->addLayout(tpRow);
+    netLay->addWidget(tpCard);
+
+    auto [limCard, limLay] = makeCard(tr("Connection Limits"), netInner);
+    auto *limGrid = new QGridLayout;
+    limGrid->setHorizontalSpacing(14);
+    limGrid->setVerticalSpacing(6);
+    auto *portSpin = new QSpinBox(limCard);
+    portSpin->setRange(1024, 65535);
+    portSpin->setValue(qBound(1024, propInt("server-port", 19132), 65535));
+    portSpin->setEnabled(!isRunning);
+    auto *maxPlayersSpin = new QSpinBox(limCard);
+    maxPlayersSpin->setRange(1, 1000);
+    maxPlayersSpin->setValue(qBound(1, propInt("max-players", 10), 1000));
+    maxPlayersSpin->setEnabled(!isRunning);
+    limGrid->addWidget(label(tr("Server Port (IPv4)"), "caption", limCard), 0, 0);
+    limGrid->addWidget(label(tr("Max Players"), "caption", limCard), 0, 1);
+    limGrid->addWidget(portSpin, 1, 0);
+    limGrid->addWidget(maxPlayersSpin, 1, 1);
+    limLay->addLayout(limGrid);
+    netLay->addWidget(limCard);
+
+    auto [authCard, authLay] = makeCard(tr("Authentication & Access Control"), netInner);
+    auto *authGrid = new QGridLayout;
+    authGrid->setHorizontalSpacing(10);
+    authGrid->setVerticalSpacing(10);
+    auto *swOnline = makeToggle(propBool("online-mode", true), authCard, !isRunning);
+    auto *swAllowList = makeToggle(propBool("allow-list", false), authCard, !isRunning);
+    auto *swLan = makeToggle(propBool("enable-lan-visibility", true), authCard, !isRunning);
+    authGrid->addWidget(new ClickableOptionCard(tr("Online Mode (Xbox Auth)"), tr("Verify players with Microsoft Xbox Live"), swOnline, theme_, authCard), 0, 0);
+    authGrid->addWidget(new ClickableOptionCard(tr("Enforce Allow List"), tr("Only players in allowlist.json may join"), swAllowList, theme_, authCard), 0, 1);
+    authGrid->addWidget(new ClickableOptionCard(tr("LAN Visibility"), tr("Advertise server on local network discovery"), swLan, theme_, authCard), 1, 0);
+    authLay->addLayout(authGrid);
+    netLay->addWidget(authCard);
+    netLay->addStretch();
+
+    // ─── TAB 4: MECHANICS ───
+    auto [mecInner, mecLay] = makeScrollTab();
+    auto [simCard, simLay] = makeCard(tr("Simulation Limits & Distances"), mecInner);
+    auto *simGrid = new QGridLayout;
+    simGrid->setHorizontalSpacing(12);
+    simGrid->setVerticalSpacing(6);
+    auto *viewDistSpin = new QSpinBox(simCard);
+    viewDistSpin->setRange(5, 64);
+    viewDistSpin->setValue(qBound(5, propInt("view-distance", 32), 64));
+    viewDistSpin->setEnabled(!isRunning);
+    auto *tickDistSpin = new QSpinBox(simCard);
+    tickDistSpin->setRange(4, 12);
+    tickDistSpin->setValue(qBound(4, propInt("tick-distance", 4), 12));
+    tickDistSpin->setEnabled(!isRunning);
+    auto *idleSpin = new QSpinBox(simCard);
+    idleSpin->setRange(0, 1440);
+    idleSpin->setValue(qBound(0, propInt("player-idle-timeout", 30), 1440));
+    idleSpin->setEnabled(!isRunning);
+    auto *threadsSpin = new QSpinBox(simCard);
+    threadsSpin->setRange(0, 1024);
+    threadsSpin->setValue(qBound(0, propInt("max-threads", 8), 1024));
+    threadsSpin->setEnabled(!isRunning);
+    simGrid->addWidget(label(tr("View Distance"), "caption", simCard), 0, 0);
+    simGrid->addWidget(label(tr("Tick Distance"), "caption", simCard), 0, 1);
+    simGrid->addWidget(label(tr("Idle Timeout (min)"), "caption", simCard), 0, 2);
+    simGrid->addWidget(label(tr("Max Threads"), "caption", simCard), 0, 3);
+    simGrid->addWidget(viewDistSpin, 1, 0);
+    simGrid->addWidget(tickDistSpin, 1, 1);
+    simGrid->addWidget(idleSpin, 1, 2);
+    simGrid->addWidget(threadsSpin, 1, 3);
+    simLay->addLayout(simGrid);
+    mecLay->addWidget(simCard);
+
+    auto [chatSpeedCard, chatSpeedLay] = makeCard(tr("Tick Speed & Chat"), mecInner);
+    auto *csGrid = new QGridLayout;
+    csGrid->setHorizontalSpacing(14);
+    csGrid->setVerticalSpacing(6);
+    auto *tickSpeedSpin = new QSpinBox(chatSpeedCard);
+    tickSpeedSpin->setRange(0, 4096);
+    tickSpeedSpin->setValue(initialTickSpeed);
+    auto *chatCombo = new QComboBox(chatSpeedCard);
+    chatCombo->addItem(tr("None (Standard Chat)"), QStringLiteral("None"));
+    chatCombo->addItem(tr("Dropped (Hidden)"), QStringLiteral("Dropped"));
+    chatCombo->addItem(tr("Disabled (Muted)"), QStringLiteral("Disabled"));
+    chatCombo->setCurrentIndex(qMax(0, chatCombo->findData(propStr("chat-restriction", QStringLiteral("None")))));
+    chatCombo->setEnabled(!isRunning);
+    auto *authMoveCombo = new QComboBox(chatSpeedCard);
+    authMoveCombo->addItems({QStringLiteral("server-auth"), QStringLiteral("server-auth-with-rewind"), QStringLiteral("client-auth")});
+    authMoveCombo->setCurrentText(propStr("server-authoritative-movement", QStringLiteral("server-auth")));
+    authMoveCombo->setEnabled(!isRunning);
+    csGrid->addWidget(label(tr("Random Tick Speed"), "caption", chatSpeedCard), 0, 0);
+    csGrid->addWidget(label(tr("Chat Restriction"), "caption", chatSpeedCard), 0, 1);
+    csGrid->addWidget(label(tr("Movement Authority"), "caption", chatSpeedCard), 0, 2);
+    csGrid->addWidget(tickSpeedSpin, 1, 0);
+    csGrid->addWidget(chatCombo, 1, 1);
+    csGrid->addWidget(authMoveCombo, 1, 2);
+    chatSpeedLay->addLayout(csGrid);
+    mecLay->addWidget(chatSpeedCard);
+
+    auto [engCard, engLay] = makeCard(tr("Simulation & Engine Rules"), mecInner);
+    auto *engGrid = new QGridLayout;
+    engGrid->setHorizontalSpacing(10);
+    engGrid->setVerticalSpacing(10);
+    auto *swWeather = makeToggle(ruleBool("doweathercycle", true), engCard);
+    auto *swDaylight = makeToggle(ruleBool("dodaylightcycle", true), engCard);
+    auto *swClientGen = makeToggle(propBool("client-side-chunk-generation-enabled", true), engCard, !isRunning);
+    auto *swHashes = makeToggle(propBool("block-network-ids-are-hashes", true), engCard, !isRunning);
+    auto *swBlockBreak = makeToggle(propBool("server-authoritative-block-breaking", false), engCard, !isRunning);
+    auto *swReqPack = makeToggle(propBool("texturepack-required", false), engCard, !isRunning);
+    auto *swContentLog = makeToggle(propBool("content-log-file-enabled", false), engCard, !isRunning);
+    auto *swTelemetry = makeToggle(propBool("emit-server-telemetry", false), engCard, !isRunning);
+    engGrid->addWidget(new ClickableOptionCard(tr("Weather Cycle"), tr("Enable rain, thunder, and snow transitions"), swWeather, theme_, engCard), 0, 0);
+    engGrid->addWidget(new ClickableOptionCard(tr("Daylight Cycle"), tr("Advance world time between day and night"), swDaylight, theme_, engCard), 0, 1);
+    engGrid->addWidget(new ClickableOptionCard(tr("Client-Side Chunk Gen"), tr("Offload initial chunk mesh work to clients"), swClientGen, theme_, engCard), 1, 0);
+    engGrid->addWidget(new ClickableOptionCard(tr("Block Network ID Hashes"), tr("Use hash-based block IDs over the network"), swHashes, theme_, engCard), 1, 1);
+    engGrid->addWidget(new ClickableOptionCard(tr("Server Auth Block Breaking"), tr("Validate block break timing server-side"), swBlockBreak, theme_, engCard), 2, 0);
+    engGrid->addWidget(new ClickableOptionCard(tr("Require Resource Packs"), tr("Players must download packs before joining"), swReqPack, theme_, engCard), 2, 1);
+    engGrid->addWidget(new ClickableOptionCard(tr("Content Log File"), tr("Write pack and script errors to disk"), swContentLog, theme_, engCard), 3, 0);
+    engGrid->addWidget(new ClickableOptionCard(tr("Suppress Telemetry Notice"), tr("Sets emit-server-telemetry in server.properties"), swTelemetry, theme_, engCard), 3, 1);
+    engLay->addLayout(engGrid);
+    mecLay->addWidget(engCard);
+    mecLay->addStretch();
+
+    tabs->currentChanged = [this, stack](const QString &id) {
+        int idx = 0;
+        if (id == QLatin1String("generation")) idx = 1;
+        else if (id == QLatin1String("network")) idx = 2;
+        else if (id == QLatin1String("mechanics")) idx = 3;
+        if (auto *target = stack->widget(idx)) {
+            PageTransition::transitionTo(stack, target, animated_,
+                                         MotionController::Scope::PageTransition,
+                                         design::motion::workspaceTab().distancePx);
+        }
+    };
+    tabs->setCurrentId(QStringLiteral("gameplay"), false);
+
+    // Footer
+    auto *footer = new QHBoxLayout;
+    footer->setSpacing(10);
+    auto *saveNote = label(isRunning ? tr("Applies gamerules live to the running server.")
+                                     : tr("Saves server.properties atomically."),
+                           "caption", &dlg);
+    footer->addWidget(saveNote, 1);
+    auto *cancelBtn = new ActionButton(tr("Cancel"));
+    cancelBtn->setAppearance(theme_, animated_);
+    auto *saveBtn = new ActionButton(isRunning ? tr("Apply Live Rules") : tr("Save Options"),
+                                     QString{}, true);
+    saveBtn->setObjectName(QStringLiteral("worldOptionsSaveButton"));
+    saveBtn->setAppearance(theme_, animated_);
+    footer->addWidget(cancelBtn);
+    footer->addWidget(saveBtn);
+    root->addLayout(footer);
+
+    connect(cancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    connect(saveBtn, &QPushButton::clicked, &dlg, [&] {
+        // Persist gamerule preferences per server/world.
+        const QList<std::pair<QString, QString>> liveRules{
+            {QStringLiteral("playerssleepingpercentage"), QString::number(sleepSlider->value())},
+            {QStringLiteral("pvp"), swPvp->isChecked() ? QStringLiteral("true") : QStringLiteral("false")},
+            {QStringLiteral("showcoordinates"), swCoords->isChecked() ? QStringLiteral("true") : QStringLiteral("false")},
+            {QStringLiteral("mobgriefing"), swMobGrief->isChecked() ? QStringLiteral("true") : QStringLiteral("false")},
+            {QStringLiteral("naturalregeneration"), swNatRegen->isChecked() ? QStringLiteral("true") : QStringLiteral("false")},
+            {QStringLiteral("keepinventory"), swKeepInv->isChecked() ? QStringLiteral("true") : QStringLiteral("false")},
+            {QStringLiteral("doweathercycle"), swWeather->isChecked() ? QStringLiteral("true") : QStringLiteral("false")},
+            {QStringLiteral("dodaylightcycle"), swDaylight->isChecked() ? QStringLiteral("true") : QStringLiteral("false")},
+            {QStringLiteral("randomtickspeed"), QString::number(tickSpeedSpin->value())},
+        };
+        for (const auto &[k, v] : liveRules)
+            appSettings.setValue(ruleKeyPrefix + k, v == QLatin1String("true") ? QVariant(true)
+                                 : (v == QLatin1String("false") ? QVariant(false) : QVariant(v.toInt())));
+
+        if (isRunning) {
+            if (auto *live = manager_.find(def.id); live && live->running()) {
+                for (const auto &[k, v] : liveRules)
+                    live->submitCommand(QStringLiteral("gamerule %1 %2").arg(k, v));
+            }
+            status_->setText(tr("Applied %1 live gamerules to %2.").arg(liveRules.size()).arg(world.name));
+            dlg.accept();
+            return;
+        }
+
+        const auto tf = [](bool v) { return v ? QStringLiteral("true") : QStringLiteral("false"); };
+        ServerProperties changes{
+            {QStringLiteral("gamemode"), modeCombo->currentText()},
+            {QStringLiteral("difficulty"), diffCombo->currentText()},
+            {QStringLiteral("default-player-permission-level"), permCombo->currentData().toString()},
+            {QStringLiteral("force-gamemode"), tf(swForceMode->isChecked())},
+            {QStringLiteral("allow-cheats"), tf(swCheats->isChecked())},
+            {QStringLiteral("level-name"), levelNameEdit->text().trimmed().isEmpty() ? world.directory : levelNameEdit->text().trimmed()},
+            {QStringLiteral("level-seed"), levelSeedEdit->text().trimmed()},
+            {QStringLiteral("level-type"), selectedLevelType},
+            {QStringLiteral("transport"), selectedTransport},
+            {QStringLiteral("server-port"), QString::number(portSpin->value())},
+            {QStringLiteral("max-players"), QString::number(maxPlayersSpin->value())},
+            {QStringLiteral("online-mode"), tf(swOnline->isChecked())},
+            {QStringLiteral("allow-list"), tf(swAllowList->isChecked())},
+            {QStringLiteral("enable-lan-visibility"), tf(swLan->isChecked())},
+            {QStringLiteral("view-distance"), QString::number(viewDistSpin->value())},
+            {QStringLiteral("tick-distance"), QString::number(tickDistSpin->value())},
+            {QStringLiteral("player-idle-timeout"), QString::number(idleSpin->value())},
+            {QStringLiteral("max-threads"), QString::number(threadsSpin->value())},
+            {QStringLiteral("chat-restriction"), chatCombo->currentData().toString()},
+            {QStringLiteral("server-authoritative-movement"), authMoveCombo->currentText()},
+            {QStringLiteral("client-side-chunk-generation-enabled"), tf(swClientGen->isChecked())},
+            {QStringLiteral("block-network-ids-are-hashes"), tf(swHashes->isChecked())},
+            {QStringLiteral("server-authoritative-block-breaking"), tf(swBlockBreak->isChecked())},
+            {QStringLiteral("texturepack-required"), tf(swReqPack->isChecked())},
+            {QStringLiteral("content-log-file-enabled"), tf(swContentLog->isChecked())},
+            {QStringLiteral("emit-server-telemetry"), tf(swTelemetry->isChecked())},
+        };
+        const QByteArray updated = content::patchProperties(cfg.original, changes);
+        if (const QString err = content::commitConfig(def, QStringLiteral("server.properties"), cfg, updated);
+            !err.isEmpty()) {
+            QMessageBox::warning(&dlg, tr("World Options"), err);
+            return;
+        }
+        status_->setText(tr("Saved world options to server.properties."));
+        refresh();
+        dlg.accept();
+    });
+
+    dlg.exec();
 }

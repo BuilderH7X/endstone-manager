@@ -38,12 +38,15 @@
 #include "ui/pages/ServerPerformance.hpp"
 #include "ui/pages/Servers.hpp"
 #include "ui/pages/Settings.hpp"
+#include "ui/pages/SettingsWorkspace.hpp"
 #include "ui/pages/SoundSettingsPage.hpp"
 #include "ui/pages/TypographySettingsPage.hpp"
 #include "ui/pages/UpdateCenter.hpp"
 #include "ui/pages/UpdatesPage.hpp"
 #include "ui/pages/WhatsNewDialog.hpp"
 #include "ui/pages/WorldsWorkspace.hpp"
+#include "content/ImportReview.hpp"
+#include "ui/pages/ImportPage.hpp"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -56,13 +59,20 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QFrame>
 #include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QParallelAnimationGroup>
+#include <QtConcurrentRun>
 #include <QPointer>
 #include <QProgressBar>
 #include <QScrollArea>
@@ -145,6 +155,8 @@ Page MainWindow::migrateLegacyPageName(const QString &legacyName, QString *secti
     if (lower == "worlds") { setSection(QStringLiteral("worlds")); return Page::Worlds; }
     if (lower == "backups") { setSection(QStringLiteral("backups")); return Page::Worlds; }
     if (lower == "scheduler") { setSection(QStringLiteral("scheduler")); return Page::Worlds; }
+    if (lower == "settings") { setSection(QStringLiteral("general")); return Page::Settings; }
+    if (lower == "updates") { setSection(QStringLiteral("updates")); return Page::Settings; }
     return Page::Dashboard;
 }
 
@@ -190,6 +202,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
                    | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
     setMinimumSize(940, 620);
     resize(1320, 900);
+    setAcceptDrops(true);
 
     auto *diagnosticsShortcut = new QShortcut(QKeySequence(Qt::Key_F12), this);
     connect(diagnosticsShortcut, &QShortcut::activated, this, &MainWindow::openDiagnostics);
@@ -320,6 +333,20 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     toastAnimation_.setEasingCurve(design::motion::standardEase);
     toastTimer_.setSingleShot(true);
     connect(&toastTimer_, &QTimer::timeout, toast_, &QWidget::hide);
+
+    dropOverlay_ = new QFrame(shell_);
+    dropOverlay_->setObjectName(QStringLiteral("globalDropOverlay"));
+    dropOverlay_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    auto *dropLay = new QVBoxLayout(dropOverlay_);
+    dropLay->setAlignment(Qt::AlignCenter);
+    dropLay->setSpacing(10);
+    auto *dropTitle = label(tr("Drop content to auto-detect & install"), "heading", dropOverlay_);
+    dropTitle->setAlignment(Qt::AlignCenter);
+    dropOverlayLabel_ = label(tr("Supports .mcaddon · .mcpack · .mcworld · .mctemplate · .zip · .whl · .dll · .so · pack/world folders"), "caption", dropOverlay_);
+    dropOverlayLabel_->setAlignment(Qt::AlignCenter);
+    dropLay->addWidget(dropTitle);
+    dropLay->addWidget(dropOverlayLabel_);
+    dropOverlay_->hide();
 
     connect(&manager_, &ServerManager::activeChanged, this, [this] {
         if (dashboard_) dashboard_->setServer(manager_.active());
@@ -712,6 +739,59 @@ QWidget *MainWindow::makePage(Page page)
         };
         return worldsWorkspace_;
     }
+    if (page == Page::Settings) {
+        SettingsWorkspace::Callbacks cb;
+        cb.onLightChanged = [this](bool light) {
+            light_ = light;
+            settings_.setValue("appearance/light", light);
+            applyAppearance();
+            showToast(light ? tr("Light theme applied") : tr("Dark theme applied"));
+        };
+        cb.onAnimatedChanged = [this](bool animated) {
+            animated_ = animated;
+            settings_.setValue("appearance/animations", animated);
+            MotionController::instance().syncFromLegacyMode(animated ? 2 : 1, true);
+            applyAppearance();
+            showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
+        };
+        cb.onConsoleSettings = [this] { consoleSettings(); };
+        cb.onResourceSettings = [this] { resourceSettings(); };
+        cb.onCompanionSettings = [this] {
+            if (!editCompanionSettings(this)) return;
+            monitoring_.reload();
+            showToast(tr("Companion settings saved"));
+        };
+        cb.onAppearanceChanged = [this] { applyAppearance(); };
+        cb.onTypographyApplied = [this] {
+            const auto cp = ConsolePreferences::load();
+            for (auto *server : manager_.servers())
+                server->setConsolePreferences(cp);
+            if (console_)
+                console_->reloadPreferences();
+            applyAppearance();
+        };
+        cb.onMotionApplied = [this] {
+            animated_ = MotionController::instance().legacyMode() > 0;
+            settings_.setValue("appearance/animations", animated_);
+            applyAppearance();
+        };
+        cb.onOpenDiagnostics = [this] { openDiagnostics(); };
+        cb.onOpenAbout = [this] { showAbout(this, [this] { checkForManagerUpdates(); }); };
+        cb.onOpenDownloads = [this] { showDownloadQueue(this); };
+        cb.onOpenServers = [this] { navigate(Page::Servers); };
+        cb.onOpenContent = [this] { navigate(Page::Content, QStringLiteral("mcpedl")); };
+        cb.onApproveApplicationExit = [this] { return confirmApplicationExit(); };
+        cb.onStatusMessage = [this](const QString &msg) { showToast(msg); };
+
+        settingsWorkspace_ = new SettingsWorkspace(manager_, notifications_, *sounds_, light_, animated_, theme_, std::move(cb), stack_);
+        settingsTabs_ = settingsWorkspace_->tabs();
+        typographyPage_ = settingsWorkspace_->typographyPage();
+        motionPage_ = settingsWorkspace_->motionPage();
+        notificationSettingsPage_ = settingsWorkspace_->notificationSettingsPage();
+        soundSettingsPage_ = settingsWorkspace_->soundSettingsPage();
+        updatesPage_ = settingsWorkspace_->updatesPage();
+        return settingsWorkspace_;
+    }
     Q_UNREACHABLE();
 }
 
@@ -746,7 +826,6 @@ void MainWindow::navigate(Page page, const QString &section)
         stack_->setCurrentWidget(selected);
         sidebar_->select(page);
         transition_->play(outgoing, direction);
-        triggerVfx(VfxKind::PageArrivalGlow, stack_->mapTo(shell_, QPoint(stack_->width() / 2, 0)), theme_.accent);
         if (animationsEnabled())
             PageTransition::scheduleCardSettle(selected);
     }
@@ -756,6 +835,7 @@ void MainWindow::navigate(Page page, const QString &section)
         else if (page == Page::Content && contentWorkspace_) contentWorkspace_->openSection(section);
         else if (page == Page::Configuration && configWorkspace_) configWorkspace_->openSection(section);
         else if (page == Page::Worlds && worldsWorkspace_) worldsWorkspace_->openSection(section);
+        else if (page == Page::Settings && settingsWorkspace_) settingsWorkspace_->openSection(section);
     }
 }
 
@@ -800,147 +880,93 @@ void MainWindow::checkForManagerUpdates()
 
 void MainWindow::openApplicationSettings(const QString &initialTab)
 {
-    if (settingsDialog_) {
-        if (settingsTabs_ && !initialTab.isEmpty())
-            settingsTabs_->setCurrentId(initialTab, true);
-        settingsDialog_->show();
-        settingsDialog_->raise();
-        settingsDialog_->activateWindow();
+    navigate(Page::Settings, initialTab.isEmpty() ? QStringLiteral("general") : initialTab);
+}
+
+void MainWindow::handleDroppedPath(const QString &path)
+{
+    auto *active = manager_.active();
+    if (!active) {
+        showToast(tr("Select or create a server first before importing dropped content."));
         return;
     }
+    const ServerDefinition def = active->definition();
+    const QString fileName = QFileInfo(path).fileName();
+    showToast(tr("Inspecting %1…").arg(fileName));
+    auto *watcher = new QFutureWatcher<content::ImportReview>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, path, fileName] {
+        const content::ImportReview rev = watcher->result();
+        watcher->deleteLater();
+        if (!rev.error.isEmpty()) {
+            showToast(rev.error);
+            return;
+        }
+        QString detected = tr("package");
+        if (rev.kind == content::ImportReview::Kind::World)
+            detected = tr("Bedrock world");
+        else if (rev.kind == content::ImportReview::Kind::Plugin)
+            detected = tr("server plugin/mod");
+        else if (rev.kind == content::ImportReview::Kind::Packs)
+            detected = tr("%1 add-on pack(s)").arg(rev.packs.packs.size());
 
-    auto *dialog = new QDialog(this);
-    settingsDialog_ = dialog;
-    dialog->setObjectName("applicationSettingsDialog");
-    dialogs::DialogTransition::attach(dialog, dialogs::Profile::Settings);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(tr("Application Settings"));
-    dialog->resize(900, 760);
+        navigate(Page::Content, QStringLiteral("import"));
+        if (contentWorkspace_ && contentWorkspace_->importPage())
+            contentWorkspace_->importPage()->inspectPath(path);
+        showToast(tr("Detected %1 — ready to install %2").arg(detected, fileName));
+    });
+    watcher->setFuture(QtConcurrent::run([path, def] { return content::inspectImport(path, def); }));
+}
 
-    auto *outer = new QVBoxLayout(dialog);
-    outer->setContentsMargins(16, 12, 16, 10);
-    outer->setSpacing(10);
+void MainWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (event->mimeData() && event->mimeData()->hasUrls()) {
+        for (const QUrl &url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                event->acceptProposedAction();
+                if (dropOverlay_ && shell_) {
+                    dropOverlay_->setGeometry(shell_->rect().adjusted(10, 10, -10, -10));
+                    dropOverlay_->raise();
+                    dropOverlay_->show();
+                }
+                return;
+            }
+        }
+    }
+    QMainWindow::dragEnterEvent(event);
+}
 
-    auto *appTabs = new SectionTabs(dialog);
-    settingsTabs_ = appTabs;
-    connect(dialog, &QObject::destroyed, this, [this] { settingsTabs_ = nullptr; });
-    appTabs->setObjectName(QStringLiteral("appSettingsSectionTabs"));
-    appTabs->addTab(QStringLiteral("general"), tr("General & Appearance"), QStringLiteral("settings"));
-    appTabs->addTab(QStringLiteral("typography"), tr("Typography"), QStringLiteral("typography"));
-    appTabs->addTab(QStringLiteral("motion"), tr("Motion & Effects"), QStringLiteral("motion"));
-    appTabs->addTab(QStringLiteral("notifications"), tr("Alerts & Notifications"), QStringLiteral("warning"));
-    appTabs->addTab(QStringLiteral("audio"), tr("Sound & Audio"), QStringLiteral("play"));
-    appTabs->addTab(QStringLiteral("updates"), tr("Updates"), QStringLiteral("updates"));
-    appTabs->setAppearance(theme_);
-    outer->addWidget(appTabs);
+void MainWindow::dragMoveEvent(QDragMoveEvent *event)
+{
+    if (event->mimeData() && event->mimeData()->hasUrls()) {
+        event->acceptProposedAction();
+        return;
+    }
+    QMainWindow::dragMoveEvent(event);
+}
 
-    auto *stack = new QStackedWidget(dialog);
-    stack->setObjectName(QStringLiteral("appSettingsSectionStack"));
-    outer->addWidget(stack, 1);
+void MainWindow::dragLeaveEvent(QDragLeaveEvent *event)
+{
+    if (dropOverlay_)
+        dropOverlay_->hide();
+    QMainWindow::dragLeaveEvent(event);
+}
 
-    auto *scroll = new QScrollArea(stack);
-    scroll->setWidgetResizable(true);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->viewport()->setAutoFillBackground(false);
-    scroll->setWidget(new SettingsPage(light_, animated_, [this](bool light) {
-        light_ = light;
-        settings_.setValue("appearance/light", light);
-        applyAppearance();
-        showToast(light ? tr("Light theme applied") : tr("Dark theme applied"));
-    }, [this](bool animated) {
-        animated_ = animated;
-        settings_.setValue("appearance/animations", animated);
-        MotionController::instance().syncFromLegacyMode(animated ? 2 : 1, true);
-        applyAppearance();
-        showToast(animated ? tr("Animations on") : tr("Reduced motion on"));
-    }, [this] { consoleSettings(); }, [this] { resourceSettings(); },
-        [this] {
-            if (!editCompanionSettings(this)) return;
-            monitoring_.reload();
-            showToast(tr("Companion settings saved"));
-        },
-        [this] { applyAppearance(); }, [appTabs] { appTabs->setCurrentId(QStringLiteral("audio"), true); }, [this] { openDiagnostics(); },
-        [this] { showAbout(this, [this] { checkForManagerUpdates(); }); }, [appTabs] {
-            appTabs->setCurrentId(QStringLiteral("updates"), true);
-        }));
-    stack->addWidget(scroll);
-
-    auto *typoWidget = new TypographySettingsPage(theme_, stack);
-    typographyPage_ = typoWidget;
-    typoWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
-    typoWidget->onTypographyApplied = [this] {
-        const auto cp = ConsolePreferences::load();
-        for (auto *server : manager_.servers())
-            server->setConsolePreferences(cp);
-        if (console_)
-            console_->reloadPreferences();
-        applyAppearance();
-    };
-    stack->addWidget(typoWidget);
-
-    auto *motionWidget = new MotionSettingsPage(theme_, stack);
-    motionPage_ = motionWidget;
-    motionWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
-    motionWidget->onMotionApplied = [this] {
-        animated_ = MotionController::instance().legacyMode() > 0;
-        settings_.setValue("appearance/animations", animated_);
-        applyAppearance();
-    };
-    stack->addWidget(motionWidget);
-
-    auto *notifWidget = new NotificationSettingsPage(notifications_, theme_, stack);
-    notificationSettingsPage_ = notifWidget;
-    notifWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
-    stack->addWidget(notifWidget);
-
-    auto *soundWidget = new SoundSettingsPage(*sounds_, theme_, stack);
-    soundSettingsPage_ = soundWidget;
-    soundWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
-    stack->addWidget(soundWidget);
-
-    auto *updatesWidget = new UpdatesPage(manager_, theme_, animationsEnabled(), stack);
-    updatesPage_ = updatesWidget;
-    updatesWidget->onStatusMessage = [this](const QString &msg) { showToast(msg); };
-    updatesWidget->onApproveApplicationExit = [this] { return confirmApplicationExit(); };
-    updatesWidget->onOpenDownloads = [this, dialog] { showDownloadQueue(dialog); };
-    updatesWidget->onOpenServers = [this, dialog] { dialog->close(); navigate(Page::Servers); };
-    updatesWidget->onOpenContent = [this, dialog] { dialog->close(); navigate(Page::Content, QStringLiteral("mcpedl")); };
-    stack->addWidget(updatesWidget);
-
-    appTabs->currentChanged = [this, stack, motionWidget, notifWidget, soundWidget](const QString &id) {
-        int targetIdx = 0;
-        if (id == QStringLiteral("typography")) targetIdx = 1;
-        else if (id == QStringLiteral("motion")) {
-            motionWidget->refreshStats();
-            targetIdx = 2;
-        } else if (id == QStringLiteral("notifications")) {
-            notifWidget->loadFromService();
-            targetIdx = 3;
-        } else if (id == QStringLiteral("audio")) {
-            soundWidget->loadFromManager();
-            targetIdx = 4;
-        } else if (id == QStringLiteral("updates")) targetIdx = 5;
-        if (auto *target = stack->widget(targetIdx))
-            PageTransition::transitionTo(stack, target, animationsEnabled(),
-                                         MotionController::Scope::PageTransition,
-                                         design::motion::workspaceTab().distancePx);
-    };
-    QString targetTab = QStringLiteral("general");
-    if (initialTab == QStringLiteral("updates") || initialTab == QStringLiteral("typography")
-        || initialTab == QStringLiteral("motion") || initialTab == QStringLiteral("notifications")
-        || initialTab == QStringLiteral("audio"))
-        targetTab = initialTab;
-    appTabs->setCurrentId(targetTab, true);
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
-    buttons->setContentsMargins(0, 0, 0, 0);
-    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::close);
-    outer->addWidget(buttons);
-
-    theme_.apply(dialog);
-    appTabs->setAppearance(theme_);
-    updatesWidget->setAppearance(theme_, animationsEnabled());
-    dialog->show();
+void MainWindow::dropEvent(QDropEvent *event)
+{
+    if (dropOverlay_)
+        dropOverlay_->hide();
+    if (!event->mimeData() || !event->mimeData()->hasUrls()) {
+        QMainWindow::dropEvent(event);
+        return;
+    }
+    for (const QUrl &url : event->mimeData()->urls()) {
+        if (url.isLocalFile()) {
+            event->acceptProposedAction();
+            handleDroppedPath(url.toLocalFile());
+            return;
+        }
+    }
+    QMainWindow::dropEvent(event);
 }
 
 void MainWindow::startBackgroundAutoDownload(const updates::ManagerReleaseInfo &release)
@@ -1537,6 +1563,14 @@ void MainWindow::applyAppearance()
     if (contentWorkspace_) contentWorkspace_->setAppearance(theme_, anim);
     if (configWorkspace_) configWorkspace_->setAppearance(theme_, anim);
     if (worldsWorkspace_) worldsWorkspace_->setAppearance(theme_, anim);
+    if (settingsWorkspace_) settingsWorkspace_->setAppearance(theme_, anim);
+    if (dropOverlay_) {
+        const QColor ac = theme_.accent;
+        dropOverlay_->setStyleSheet(QStringLiteral(
+            "QFrame#globalDropOverlay { background: rgba(%1,%2,%3,0.92); border: 2px dashed %4; border-radius: 16px; }")
+            .arg(theme_.background.red()).arg(theme_.background.green()).arg(theme_.background.blue())
+            .arg(ac.name()));
+    }
     updateStatus();
 }
 
@@ -2021,6 +2055,8 @@ void MainWindow::resizeEvent(QResizeEvent *event)
     }
     if (notificationCenter_ && shell_)
         notificationCenter_->repositionIn(shell_->rect());
+    if (dropOverlay_ && shell_ && dropOverlay_->isVisible())
+        dropOverlay_->setGeometry(shell_->rect().adjusted(10, 10, -10, -10));
 }
 
 void MainWindow::toggleNotificationCenter()

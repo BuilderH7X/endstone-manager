@@ -26,9 +26,8 @@ SettingsPage::SettingsPage(bool light, bool animations, std::function<void(bool)
     setObjectName("pageRoot");
     setAttribute(Qt::WA_StyledBackground);
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(28, 23, 28, 24);
+    layout->setContentsMargins(20, 12, 20, 20);
     layout->setSpacing(14);
-    layout->addWidget(label(tr("Settings"), "heading"));
     auto *card = panel();
     auto *column = new QVBoxLayout(card);
     column->setContentsMargins(17, 15, 17, 15);

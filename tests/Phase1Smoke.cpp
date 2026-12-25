@@ -183,8 +183,8 @@ int runPhase1SmokeTest(const QString &fixture)
             || readServerProperties(imported) != original)
             return fail("import wizard modified the original configuration");
 
-        static_assert(static_cast<int>(Page::Count) == 8, "Eight primary sidebar destinations required.");
-        for (const auto *obsolete : {"filesNav", "settingsNav", "pluginsNav", "addonsNav", "backupsNav",
+        static_assert(static_cast<int>(Page::Count) == 9, "Nine primary sidebar destinations required.");
+        for (const auto *obsolete : {"filesNav", "pluginsNav", "addonsNav", "backupsNav",
                                       "schedulerNav", "extensionsNav", "downloadNav", "catalogueNav",
                                       "optimizationNav", "gamerulesNav"}) {
             if (window.findChild<QToolButton *>(QString::fromLatin1(obsolete)))
@@ -331,28 +331,22 @@ int runPhase1SmokeTest(const QString &fixture)
         if (capture && !window.grab().save(screenshots.filePath("v1.2.0-worlds-workspace.png")))
             return fail("could not capture Worlds & Backups workspace");
 
-        // Open compact Settings & Tools menu -> Application Settings dialog
-        auto *settingsBtn = window.findChild<QPushButton *>("sidebarSettingsButton");
-        if (!settingsBtn) return fail("compact bottom Settings & Tools button is missing");
-        settingsBtn->click();
-        auto *settingsMenu = window.findChild<QMenu *>("appSettingsMenu");
-        auto *openPrefs = window.findChild<QAction *>("openApplicationSettingsAction");
-        if (!settingsMenu || !openPrefs) return fail("Settings & Tools menu or Application Settings action is missing");
-        openPrefs->trigger();
-        settingsMenu->close();
-        auto *settingsDialog = window.findChild<QDialog *>("applicationSettingsDialog");
-        if (!settingsDialog || !waitFor([=] { return settingsDialog->isVisible(); }))
-            return fail("Application Settings dialog did not open");
-        if (capture && !settingsDialog->grab().save(screenshots.filePath("v1.2.0-settings-dialog.png")))
-            return fail("could not capture Settings dialog");
-        auto *theme = settingsDialog->findChild<QComboBox *>("themeOptions");
-        auto *motion = settingsDialog->findChild<QComboBox *>("motionOptions");
+        // Open dedicated inline Settings sidebar tab (no bottom-left button or modal popup)
+        auto *settingsNav = window.findChild<QToolButton *>("settingsNav");
+        if (!settingsNav) return fail("Settings sidebar navigation button is missing");
+        settingsNav->click();
+        settleTransition();
+        auto *settingsWorkspace = window.findChild<QWidget *>("settingsWorkspace");
+        if (!settingsWorkspace || !waitFor([=] { return settingsWorkspace->isVisible(); }))
+            return fail("Inline Settings workspace did not open");
+        if (capture && !window.grab().save(screenshots.filePath("v1.2.0-settings-dialog.png")))
+            return fail("could not capture Settings workspace");
+        auto *theme = settingsWorkspace->findChild<QComboBox *>("themeOptions");
+        auto *motion = settingsWorkspace->findChild<QComboBox *>("motionOptions");
         if (!theme || !motion)
             return fail("appearance settings are missing");
         theme->setCurrentIndex(1);
         motion->setCurrentIndex(1);
-        settingsDialog->close();
-        waitFor([&] { return !window.findChild<QDialog *>("applicationSettingsDialog"); });
         toggle->click();
         if (sidebar->width() != 62)
             return fail("reduced motion still animates the sidebar");

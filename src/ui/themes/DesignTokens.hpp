@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QEasingCurve>
+#include <QPointF>
 #include <QString>
 #include <QVector>
 
@@ -87,29 +88,36 @@ inline constexpr int normalMs = 250;
 inline constexpr int slowMs = 400;
 inline constexpr int verySlowMs = 700;
 
-inline constexpr int hoverMs = 150;
-inline constexpr int pressMs = 110;
-inline constexpr int rippleMs = 300;
-inline constexpr int toggleMs = 180;
-inline constexpr int tabIndicatorMs = 250;
-inline constexpr int pageTransitionMs = 230;
-inline constexpr int sidebarWidthMs = 240;
-inline constexpr int sidebarIndicatorMs = 230;
-inline constexpr int expandableMs = 220;
-inline constexpr int dialogOpenMs = 240;
-inline constexpr int toastMs = 240;
-inline constexpr int counterMs = 280;
-inline constexpr int graphMs = 280;
-inline constexpr int skeletonPulseMs = 1200;
-inline constexpr int statusPulseMs = 1500;
-inline constexpr int progressMs = 220;
-inline constexpr int cardEntranceMs = 380;
-inline constexpr int cardEntranceStaggerMs = 42;
+inline constexpr int hoverMs = 190;
+inline constexpr int pressMs = 140;
+inline constexpr int rippleMs = 340;
+inline constexpr int toggleMs = 280;
+inline constexpr int tabIndicatorMs = 320;
+inline constexpr int pageTransitionMs = 360;
+inline constexpr int sidebarWidthMs = 320;
+inline constexpr int sidebarIndicatorMs = 300;
+inline constexpr int expandableMs = 280;
+inline constexpr int dialogOpenMs = 320;
+inline constexpr int toastMs = 300;
+inline constexpr int counterMs = 340;
+inline constexpr int graphMs = 320;
+inline constexpr int skeletonPulseMs = 1350;
+inline constexpr int statusPulseMs = 1600;
+inline constexpr int progressMs = 280;
+inline constexpr int cardEntranceMs = 420;
+inline constexpr int cardEntranceStaggerMs = 48;
 inline constexpr int maxCardEntranceStaggerItems = 12;
 
 inline constexpr QEasingCurve::Type standardEase = QEasingCurve::OutCubic;
 inline constexpr QEasingCurve::Type emphasisEase = QEasingCurve::OutQuint;
 inline constexpr QEasingCurve::Type exitEase = QEasingCurve::InQuint;
+
+inline QEasingCurve leviEase()
+{
+    QEasingCurve curve(QEasingCurve::BezierSpline);
+    curve.addCubicBezierSegment(QPointF(0.16, 1.0), QPointF(0.3, 1.0), QPointF(1.0, 1.0));
+    return curve;
+}
 
 inline QEasingCurve fluentEntranceCurve(double amplitude = 0.5)
 {

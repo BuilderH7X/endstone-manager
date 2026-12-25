@@ -96,7 +96,10 @@ QComboBox:disabled { color: @DISABLED@; border-color: @SEPARATOR@; }
 QComboBox[validationState="error"] { border: 1.5px solid @ERROR@; }
 QComboBox[validationState="warning"] { border: 1.5px solid @WARNING@; }
 QComboBox[validationState="valid"] { border: 1.5px solid @SUCCESS@; }
-QComboBox QAbstractItemView { background: @CARD@; border: 1px solid @BORDER@; selection-background-color: @SELECTION@; selection-color: @TEXT@; outline: 0; }
+QComboBox QAbstractItemView { background: @CARD@; border: 1px solid @BORDER@; border-radius: 9px; padding: 4px; selection-background-color: @SELECTION@; selection-color: @TEXT@; outline: 0; }
+QComboBox QAbstractItemView::item { min-height: 28px; padding: 4px 10px; border-radius: 6px; color: @TEXT@; }
+QComboBox QAbstractItemView::item:hover { background: @HOVER@; color: @TEXT@; }
+QComboBox QAbstractItemView::item:selected { background: @SELECTION@; color: @TEXT@; }
 QSpinBox, QDoubleSpinBox { background: @INSET@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 7px; padding: 5px 8px; font-weight: @BODY_WEIGHT@; }
 QSpinBox:hover, QDoubleSpinBox:hover { border-color: @ACCENT@; }
 QSpinBox:focus, QDoubleSpinBox:focus { border: 1.5px solid @FOCUS@; }
