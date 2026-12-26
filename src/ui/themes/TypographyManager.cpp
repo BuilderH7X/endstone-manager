@@ -109,7 +109,7 @@ TypographyPreferences TypographyPreferences::load()
     if (p.consoleFamily.isEmpty())
         p.consoleFamily = QString::fromLatin1(design::typography::defaultConsoleFamily);
     p.bodyWeight = std::clamp(s.value(QStringLiteral("bodyWeight"), p.bodyWeight).toInt(), 400, 800);
-    // One-time v1.10.0 migration: upgrade the old Inter default to Poppins Regular/Bold.
+    // One-time v1.9.3 migration: upgrade the old Inter default to Poppins Regular/Bold.
     if (schemaVersion < 2 && p.appFamily.compare(QStringLiteral("Inter"), Qt::CaseInsensitive) == 0) {
         p.appFamily = QString::fromLatin1(design::typography::defaultAppFamily);
         if (p.bodyWeight == 500)

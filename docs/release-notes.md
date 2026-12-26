@@ -1,6 +1,6 @@
-# Endstone Manager v1.10.0 — More Simpler, More Better!
+# Endstone Manager v1.9.3 — More Simpler, More Better!
 
-**Endstone Manager v1.10.0** focuses on making every workspace calmer, simpler, cleaner, and more reliable.
+**Endstone Manager v1.9.3** focuses on making every workspace calmer, simpler, cleaner, and more reliable.
 
 For full version history, see [CHANGELOG.md](https://github.com/BuilderH7X/endstone-manager/blob/main/CHANGELOG.md).
 
@@ -27,8 +27,8 @@ For full version history, see [CHANGELOG.md](https://github.com/BuilderH7X/endst
 - **IPC & Telemetry Stability:** Increased Companion & Optimizer IPC timeouts (`30 s`) and reconnect tolerance (`30` retries) so busy BDS saves, backups, or pregeneration no longer drop healthy connections.
 
 ## Downloads & Upgrade Instructions
-- **Windows x64:** Run `EndstoneManager-1.10.0-Windows-x64-Setup.exe` (upgrades cleanly from `v1.9.2` while preserving servers and worlds) or extract `EndstoneManager-1.10.0-Windows-x64-Portable.zip`.
-- **Linux x86-64:** Extract `EndstoneManager-1.10.0-Linux-x86_64.tar.gz` and launch with `./launch.sh`.
+- **Windows x64:** Run `EndstoneManager-1.9.3-Windows-x64-Setup.exe` (upgrades cleanly from `v1.9.2` while preserving servers and worlds) or extract `EndstoneManager-1.9.3-Windows-x64-Portable.zip`.
+- **Linux x86-64:** Extract `EndstoneManager-1.9.3-Linux-x86_64.tar.gz` and launch with `./launch.sh`.
 - Verify downloads using the attached `SHA256SUMS` file.
 
 ## Attribution & License
