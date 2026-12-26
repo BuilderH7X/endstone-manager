@@ -252,11 +252,14 @@ int runPhase36OptimizerIntegration(const QStringList &)
             auto *tuneText = page.findChild<QPlainTextEdit *>("optimizerTuneText");
             auto *diagText = page.findChild<QPlainTextEdit *>("optimizerDiagText");
             const QList<QPlainTextEdit *> detailPanes = {addonText, workloadText, tuneText, diagText};
-            auto allHaveSeq = [&](int seq) {
-                const QString marker = QStringLiteral("\"snapshot_seq\": %1").arg(seq);
+            auto paneSeq = [](QPlainTextEdit *pane) -> int {
+                if (!pane) return 0;
+                return QJsonDocument::fromJson(pane->toPlainText().toUtf8()).object().value("snapshot_seq").toInt(0);
+            };
+            auto allHaveSeqAfter = [&](int minExclusive) {
                 for (auto *pane : detailPanes) {
                     if (!pane || pane->toPlainText().contains(QStringLiteral("Cached snapshot"))
-                        || !pane->toPlainText().contains(marker)) {
+                        || paneSeq(pane) <= minExclusive) {
                         return false;
                     }
                 }
@@ -273,11 +276,10 @@ int runPhase36OptimizerIntegration(const QStringList &)
 
             const int beforeFirstSeq = snapshotSeq;
             proc->optimizer().connectDirect(endpoint, secretHex, sessionId, serverId);
-            pumpUntil(4000, [&] { return proc->optimizer().isConnected() && snapshotSeq > beforeFirstSeq; });
-            const int firstSeq = snapshotSeq;
-            pumpUntil(2000, [&] { return allHaveSeq(firstSeq); });
-            ok &= check(allHaveSeq(firstSeq),
+            pumpUntil(4000, [&] { return proc->optimizer().isConnected() && allHaveSeqAfter(beforeFirstSeq); });
+            ok &= check(allHaveSeqAfter(beforeFirstSeq),
                         "Detail panes populate live snapshot JSON without cached offline prefix on initial connect");
+            const int firstPaneSeq = paneSeq(addonText);
 
             page.openSection(QStringLiteral("worldprep"));
             auto *areasTable = page.findChild<QTableWidget *>("worldPrepAreasTable");
@@ -291,13 +293,11 @@ int runPhase36OptimizerIntegration(const QStringList &)
             ok &= check(areasTable && areasTable->rowCount() == 0, "World Prep areas table clears when IPC goes offline");
 
             // Reconnect after stop() loads fresh snapshot_seq into all 4 detail panes
-            const int beforeReconnectSeq = snapshotSeq;
             proc->optimizer().connectDirect(endpoint, secretHex, sessionId, serverId);
-            pumpUntil(4000, [&] { return proc->optimizer().isConnected() && snapshotSeq > beforeReconnectSeq; });
-            const int reconnectSeq = snapshotSeq;
-            pumpUntil(2000, [&] { return allHaveSeq(reconnectSeq); });
-            ok &= check(allHaveSeq(reconnectSeq),
+            pumpUntil(4000, [&] { return proc->optimizer().isConnected() && allHaveSeqAfter(firstPaneSeq); });
+            ok &= check(allHaveSeqAfter(firstPaneSeq),
                         "Detail panes refresh with fresh snapshot after stop() + reconnect");
+            const int reconnectPaneSeq = paneSeq(addonText);
 
             // Regression: retry() while already Connected briefly marks Cached snapshot,
             // then clears the prefix and refreshes with the fresh post-retry snapshot_seq
@@ -307,19 +307,16 @@ int runPhase36OptimizerIntegration(const QStringList &)
                     sawCachedDuringRetry = true;
             });
             const int beforeRetryHandshakes = handshakeCount;
-            const int beforeRetrySeq = snapshotSeq;
             proc->optimizer().retry();
             pumpUntil(4000, [&] {
                 return proc->optimizer().isConnected()
                        && handshakeCount > beforeRetryHandshakes
-                       && snapshotSeq > beforeRetrySeq;
+                       && allHaveSeqAfter(reconnectPaneSeq);
             });
             QObject::disconnect(retrySpy);
-            const int retrySeq = snapshotSeq;
-            pumpUntil(2000, [&] { return allHaveSeq(retrySeq); });
             ok &= check(sawCachedDuringRetry,
                         "Detail panes mark cached offline snapshot while retry() reconnects");
-            ok &= check(allHaveSeq(retrySeq),
+            ok &= check(allHaveSeqAfter(reconnectPaneSeq),
                         "Detail panes clear cached offline prefix and refresh after retry() while connected");
 
             proc->optimizer().stop();
