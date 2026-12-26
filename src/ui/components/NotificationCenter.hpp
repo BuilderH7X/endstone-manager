@@ -6,8 +6,11 @@
 #include <QFrame>
 #include <QPointer>
 #include <QSet>
+#include <QTimer>
 #include <QToolButton>
 #include <QWidget>
+
+#include <optional>
 
 class ActionButton;
 class EmptyState;
@@ -47,8 +50,9 @@ private:
 /**
  * @brief In-application Notification Center panel anchored inside MainWindow::shell_.
  *
- * Uses zero top-level popup windows (eliminating focus steals and window flashes),
- * animates open/close via AnimationEngine, and animates only genuinely new alert cards.
+ * Simplified, uncluttered design: concise filter pills, Remove recent notification
+ * with inline Undo, click-to-read cards with at most two compact contextual actions,
+ * and smooth open/close/card/undo animations via AnimationEngine.
  */
 class NotificationCenter final : public QFrame {
 public:
@@ -71,21 +75,32 @@ protected:
 private:
     void rebuildList(bool animateNew);
     void updateFilterButtons();
+    void removeMostRecentVisible();
+    void showUndoFor(const alerts::AlertRecord &removed);
+    void hideUndoBar(bool animated);
+    QList<alerts::AlertRecord> visibleItems() const;
 
     alerts::NotificationService &service_;
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
     bool open_ = false;
+    bool importantFilter_ = false;
     alerts::AlertFilter filter_;
     StatusBadge *unreadBadge_ = nullptr;
     QComboBox *categoryCombo_ = nullptr;
-    QList<QPair<alerts::AlertFilter::Scope, ActionButton *>> filterButtons_;
+    QList<QPair<int, ActionButton *>> filterButtons_;
     QScrollArea *scroll_ = nullptr;
     QWidget *listHost_ = nullptr;
     QVBoxLayout *listLayout_ = nullptr;
     EmptyState *emptyState_ = nullptr;
+    ActionButton *removeRecentBtn_ = nullptr;
     ActionButton *markAllBtn_ = nullptr;
     ActionButton *clearBtn_ = nullptr;
+    QFrame *undoBar_ = nullptr;
+    QLabel *undoLabel_ = nullptr;
+    ActionButton *undoBtn_ = nullptr;
+    QTimer undoTimer_;
+    std::optional<alerts::AlertRecord> lastRemoved_;
     QSet<QString> seenAlertIds_;
     int renderedCount_ = 0;
     bool initialLoaded_ = false;

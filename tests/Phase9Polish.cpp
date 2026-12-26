@@ -158,7 +158,7 @@ int runPhase9Polish()
     const auto manifest = QJsonDocument::fromJson(content::boundedRead(":/audio/manifest.json", 10000)).object();
     const auto clips = manifest.value("durationMs").toObject();
     const auto rate = manifest.value("sampleRate").toInt();
-    if (clips.size() < 40 || rate != 24000) return fail("Original sound inventory is incomplete.");
+    if (clips.size() < 40 || rate != 48000) return fail("Original sound inventory is incomplete.");
     for (auto clip = clips.begin(); clip != clips.end(); ++clip) {
         QFile wav(":/audio/" + clip.key());
         if (!wav.open(QIODevice::ReadOnly) || wav.peek(12).mid(8) != "WAVE"

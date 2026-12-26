@@ -192,6 +192,7 @@ void ServerProcess::begin()
     if (const QString autoCompErr = installBundledCompanionLocked(definition_); !autoCompErr.isEmpty())
         record("MANAGER", tr("Companion auto-install note: %1").arg(autoCompErr));
     companion_.prepare(env, definition_);
+    optimizer_.prepare(env, definition_);
     process_.setProcessEnvironment(env);
     process_.setWorkingDirectory(definition_.workingDirectory);
     const auto properties = readServerProperties(definition_.directory);
@@ -593,6 +594,7 @@ void ServerProcess::handleLine(QString line, const QString &source)
         emit metadataChanged();
         setState(State::Online);
         companion_.notifyServerOnline();
+        optimizer_.notifyServerOnline();
     }
 }
 
@@ -650,6 +652,7 @@ void ServerProcess::cleanup()
     endDatabaseSnapshot();
     bedrockQuery_.setEnabled(false);
     companion_.stop();
+    optimizer_.stop();
     process_.setProcessEnvironment({});
     if (sessionClock_.isValid()) {
         lastSessionMs_ = sessionClock_.elapsed();

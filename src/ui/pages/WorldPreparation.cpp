@@ -155,20 +155,24 @@ void showRuntime(QWidget *parent, ServerProcess &server)
             if (entry.session != session || entry.source != "OUT" || entry.category == LogCategory::Chat) continue;
             auto text = ServerProcess::bedrockMessage(terminalText(entry.raw, false, false).text);
             if (text.startsWith("[Server] ")) text.remove(0, 9);
-            if (text.startsWith("Pregeneration operation rejected:") || text.startsWith("Pregeneration requires ")) {
+            if (text.startsWith("Pregeneration operation rejected:") || text.startsWith("Pregeneration requires ")
+                || text.startsWith("World preparation operation rejected:") || text.startsWith("World preparation requires ")) {
                 finish(text.left(380));
                 return;
             }
-            if (!text.startsWith('{') || text.size() > 2048) continue;
+            if (!text.startsWith('{') || text.size() > 4096) continue;
             const auto data = QJsonDocument::fromJson(text.toUtf8()).object();
-            if (data.value("schema_version").toInt() != 1 || !data.value("experimental").toBool()
-                || data.value("dimension") != "overworld" || !data.value("state").isString()
+            const int sv = data.value("schema_version").toInt();
+            const bool v2 = (sv == 2 && data.value("subsystem").toString() == "chunkize_world_preparation");
+            const bool v1 = (sv == 1 && data.value("experimental").toBool() && data.value("dimension") == "overworld");
+            if ((!v1 && !v2) || !data.value("state").isString()
                 || !data.value("loaded_targets_observed").isDouble() || !data.value("targets").isDouble()) continue;
-            finish(tr("%1 · %2 / %3 loaded targets observed · CPU %4")
+            const QString pauseReason = v2 ? data.value("pause_reason").toString("none") : QStringLiteral("n/a");
+            const QString stage = v2 ? data.value("persistence_stage").toString("planned") : QStringLiteral("loaded_observed");
+            finish(tr("%1 · %2 / %3 loaded targets observed · pause: %4 · stage: %5 · Gate B: open")
                 .arg(data.value("state").toString().replace('_', ' ').left(70))
                 .arg(data.value("loaded_targets_observed").toInt()).arg(data.value("targets").toInt())
-                .arg(data.value("cpu_percent_one_core").isDouble()
-                    ? QString::number(data.value("cpu_percent_one_core").toDouble(), 'f', 1) + " %" : tr("Unavailable")));
+                .arg(pauseReason, stage));
             return;
         }
     });
@@ -204,6 +208,9 @@ void showRuntime(QWidget *parent, ServerProcess &server)
         }
     });
     auto *close = new QDialogButtonBox(QDialogButtonBox::Close);
+    auto *credit = new QLabel(tr("Chunkize was originally created by ozz (ozorical) — MIT License. Special thanks to ozz for providing Chunkize free for everyone! Gate B remains OPEN (durable_generation_verified: null)."));
+    credit->setWordWrap(true);
+    form->addRow(credit);
     form->addRow(close);
     QObject::connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     dialog.exec();

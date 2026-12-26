@@ -41,6 +41,9 @@ private:
 
     ToggleSwitch *masterEnabled_ = nullptr;
     ToggleSwitch *mutedToggle_ = nullptr;
+    ToggleSwitch *uiGroupToggle_ = nullptr;
+    ToggleSwitch *notifGroupToggle_ = nullptr;
+    ToggleSwitch *serverGroupToggle_ = nullptr;
     ToggleSwitch *quietModeToggle_ = nullptr;
     ToggleSwitch *quietHoursToggle_ = nullptr;
     QTimeEdit *quietFrom_ = nullptr;

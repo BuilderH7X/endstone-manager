@@ -1292,6 +1292,51 @@ bool NotificationService::removeResolved(const QString &id)
     return false;
 }
 
+std::optional<AlertRecord> NotificationService::dismissById(const QString &id)
+{
+    for (int i = 0; i < history_.size(); ++i) {
+        if (history_[i].id == id) {
+            const AlertRecord removed = history_.takeAt(i);
+            schedulePersist();
+            updateUnreadSignal();
+            emit changed();
+            return removed;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<AlertRecord> NotificationService::removeMostRecent(const AlertFilter &filter)
+{
+    const auto visible = filteredHistory(filter);
+    if (visible.isEmpty())
+        return std::nullopt;
+    return dismissById(visible.first().id);
+}
+
+bool NotificationService::restoreRecord(const AlertRecord &record)
+{
+    if (record.id.isEmpty())
+        return false;
+    for (const auto &existing : history_) {
+        if (existing.id == record.id)
+            return false;
+    }
+    int insertAt = history_.size();
+    for (int i = 0; i < history_.size(); ++i) {
+        if (record.lastSeenUtc >= history_[i].lastSeenUtc) {
+            insertAt = i;
+            break;
+        }
+    }
+    history_.insert(insertAt, record);
+    pruneHistory();
+    schedulePersist();
+    updateUnreadSignal();
+    emit changed();
+    return true;
+}
+
 int NotificationService::clearResolved()
 {
     int removed = 0;

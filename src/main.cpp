@@ -57,6 +57,7 @@ int runPhase32ModernizationStage9(const QStringList &arguments);
 int runPhase33ModernizationStage10(const QStringList &arguments);
 int runPhase34ContentProviders(const QStringList &arguments);
 int runPhase35UxPolishVfx(const QStringList &arguments);
+int runPhase36OptimizerIntegration(const QStringList &arguments);
 int runStage61AddonActivation(const QString &bdsDir);
 #ifdef Q_OS_WIN
 int runLeviLaminaRuntimeFixture(const QString &tempRoot);
@@ -225,6 +226,8 @@ int main(int argc, char *argv[])
         return runPhase34ContentProviders(arguments);
     if (arguments.value(1) == "--ux-polish-vfx-test")
         return runPhase35UxPolishVfx(arguments);
+    if (arguments.value(1) == "--optimizer-integration-test")
+        return runPhase36OptimizerIntegration(arguments);
     if (arguments.value(1) == "--stage61-addon-activation")
         return runStage61AddonActivation(arguments.value(2));
 #endif

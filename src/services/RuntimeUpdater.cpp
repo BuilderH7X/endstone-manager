@@ -490,7 +490,7 @@ bool downloadHttpsBytes(const QUrl &url, QByteArray *outBytes, QString *errOut, 
     QNetworkAccessManager nam;
     QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setRawHeader("User-Agent", "EndstoneManager/1.8.0");
+    req.setRawHeader("User-Agent", "EndstoneManager/1.9.0");
     QNetworkReply *reply = nam.get(req);
     QEventLoop loop;
     QTimer timer;

@@ -562,7 +562,7 @@ void EndKeepInstaller::start(const EndKeepCompatibility &compat)
     emit progressChanged(QStringLiteral("Downloading official EndKeep v0.7.0 SHA256SUMS…"));
     QNetworkRequest req{QUrl(QString::fromLatin1(kSha256SumsUrl))};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setRawHeader("User-Agent", "EndstoneManager/1.8.0");
+    req.setRawHeader("User-Agent", "EndstoneManager/1.9.0");
     reply_ = network_->get(req);
     connect(reply_, &QNetworkReply::finished, this, [this] {
         auto *r = reply_;
@@ -597,7 +597,7 @@ void EndKeepInstaller::downloadWheel()
     wheelPath_ = QDir(staging_->path()).filePath(compat_.assetName);
     QNetworkRequest req{url};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setRawHeader("User-Agent", "EndstoneManager/1.8.0");
+    req.setRawHeader("User-Agent", "EndstoneManager/1.9.0");
     reply_ = network_->get(req);
     connect(reply_, &QNetworkReply::finished, this, [this] {
         auto *r = reply_;

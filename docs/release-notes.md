@@ -1,38 +1,34 @@
-# Endstone Manager v1.8.0
+# Endstone Manager v1.9.0
 
-**Endstone Manager v1.8.0** delivers an **all-new RK4 spring-physics animation and transition system**, fixes **companion connection exhaustion & `"Bridge DLL Installed (Offline)"`** with automatic companion install and activation on server start, fixes **plugins that could not be disabled or deleted**, fixes **BDS and Endstone in-app updating**, **overhauls the Backups tab**, fixes **EndKeep installation with consistent `"Already Installed"` states everywhere**, updates the **Companion to `0.8.0`**, and integrates **Endstone Optimizer `v1.1.0`**.
+**Endstone Manager v1.9.0** delivers **full Endstone Optimizer v1.2.0 integration**, a **simplified 7-tab Optimizer Center**, a **redesigned clutter-free Notifications panel** with **Remove recent + Undo**, **smooth transitions and progressive disclosure**, and a **completely remade 48 kHz sound-effect library** with major playback reliability fixes.
 
-## Highlights
+For the full plain-language breakdown of every improvement, see [docs/v1.9.0-public-improvements.md](https://github.com/BuilderH7X/endstone-manager/blob/main/docs/v1.9.0-public-improvements.md).
 
-- **All-New Animations & Transitions:**
-  - Added a velocity-preserving RK4 damped spring physics solver (`AnimationEngine::animateSpring`, `choreographedEntrance`, and `animateCounter`) with zero idle CPU once settled.
-  - Added three selectable page transitions under **Settings → Motion & Effects**: **`Depth Parallax`** (default), **`Fluid Curtain`**, and **`Spatial Slide`**.
-  - Added four spring feel presets: **`Crisp`**, **`Fluid`**, **`Playful`**, and **`Instant`**.
-  - Upgraded `SectionTabs` active pill tracking to elastic spring physics with subtle mid-flight stretch.
-- **Companion Auto-Install, Auto-Connect & Bridge Status Fixes:**
-  - Automatically installs the matching bundled Companion DLL inside `ServerProcess::start()` when missing.
-  - Increases initial startup retry grace (`24` initial / `8` reconnect attempts) and resets retry exhaustion immediately when the server reports `Online`.
-  - Fixes the double-period `..` warning banner typo on the Dashboard.
-  - Replaces the misleading `"Bridge DLL Installed (Offline)"` label with accurate live states (`Companion Connected`, `Companion Connecting…`, `Companion Offline (Click Retry)`, `Bridge DLL Ready (Server Offline)`).
-- **Plugin Disable & Delete Fixes:**
-  - Journal-removes stale destination collisions when re-disabling or re-enabling plugins.
-  - Fixes subdirectory key normalization and clears Windows read-only attributes before moves/deletes.
-  - Adds Python pip-uninstall fallback for runtime-only plugins and clear file-lock guidance when a server is running.
-- **Real BDS & Endstone Runtime Updating:**
-  - Replaces the empty artifact placeholder in the Updates dialog with real `stageAndApplyRuntimeUpdate()` execution: stops the server, creates & verifies a backup, upgrades Endstone in the server's dedicated Python venv (`pip`/`uv`), downloads and SHA-256-verifies official Microsoft BDS archives while strictly preserving `worlds/`, `plugins/`, and configs, syncs the Companion DLL, and optionally starts and verifies the server.
-- **Backups Tab Overhaul:**
-  - Redesigned the Backups tab with a modern Hero Banner card, live integrity status badge, primary **Create Backup** CTA, 4-tile animated stat grid (`Total Backups`, `Stored Data`, `Latest Backup`, `Integrity Verified`), smooth progress card, styled history table with search, and integrated `EndKeepCard`.
-- **EndKeep Fix & Consistent `"Already Installed"` States:**
-  - Broadened `resolveServerPython()` detection (including `Scripts/`/`bin/` parent venv layouts), added case-insensitive HTTPS validation, `User-Agent` header, and `ensurepip`/`uv` fallback in `EndKeepService`.
-  - Displays disabled **`Already Installed`** buttons consistently across EndKeep, Companion, Optimizer, Updates, and Add-on Portals.
-- **Companion `0.8.0` & Endstone Optimizer `v1.1.0`:**
-  - Bumped Companion to `0.8.0` (`0.11.17` / `0.11.18` dual-SDK support).
-  - Updated Endstone Optimizer integration to the newly published **`v1.1.0`** release (with verified Windows & Linux SHA-256 digests and support for both Endstone `0.11.17` and `0.11.18`).
+## What Is New
+- **Endstone Optimizer v1.2.0 Integration:** Pinned directly to the official published `v1.2.0` Windows and Linux release archives with verified SHA-256 digests and live mutual HMAC-SHA256 local IPC (`eo-manager-ipc/v1`).
+- **Simplified 7-Tab Optimizer Center:** Streamlined the 10 technical sections into **Overview**, **Add-on Performance**, **Server Workload**, **Optimization**, **World Preparation**, **Diagnostics & Reports**, and **Advanced Settings** — keeping 100% of controls accessible.
+- **Beginner-Friendly Overview & Progressive Disclosure:** Clear **Server Optimization Health** badge, 8 plain-language summary cards (never showing fake `0` for unavailable data), helpful tooltips (e.g. `p95`), capability explanations, and collapsible JSON/advanced sections.
+- **Redesigned Notifications Panel:** Calm layout, 5-pill filter bar (`All`, `Unread`, `Active`, `Important`, `Resolved`), click-to-read cards with compact `×` dismiss, **Remove recent** button that deletes only the newest visible notification, and a 7-second inline **Undo** bar.
+- **Remade 48 kHz Sound-Effect Library:** 58 brand-new, original procedural 48 kHz PCM sounds with warm, soft, tactile cues (including dedicated World Preparation and Update Available sounds).
+- **Audio Reliability & Quick Settings:** Fixed the schema v3 bug that silenced core UI/navigation/dialog sounds, restored debounced interaction hooks, moved `QMediaDevices` init to the main thread with a 2-voice pool and 15 preloaded cues, and added quick grouped audio toggles.
 
-## Supported Platforms
+## What Is Better
+- **Post-Reconnect IPC UI Fix:** Reconnecting IPC immediately clears cached offline banners and refreshes `Add-ons`, `Workload`, `Autotuning`, and `Diagnostics` with live post-reconnect data.
+- **World Preparation Polish:** Animated progress bar, plain-language pause reasons, live ticking-areas table, start/pause/completion sound cues, and thank-you attribution to **ozz (`ozorical`)** for Chunkize (MIT License).
+- **Smooth Motion:** Tab fade transitions, collapsible technical sections, animated card/Undo entrances, and reduced-motion support via `AnimationEngine`.
 
-- **Windows x64** — Setup installer (`EndstoneManager-1.8.0-Windows-x64-Setup.exe`) and portable ZIP (`EndstoneManager-1.8.0-Windows-x64-Portable.zip`).
-- **Linux x86-64** — Portable tarball (`EndstoneManager-1.8.0-Linux-x86_64.tar.gz`) with desktop launcher script.
-- **Bundled Companions:** Endstone `0.11.17` and `0.11.18` companion bridges (`0.8.0`) are included inside all official packages.
+## Honest Limitations
+- **Gate A (`bedrock_engine_multithreading`):** Remains **`Unsupported`**. The internal `WorkerPool` handles Optimizer background work only — not proprietary BDS engine multithreading.
+- **Gate B (`durable_generation_verified`):** Remains **`OPEN` (`null`)**. BDS does not expose proof of durable LevelDB chunk flushes.
 
-Verify all downloaded files against `SHA256SUMS`.
+## Tested Runtimes
+- **Endstone `0.11.17` / BDS `1.26.70.3`** and **Endstone `0.11.18` / BDS `1.26.71.1`** (Windows x64 & Linux x86-64).
+
+## Downloads & Upgrade Instructions
+- **Windows x64:** Run `EndstoneManager-1.9.0-Windows-x64-Setup.exe` (upgrades cleanly from `v1.8.0` while preserving servers and worlds) or extract `EndstoneManager-1.9.0-Windows-x64-Portable.zip`.
+- **Linux x86-64:** Extract `EndstoneManager-1.9.0-Linux-x86_64.tar.gz` and launch with `./launch.sh`.
+- Verify downloads using the attached `SHA256SUMS` file.
+
+## Attribution & License
+- **Endstone Manager** is licensed under the **Apache License 2.0** (`LICENSE`).
+- World Preparation in Endstone Optimizer includes portions derived from **Chunkize v2.0.0** (MIT License, Copyright (c) 2026 ozz). Special thanks to **ozz (`ozorical`)** for providing Chunkize free for everyone!

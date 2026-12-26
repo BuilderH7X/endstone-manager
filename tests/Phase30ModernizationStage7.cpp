@@ -613,6 +613,44 @@ int testSoundSystemPart()
     if (emittedCues.size() != 1 || emittedCues.first() != alerts::AlertSoundCue::Critical)
         return failStage7("Stage 5 critical alert did not emit exactly one AlertSoundCue::Critical.");
 
+    // 13. v1.9.0 audio overhaul: 48 kHz manifest, new WorldPrep/Update events, and schema v3->v4 migration
+    {
+        QFile manifestFile(QStringLiteral(":/audio/manifest.json"));
+        if (!manifestFile.open(QIODevice::ReadOnly))
+            return failStage7("Could not open bundled :/audio/manifest.json.");
+        const auto mObj = QJsonDocument::fromJson(manifestFile.readAll()).object();
+        if (mObj.value(QStringLiteral("sampleRate")).toInt() != 48000)
+            return failStage7("Expected bundled sound library sampleRate to be 48000 Hz.");
+        for (SoundEvent ev : {SoundEvent::WorldPrepStart, SoundEvent::WorldPrepPause,
+                              SoundEvent::WorldPrepComplete, SoundEvent::UpdateAvailable}) {
+            if (!mgr.playEvent(ev, false, 40000 + static_cast<int>(ev) * 500))
+                return failStage7(QStringLiteral("Expected v1.9.0 SoundEvent %1 to play.").arg(soundEventId(ev)));
+        }
+        // Simulate schema v3 settings where UI/Nav/Dialogs were forced off, verify v4 migration restores them
+        // while preserving user's muted and masterVolume preferences.
+        QSettings st;
+        st.remove(QStringLiteral("audio"));
+        st.beginGroup(QStringLiteral("audio"));
+        st.setValue(QStringLiteral("schemaVersion"), 3);
+        st.setValue(QStringLiteral("muted"), true);
+        st.setValue(QStringLiteral("master"), 42);
+        st.setValue(QStringLiteral("catEnabled/ui"), false);
+        st.setValue(QStringLiteral("catEnabled/navigation"), false);
+        st.setValue(QStringLiteral("catEnabled/dialogs"), false);
+        st.setValue(QStringLiteral("catEnabled/backups"), false);
+        st.endGroup();
+        const SoundSettings migrated = SoundSettings::load();
+        if (!migrated.muted || migrated.masterVolume != 42)
+            return failStage7("Schema v3->v4 migration lost user muted/masterVolume preferences.");
+        if (!migrated.categoryEnabled[static_cast<size_t>(SoundCategory::Interface)]
+            || !migrated.categoryEnabled[static_cast<size_t>(SoundCategory::Navigation)]
+            || !migrated.categoryEnabled[static_cast<size_t>(SoundCategory::Dialogs)]) {
+            return failStage7("Schema v3->v4 migration did not re-enable UI/Navigation/Dialogs cues.");
+        }
+        if (migrated.categoryEnabled[static_cast<size_t>(SoundCategory::BackgroundOps)])
+            return failStage7("Schema v3->v4 migration unexpectedly altered unrelated BackgroundOps preference.");
+    }
+
     std::fprintf(stdout, "[Stage 7] Part B Sound Effects System checks passed (%lld manifest assets verified + priority regressions).\n",
                  static_cast<long long>(assets.size()));
     return 0;

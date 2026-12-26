@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0 — Optimizer v1.2.0, Simplified Center, Notifications Redesign & 48 kHz Sound Overhaul
+
+- **Endstone Optimizer v1.2.0 Integration:** Pinned published `v1.2.0` Windows and Linux archives with verified SHA-256 digests and live mutual HMAC-SHA256 local IPC (`eo-manager-ipc/v1`). Fixed the post-reconnect stale offline banner race across `Add-ons`, `Workload`, `Autotuning`, and `Diagnostics` detail panes.
+- **Simplified 7-Tab Optimizer Center:** Streamlined navigation into **Overview**, **Add-on Performance**, **Server Workload**, **Optimization**, **World Preparation**, **Diagnostics & Reports**, and **Advanced Settings** (preserving 100% of backend controls and legacy section aliases) with beginner-friendly health summary cards, plain-language tooltips, capability reasons, animated progress bars, and collapsible technical-details sections.
+- **Notifications Redesign:** Decluttered the notification panel with a 5-pill filter bar (`All`, `Unread`, `Active`, `Important`, `Resolved`), click-to-read cards with compact `×` dismiss, **Remove recent** button (deletes only the newest visible notification), and an animated 7-second inline **Undo** bar.
+- **Remade 48 kHz Sound-Effect Library & Reliability Fixes:** Regenerated all 58 cues as original 48 kHz 16-bit PCM sounds (including new `worldprep/start`, `worldprep/pause`, `worldprep/completed`, and `updates/available` assets). Fixed schema v3 silencing of UI/Navigation/Dialog cues (schema v4 migration), restored debounced interaction hooks, moved `QMediaDevices` initialization safely to the main GUI thread with thread-safe marshaling, 2-voice pooling per asset, and 15 preloaded core cues, and added quick grouped audio toggles.
+
+[v1.9.0 Public Improvements Guide](docs/v1.9.0-public-improvements.md) · [v1.9.0 Release Notes](docs/release-notes.md)
+
 ## 1.8.0 — Spring Motion, Backups Overhaul, Companion Auto-Connect & Optimizer v1.1.0
 
 - **All-New Animations & Transitions:** Added an RK4 damped spring physics solver with velocity-preserving interruption (`AnimationEngine::animateSpring`, `choreographedEntrance`, `animateCounter`), three selectable page transitions in **Settings → Motion & Effects** (`Depth Parallax`, `Fluid Curtain`, `Spatial Slide`), four spring feel presets (`Crisp`, `Fluid`, `Playful`, `Instant`), and elastic mid-flight stretch tracking on `SectionTabs`. Zero idle CPU when settled.

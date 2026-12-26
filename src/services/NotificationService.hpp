@@ -126,7 +126,7 @@ struct NotificationPreferences {
     bool enabled = true;
     bool inAppEnabled = true;
     bool desktopEnabled = true;
-    bool soundEnabled = false;
+    bool soundEnabled = true;
     bool quietMode = false;
     int maxHistory = 200;
     int retentionDays = 14;
@@ -256,6 +256,9 @@ public:
     void markAllRead();
     bool acknowledge(const QString &id);
     bool removeResolved(const QString &id);
+    std::optional<AlertRecord> dismissById(const QString &id);
+    std::optional<AlertRecord> removeMostRecent(const AlertFilter &filter = {});
+    bool restoreRecord(const AlertRecord &record);
     int clearResolved();
     void sendTestNotification();
     void flushHistory();
