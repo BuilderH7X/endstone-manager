@@ -60,6 +60,7 @@ public:
     std::function<void()> openOptimization;
     std::function<void()> editPluginConfig;
     std::function<void()> retryCompanion;
+    std::function<void()> openCompanionSettings;
     std::function<void()> openImport;
     std::function<void(const QString &message)> notify;
 

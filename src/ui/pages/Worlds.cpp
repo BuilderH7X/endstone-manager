@@ -419,33 +419,29 @@ WorldsPage::WorldsPage(ServerManager &manager) : manager_(manager)
 
     detail->addStretch(1);
 
-    // Bottom-anchored full-width action deck
+    // Single clean action deck: World Options, Manage World Pack, Use Backup, Export World, More Actions
     auto *primaryRow = new QHBoxLayout;
-    primaryRow->setSpacing(10);
+    primaryRow->setSpacing(8);
     optionsBtn_ = new ActionButton(tr("World Options"), QStringLiteral("settings"), true);
     optionsBtn_->setObjectName(QStringLiteral("worldOptionsButton"));
     optionsBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    packsBtn_ = new ActionButton(tr("Manage world packs"), QStringLiteral("plugins"));
+    packsBtn_ = new ActionButton(tr("Manage World Pack"), QStringLiteral("plugins"));
     packsBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     activateBtn_ = new ActionButton(tr("Activate world"), QStringLiteral("worlds"));
-    activateBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    activateBtn_->hide();
+    snapshotBtn_ = new ActionButton(tr("Use Backup"), QStringLiteral("backups"));
+    snapshotBtn_->setObjectName(QStringLiteral("worldUseBackupButton"));
+    snapshotBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    exportBtn_ = new ActionButton(tr("Export World"), QStringLiteral("files"));
+    exportBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    actionsBtn_ = new ActionButton(tr("More Actions…"));
+    actionsBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     primaryRow->addWidget(optionsBtn_, 1);
     primaryRow->addWidget(packsBtn_, 1);
-    primaryRow->addWidget(activateBtn_, 1);
+    primaryRow->addWidget(snapshotBtn_, 1);
+    primaryRow->addWidget(exportBtn_, 1);
+    primaryRow->addWidget(actionsBtn_, 1);
     detail->addLayout(primaryRow);
-
-    auto *secondaryRow = new QHBoxLayout;
-    secondaryRow->setSpacing(10);
-    snapshotBtn_ = new ActionButton(tr("Create snapshot"), QStringLiteral("backups"));
-    snapshotBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    exportBtn_ = new ActionButton(tr("Export archive"), QStringLiteral("files"));
-    exportBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    actionsBtn_ = new ActionButton(tr("More actions…"));
-    actionsBtn_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    secondaryRow->addWidget(snapshotBtn_, 1);
-    secondaryRow->addWidget(exportBtn_, 1);
-    secondaryRow->addWidget(actionsBtn_, 1);
-    detail->addLayout(secondaryRow);
 
     detailContent_->hide();
     cardLay->addWidget(detailContent_, 1);
@@ -485,8 +481,8 @@ WorldsPage::WorldsPage(ServerManager &manager) : manager_(manager)
         const auto warnings = content::worldPackWarnings(server, w->directory);
         switchTo(w->directory, warnings.isEmpty() ? review : review + '\n' + warnings.mid(0, 8).join('\n'));
     });
-    connect(snapshotBtn_, &QPushButton::clicked, this, [this, currentWorld] {
-        if (const auto *w = currentWorld(); w && !busy()) operation(content::WorldAction::Snapshot, w->directory);
+    connect(snapshotBtn_, &QPushButton::clicked, this, [this] {
+        if (useBackup) useBackup();
     });
     connect(exportBtn_, &QPushButton::clicked, this, [this, currentWorld] {
         const auto *w = currentWorld();

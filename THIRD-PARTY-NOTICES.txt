@@ -55,7 +55,7 @@ Artwork, sound, fonts and branding
   See BRANDING.md, resources/artwork/ATTRIBUTION.md,
   resources/audio/ATTRIBUTION.md, and resources/fonts/ATTRIBUTION.md for
   provenance and asset terms.
-  Bundled variable fonts (Inter, Manrope, Outfit, Noto Sans, Noto Sans Arabic,
+  Bundled fonts (Poppins, Inter, Manrope, Outfit, Noto Sans, Noto Sans Arabic,
   and JetBrains Mono) are licensed under the SIL Open Font License 1.1; see
   licenses/Fonts-SIL-OFL-1.1.txt for the full text and copyright notices.
 

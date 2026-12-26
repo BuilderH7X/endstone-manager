@@ -141,9 +141,9 @@ int runPhase28ModernizationStage5(const QStringList &arguments)
     // 1. Arabic font fallback check under English locale
     if (!QFontDatabase::hasFamily(QStringLiteral("Noto Sans Arabic")))
         return failModStage5(QStringLiteral("Noto Sans Arabic is not loaded under English locale."));
-    const QStringList appSubs = QFont::substitutes(QStringLiteral("Inter"));
+    const QStringList appSubs = QFont::substitutes(QStringLiteral("Poppins"));
     if (!appSubs.contains(QStringLiteral("Noto Sans Arabic"), Qt::CaseInsensitive))
-        return failModStage5(QStringLiteral("Inter font substitutions missing Noto Sans Arabic (got: %1).").arg(appSubs.join(QStringLiteral(", "))));
+        return failModStage5(QStringLiteral("Poppins font substitutions missing Noto Sans Arabic (got: %1).").arg(appSubs.join(QStringLiteral(", "))));
     const QStringList monoSubs = QFont::substitutes(QStringLiteral("JetBrains Mono"));
     if (!monoSubs.contains(QStringLiteral("Noto Sans Arabic"), Qt::CaseInsensitive))
         return failModStage5(QStringLiteral("JetBrains Mono font substitutions missing Noto Sans Arabic (got: %1).").arg(monoSubs.join(QStringLiteral(", "))));

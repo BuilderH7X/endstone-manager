@@ -27,6 +27,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -525,12 +526,19 @@ QWidget *OptimizationPage::buildAddonsTab()
             if (ok) addonText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
         });
     });
+    auto *moreBtn = new ActionButton(tr("More"), "files");
+    auto *moreMenu = new QMenu(moreBtn);
+    moreMenu->addAction(auditBtn->text(), auditBtn, &QPushButton::click);
+    moreMenu->addAction(hotspotsBtn->text(), hotspotsBtn, &QPushButton::click);
+    moreMenu->addAction(policiesBtn->text(), policiesBtn, &QPushButton::click);
+    moreBtn->setMenu(moreMenu);
+    auditBtn->hide();
+    hotspotsBtn->hide();
+    policiesBtn->hide();
     bar->addWidget(label(tr("Profiling mode:"), "caption"));
     bar->addWidget(addonModeCombo_);
     bar->addWidget(applyMode);
-    bar->addWidget(auditBtn);
-    bar->addWidget(hotspotsBtn);
-    bar->addWidget(policiesBtn);
+    bar->addWidget(moreBtn);
     bar->addStretch();
     lay->addLayout(bar);
 
@@ -593,12 +601,19 @@ QWidget *OptimizationPage::buildWorkloadTab()
             if (ok) workloadText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
         });
     });
+    auto *moreBtn = new ActionButton(tr("More"), "files");
+    auto *moreMenu = new QMenu(moreBtn);
+    moreMenu->addAction(hotspotsBtn->text(), hotspotsBtn, &QPushButton::click);
+    moreMenu->addAction(incidentsBtn->text(), incidentsBtn, &QPushButton::click);
+    moreMenu->addAction(assessBtn->text(), assessBtn, &QPushButton::click);
+    moreBtn->setMenu(moreMenu);
+    hotspotsBtn->hide();
+    incidentsBtn->hide();
+    assessBtn->hide();
     bar->addWidget(label(tr("Entity Governor:"), "caption"));
     bar->addWidget(workloadModeCombo_);
     bar->addWidget(applyMode);
-    bar->addWidget(hotspotsBtn);
-    bar->addWidget(incidentsBtn);
-    bar->addWidget(assessBtn);
+    bar->addWidget(moreBtn);
     bar->addStretch();
     lay->addLayout(bar);
 
@@ -658,14 +673,20 @@ QWidget *OptimizationPage::buildAutotuneTab()
             if (ok) tuneText_->setPlainText(QJsonDocument(p).toJson(QJsonDocument::Indented));
         });
     });
+    auto *moreBtn = new ActionButton(tr("More"), "files");
+    auto *moreMenu = new QMenu(moreBtn);
+    moreMenu->addAction(rollbackBtn->text(), rollbackBtn, &QPushButton::click);
+    moreMenu->addAction(historyBtn->text(), historyBtn, &QPushButton::click);
+    moreBtn->setMenu(moreMenu);
+    rollbackBtn->hide();
+    historyBtn->hide();
     bar->addWidget(label(tr("Profile:"), "caption"));
     bar->addWidget(tuneProfileCombo_);
     bar->addWidget(label(tr("Mode:"), "caption"));
     bar->addWidget(tuneModeCombo_);
     bar->addWidget(planBtn);
     bar->addWidget(applyBtn);
-    bar->addWidget(rollbackBtn);
-    bar->addWidget(historyBtn);
+    bar->addWidget(moreBtn);
     bar->addStretch();
     lay->addLayout(bar);
 

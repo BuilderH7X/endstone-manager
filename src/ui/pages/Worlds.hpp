@@ -24,6 +24,7 @@ public:
     void setAppearance(const Theme &theme, bool animated);
     void openWorldOptions(const content::BedrockWorld &world);
     std::function<void(const QString &)> managePacks;
+    std::function<void()> useBackup;
 
 protected:
     void showEvent(QShowEvent *event) override;

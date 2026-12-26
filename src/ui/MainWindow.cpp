@@ -693,7 +693,20 @@ QWidget *MainWindow::makePage(Page page)
         contentWorkspace_->setAppearance(theme_, animationsEnabled());
         contentWorkspace_->openPerformance = [this] { navigate(Page::Performance, QStringLiteral("metrics")); };
         contentWorkspace_->openOptimization = [this] { navigate(Page::Performance, QStringLiteral("optimization")); };
-        contentWorkspace_->retryCompanion = [this] { navigate(Page::Dashboard); };
+        contentWorkspace_->retryCompanion = [this] {
+            if (auto *server = manager_.active(); server && server->companion().canRetry()) {
+                server->companion().retry();
+                showToast(tr("Retrying companion connection…"));
+            } else {
+                navigate(Page::Dashboard);
+            }
+        };
+        contentWorkspace_->openCompanionSettings = [this] {
+            if (!editCompanionSettings(this)) return;
+            monitoring_.reload();
+            showToast(tr("Companion settings saved"));
+            triggerVfx(VfxKind::SaveShimmer, shell_->rect().center(), theme_.accent);
+        };
         contentWorkspace_->editPluginConfig = [this] {
             navigate(Page::Configuration, QStringLiteral("advanced"));
             if (configWorkspace_) configWorkspace_->openPluginFile();

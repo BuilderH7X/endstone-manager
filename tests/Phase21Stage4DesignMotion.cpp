@@ -218,8 +218,8 @@ int runPhase21Stage4DesignMotion(const QStringList &arguments)
         return failStage4(QStringLiteral("Failed to remove imported font: %1").arg(rmErr));
     if (!QFile::exists(copyTtf))
         return failStage4(QStringLiteral("Removing imported font deleted the user's original source file."));
-    if (tm.preferences().appFamily != QStringLiteral("Inter"))
-        return failStage4(QStringLiteral("Removing active custom font did not fall back safely to Inter."));
+    if (tm.preferences().appFamily != QStringLiteral("Poppins"))
+        return failStage4(QStringLiteral("Removing active custom font did not fall back safely to Poppins."));
 
     // 3. Multilingual & bold layout checks
     TypographyPreferences boldLarge = TypographyPreferences::defaults();

@@ -269,10 +269,10 @@ int runPhase1SmokeTest(const QString &fixture)
             settleTransition();
             if (!window.grab().save(screenshots.filePath("v1.2.0-perf-multicore-dark.png")))
                 return fail("could not capture Performance Multicore dark screenshot");
-            perfTabs->setCurrentId("benchmarks", true);
+            perfTabs->setCurrentId("tuning", true);
             settleTransition();
-            if (!window.grab().save(screenshots.filePath("v1.2.0-perf-benchmarks-dark.png")))
-                return fail("could not capture Performance Benchmarks dark screenshot");
+            if (!window.grab().save(screenshots.filePath("v1.2.0-perf-tuning-dark.png")))
+                return fail("could not capture Performance Tuning dark screenshot");
         }
         perfTabs->setCurrentId("metrics", true);
         settleTransition();

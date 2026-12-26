@@ -777,7 +777,7 @@ RuntimeCompatibilityReport resolveRuntimeCompatibility(
         rep.optimizerStatus = UpdateStatus::Offline;
     else {
         const auto *latestOpt = pickLatest(snapshot.optimizerReleases);
-        if (latestOpt && compareVersions(QStringLiteral("1.0.0"), latestOpt->version) < 0)
+        if (latestOpt && compareVersions(QStringLiteral("1.2.1"), latestOpt->version) < 0)
             rep.optimizerStatus = UpdateStatus::UpdateAvailable;
         else
             rep.optimizerStatus = UpdateStatus::UpToDate;
@@ -1002,11 +1002,11 @@ QList<UpdateEntry> buildServerUpdateEntries(
         case UpdateCategory::EndstoneOptimizer: {
             e.lastChecked = snapshot.optimizerState.checkedAt;
             const auto *latest = pickLatestRuntime(snapshot.optimizerReleases);
-            e.latestVerifiedVersion = QStringLiteral("1.0.0");
+            e.latestVerifiedVersion = QStringLiteral("1.2.1");
             e.latestUpstreamVersion = latest ? latest->version : QString{};
-            e.latestCompatibleVersion = optimizerRuntimeSupported(server) ? QStringLiteral("1.0.0") : QString{};
+            e.latestCompatibleVersion = optimizerRuntimeSupported(server) ? QStringLiteral("1.2.1") : QString{};
             e.status = compReport.optimizerStatus;
-            e.availableVersion = latest ? latest->version : QStringLiteral("1.0.0");
+            e.availableVersion = latest ? latest->version : QStringLiteral("1.2.1");
             if (latest) {
                 e.releaseDate = latest->publishedAt.isValid() ? latest->publishedAt.toString(QStringLiteral("yyyy-MM-dd")) : QString{};
                 e.releaseUrl = latest->releaseUrl;
@@ -1017,10 +1017,35 @@ QList<UpdateEntry> buildServerUpdateEntries(
                 e.releaseNotesMarkdown = sanitizeReleaseMarkdown(latest->releaseNotes);
             }
             e.updateAvailable = optimizerRuntimeSupported(server) && (!optimizerBinaryPresent(server)
-                || (latest && compareVersions(QStringLiteral("1.0.0"), latest->version) < 0));
+                || (latest && compareVersions(QStringLiteral("1.2.1"), latest->version) < 0));
             e.statusReason = optimizerRuntimeSupported(server)
-                ? trE("Compatible with Endstone 0.11.17 / Bedrock 1.26.70.")
-                : trE("Requires Endstone 0.11.17 and Bedrock 26.70.");
+                ? trE("Compatible with Endstone 0.11.17 / 0.11.18.")
+                : trE("Requires Endstone 0.11.17 or 0.11.18.");
+            break;
+        }
+        case UpdateCategory::Plugin: {
+            const QString key = e.itemName.toLower();
+            QString matchKey;
+            if (key.contains(QStringLiteral("endkeep"))) matchKey = QStringLiteral("endkeep");
+            else if (key.contains(QStringLiteral("endweave"))) matchKey = QStringLiteral("endweave");
+            if (!matchKey.isEmpty() && snapshot.pluginReleases.contains(matchKey)) {
+                const auto &rel = snapshot.pluginReleases.value(matchKey);
+                e.availableVersion = rel.version;
+                e.releaseUrl = rel.releaseUrl;
+                e.releaseDate = rel.publishedAt.isValid() ? rel.publishedAt.toString(QStringLiteral("yyyy-MM-dd")) : QString{};
+                e.releaseNotesMarkdown = sanitizeReleaseMarkdown(rel.releaseNotes);
+                e.lastChecked = snapshot.optimizerState.checkedAt;
+                if (!e.installedVersion.isEmpty() && e.installedVersion != trE("Unknown")) {
+                    const int cmp = compareVersions(e.installedVersion, rel.version);
+                    e.updateAvailable = (cmp < 0);
+                    e.status = cmp < 0 ? UpdateStatus::UpdateAvailable : UpdateStatus::UpToDate;
+                    e.statusReason = cmp < 0
+                        ? trE("Newer GitHub release v%1 is available.").arg(rel.version)
+                        : trE("Up to date with latest GitHub release.");
+                } else {
+                    e.status = UpdateStatus::VersionUnknown;
+                }
+            }
             break;
         }
         default:
@@ -1326,7 +1351,7 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
 
     const quint64 gen = ++generation_;
     completedSources_ = 0;
-    pendingRequests_ = 6;
+    pendingRequests_ = 8;
     QDir().mkpath(cacheDir_);
     emit checkStarted();
 
@@ -1510,6 +1535,32 @@ void UpdateEngine::checkAll(bool forceRefresh, UpdateChannel channel)
                 snapshot_.optimizerState.error = resp.error.isEmpty() ? trE("HTTP %1").arg(resp.statusCode) : resp.error;
             }
             completeSource(gen, trE("Endstone Optimizer"));
+        });
+
+    // 7. EndWeave releases (EndstoneMC/endweave)
+    transport(makeReq(QStringLiteral("https://api.github.com/repos/EndstoneMC/endweave/releases?per_page=5")), this,
+        [this, gen](const net::HttpResponse &resp) {
+            if (gen != generation_) return;
+            if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty()) {
+                QString err;
+                const auto list = parseOptimizerReleasesJson(resp.body, err);
+                if (err.isEmpty() && !list.isEmpty())
+                    snapshot_.pluginReleases.insert(QStringLiteral("endweave"), list.first());
+            }
+            completeSource(gen, trE("EndWeave"));
+        });
+
+    // 8. EndKeep releases (ReallocAll/endkeep)
+    transport(makeReq(QStringLiteral("https://api.github.com/repos/ReallocAll/endkeep/releases?per_page=5")), this,
+        [this, gen](const net::HttpResponse &resp) {
+            if (gen != generation_) return;
+            if (resp.statusCode >= 200 && resp.statusCode < 300 && !resp.body.isEmpty()) {
+                QString err;
+                const auto list = parseOptimizerReleasesJson(resp.body, err);
+                if (err.isEmpty() && !list.isEmpty())
+                    snapshot_.pluginReleases.insert(QStringLiteral("endkeep"), list.first());
+            }
+            completeSource(gen, trE("EndKeep"));
         });
 }
 

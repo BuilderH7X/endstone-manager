@@ -3,6 +3,7 @@
 #include "ui/animations/MotionController.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include "services/Diagnostics.hpp"
+#include "services/EndKeepService.hpp"
 #include "ui/components/Artwork.hpp"
 #include "ui/components/ControlFeedback.hpp"
 #include "ui/components/Controls.hpp"
@@ -188,35 +189,55 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
     progress_->hide();
 
     if (scheduler_) {
-        button(tr("Create task"),[this]{ editTask(); });
-        button(tr("Edit"),[this]{ if (!selected().isEmpty()) editTask(selected()); });
-        button(tr("Run now"),[this]{
+        auto *createBtn = new ActionButton(tr("Create task"), QStringLiteral("scheduler"), true);
+        createBtn->setAppearance(theme_, animated_);
+        actionButtons_.append(createBtn);
+        connect(createBtn, &QPushButton::clicked, this, [this] { editTask(); });
+        bar->addWidget(createBtn);
+
+        auto *editBtn = new ActionButton(tr("Edit"), QStringLiteral("configuration"));
+        editBtn->setAppearance(theme_, animated_);
+        actionButtons_.append(editBtn);
+        connect(editBtn, &QPushButton::clicked, this, [this] { if (!selected().isEmpty()) editTask(selected()); });
+        bar->addWidget(editBtn);
+
+        auto *runBtn = new ActionButton(tr("Run now"), QStringLiteral("start"));
+        runBtn->setAppearance(theme_, animated_);
+        actionButtons_.append(runBtn);
+        connect(runBtn, &QPushButton::clicked, this, [this] {
             const auto task = selected();
             if (!task.isEmpty() && QMessageBox::question(this,tr("Run task"),tr("Run the selected task now?")) == QMessageBox::Yes)
                 result(service_.runTask(value(task,"id")));
         });
-        button(tr("Manage task"),[this]{
+        bar->addWidget(runBtn);
+
+        auto *moreBtn = new ActionButton(tr("More"), QStringLiteral("files"));
+        moreBtn->setAppearance(theme_, animated_);
+        actionButtons_.append(moreBtn);
+        auto *moreMenu = new QMenu(moreBtn);
+        moreMenu->addAction(tr("Enable / Disable selected"), this, [this] {
             const auto selectedTask = selected();
             if (selectedTask.isEmpty()) return;
-            QMenu menu;
-            menu.addAction(selectedTask.value("enabled").toBool() ? tr("Disable") : tr("Enable"),this,[this,selectedTask]{
-                auto task = selectedTask;
-                task.insert("enabled",!task.value("enabled").toBool());
-                result(service_.saveTask(task));
-            });
-            menu.addAction(tr("Duplicate"),this,[this,selectedTask]{
-                auto task = selectedTask;
-                task.remove("id");
-                task.insert("enabled",false);
-                editTask(task);
-            });
-            menu.addAction(tr("Delete task"),this,[this,selectedTask]{
-                if (QMessageBox::question(this,tr("Delete task"),tr("Delete the schedule for this task?")) == QMessageBox::Yes)
-                    result(service_.removeTask(value(selectedTask,"id")));
-            });
-            menu.exec(QCursor::pos());
+            auto task = selectedTask;
+            task.insert("enabled", !task.value("enabled").toBool());
+            result(service_.saveTask(task));
         });
-        button(tr("Calendar"),[this]{
+        moreMenu->addAction(tr("Duplicate selected"), this, [this] {
+            const auto selectedTask = selected();
+            if (selectedTask.isEmpty()) return;
+            auto task = selectedTask;
+            task.remove("id");
+            task.insert("enabled", false);
+            editTask(task);
+        });
+        moreMenu->addAction(tr("Delete selected"), this, [this] {
+            const auto selectedTask = selected();
+            if (!selectedTask.isEmpty() && QMessageBox::question(this, tr("Delete task"), tr("Delete the schedule for this task?")) == QMessageBox::Yes)
+                result(service_.removeTask(value(selectedTask, "id")));
+        });
+        moreMenu->addSeparator();
+        moreMenu->addAction(tr("Pause / Resume scheduler"), this, [this] { service_.setPaused(!service_.paused()); });
+        moreMenu->addAction(tr("Calendar…"), this, [this] {
             QDialog calendar(this);
             calendar.setWindowTitle(tr("Upcoming executions"));
             auto *column = new QVBoxLayout(&calendar);
@@ -241,7 +262,7 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
             update();
             calendar.exec();
         });
-        button(tr("History"),[this]{
+        moreMenu->addAction(tr("History…"), this, [this] {
             const auto history = service_.history();
             QDialog dialog(this);
             dialog.resize(720,440);
@@ -265,14 +286,19 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
             });
             dialog.exec();
         });
-        button(tr("Pause or resume"),[this]{ service_.setPaused(!service_.paused()); });
+        moreBtn->setMenu(moreMenu);
+        bar->addWidget(moreBtn);
     } else {
-        button(tr("Actions…"), [this]{ backupAction(); }, false, QStringLiteral("settings"));
-        button(tr("Import ZIP"), [this]{
-            const auto source = QFileDialog::getOpenFileName(this,tr("Import portable server data"),{},tr("ZIP (*.zip)"));
-            if (!source.isEmpty()) run({{"name",tr("Import backup archive")},{"action","importBackup"},{"source",source}});
-        }, false, QStringLiteral("downloads"));
-        button(tr("Repository"), [this]{
+        button(tr("Restore / Verify…"), [this]{ backupAction(); }, false, QStringLiteral("settings"));
+        auto *moreBtn = new ActionButton(tr("More"), QStringLiteral("files"));
+        moreBtn->setAppearance(theme_, animated_);
+        actionButtons_.append(moreBtn);
+        auto *moreMenu = new QMenu(moreBtn);
+        moreMenu->addAction(tr("Import ZIP…"), this, [this] {
+            const auto source = QFileDialog::getOpenFileName(this, tr("Import portable server data"), {}, tr("ZIP (*.zip)"));
+            if (!source.isEmpty()) run({{"name", tr("Import backup archive")}, {"action", "importBackup"}, {"source", source}});
+        });
+        moreMenu->addAction(tr("Backup folder…"), this, [this] {
             const auto id = serverId();
             if (id.isEmpty()) return;
             QDialog dialog(this);
@@ -280,15 +306,17 @@ MaintenancePage::MaintenancePage(ServerManager &servers,Maintenance &service,boo
             QFormLayout form(&dialog);
             auto *path = new QLineEdit(service_.repository(id));
             path->setMinimumWidth(390);
-            form.addRow(tr("Absolute directory"),path);
-            if (applyDialog(dialog,form,tr("Save"))) result(service_.setRepository(id,path->text().trimmed()));
-        }, false, QStringLiteral("folder"));
-        button(tr("Retention"), [this]{ retention(); }, false, QStringLiteral("scheduler"));
-        button(tr("Recover"), [this]{
-            if (!serverId().isEmpty() && QMessageBox::question(this,tr("Recover interrupted restore"),
+            form.addRow(tr("Absolute directory"), path);
+            if (applyDialog(dialog, form, tr("Save"))) result(service_.setRepository(id, path->text().trimmed()));
+        });
+        moreMenu->addAction(tr("Retention policy…"), this, [this] { retention(); });
+        moreMenu->addAction(tr("Recover interrupted restore…"), this, [this] {
+            if (!serverId().isEmpty() && QMessageBox::question(this, tr("Recover interrupted restore"),
                 tr("Reconcile the offline server's recovery journal now?")) == QMessageBox::Yes)
-                run({{"name",tr("Recover interrupted restore")},{"action","recoverRestore"}});
-        }, false, QStringLiteral("refresh"));
+                run({{"name", tr("Recover interrupted restore")}, {"action", "recoverRestore"}});
+        });
+        moreBtn->setMenu(moreMenu);
+        bar->addWidget(moreBtn);
     }
     button(tr("Cancel"), [this]{ if (!serverId().isEmpty()) service_.cancel(serverId()); });
     bar->addStretch();
@@ -444,10 +472,16 @@ void MaintenancePage::refresh()
             QStringList fields;
             if (scheduler_) fields = {value(entry,"name"),value(entry,"action"),
                 entry.value("enabled").toBool() ? tr("Yes") : tr("No"),when(entry.value("next").toInteger())};
-            else fields = {value(entry,"description").isEmpty() ? value(entry,"id") : value(entry,"description"),
-                value(entry,"consistency") == "bedrock-live" ? tr("Live world database") :
-                    QStringList{tr("Full server"),tr("World"),tr("Configuration"),tr("Custom"),tr("Offline world database")}.value(entry.value("kind").toInt()),
-                when(createdMs),formatBytes(entry.value("bytes").toInteger()),formatBytes(newBytes),status};
+            else {
+                const QString desc = value(entry,"description").isEmpty() ? value(entry,"id") : value(entry,"description");
+                const bool isEndKeep = desc.contains(QStringLiteral("EndKeep"), Qt::CaseInsensitive)
+                    || value(entry,"engine").contains(QStringLiteral("endkeep"), Qt::CaseInsensitive);
+                const QString typeStr = value(entry,"consistency") == "bedrock-live" ? tr("Live world database") :
+                    QStringList{tr("Full server"),tr("World"),tr("Configuration"),tr("Custom"),tr("Offline world database")}.value(entry.value("kind").toInt());
+                fields = {desc,
+                    isEndKeep ? tr("Made with EndKeep · %1").arg(typeStr) : typeStr,
+                    when(createdMs),formatBytes(entry.value("bytes").toInteger()),formatBytes(newBytes),status};
+            }
             if (entry.value("pinned").toBool()) fields[0].prepend(tr("Pinned · "));
             for (qsizetype column = 0; column < fields.size(); ++column) table_->setItem(int(row),int(column),new QTableWidgetItem(fields[column]));
             table_->setRowHidden(int(row),!fields.front().contains(search_->text(),Qt::CaseInsensitive));
@@ -516,9 +550,12 @@ void MaintenancePage::createBackup()
 {
     auto *server = servers_.active();
     if (!server) return;
+    const auto ekProbe = endkeep::probeServerEnvironment(server);
+    const bool hasEndKeep = !ekProbe.installedVersion.isEmpty() || ekProbe.activeInCompanion;
     const auto id = server->definition().id;
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Create backup"));
+    dialog.setWindowTitle(hasEndKeep ? tr("Create backup (EndKeep v%1 detected)").arg(ekProbe.installedVersion.isEmpty() ? QStringLiteral("0.7.0") : ekProbe.installedVersion)
+                                     : tr("Create backup"));
     dialog.resize(535,440);
     QFormLayout form(&dialog);
     auto *kind = new QComboBox;
@@ -527,7 +564,7 @@ void MaintenancePage::createBackup()
     auto *selection = new QPlainTextEdit;
     selection->setPlaceholderText(tr("Enter a world folder name or server-relative path per line"));
     selection->setFixedHeight(88);
-    auto *description = new QLineEdit(tr("World database backup"));
+    auto *description = new QLineEdit(hasEndKeep ? tr("World backup (Made with EndKeep)") : tr("World database backup"));
     auto *compression = new QComboBox;
     for (const auto &[name,level] : {std::pair{tr("Store"),0},{tr("Fast"),1},{tr("Balanced"),3},{tr("Maximum"),9}})
         compression->addItem(name,level);

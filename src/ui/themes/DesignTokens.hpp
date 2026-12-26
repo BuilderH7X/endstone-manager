@@ -62,7 +62,7 @@ inline constexpr double defaultLetterSpacing = 0.0;
 inline constexpr double minLetterSpacing = -0.5;
 inline constexpr double maxLetterSpacing = 2.0;
 
-inline constexpr const char *defaultAppFamily = "Inter";
+inline constexpr const char *defaultAppFamily = "Poppins";
 inline constexpr const char *defaultConsoleFamily = "JetBrains Mono";
 inline constexpr const char *arabicFallbackFamily = "Noto Sans Arabic";
 inline constexpr const char *latinFallbackFamily = "Noto Sans";

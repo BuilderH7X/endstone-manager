@@ -246,7 +246,8 @@ void OptimizerConnection::attemptConnect()
 void OptimizerConnection::onConnected()
 {
     setState(State::Authenticating);
-    authDeadlineMs_ = clock_.elapsed() + 5000;
+    authDeadlineMs_ = clock_.elapsed() + 12000;
+    lastActivityMs_ = clock_.elapsed();
     clientNonce_ = optimizer_ipc::randomHex(32).toLatin1();
     const QJsonObject hello{
         {"type", "hello"},
@@ -270,7 +271,7 @@ void OptimizerConnection::onDisconnected()
         timer_.stop();
         return;
     }
-    const int limit = everConnected_ ? 10 : 24;
+    const int limit = everConnected_ ? 30 : 30;
     if (++reconnectAttempts_ > limit) {
         gaveUp_ = true;
         setState(State::Waiting, tr("Optimizer IPC unreachable (v1.1.0 or older standalone plugin?)"));
@@ -304,9 +305,16 @@ void OptimizerConnection::onTick()
         socket_.abort();
         return;
     }
-    if (state_ == State::Connected && now >= nextHeartbeatMs_) {
-        nextHeartbeatMs_ = now + 5000;
-        sendJson({{"type", "ping"}});
+    if (state_ == State::Connected) {
+        if (lastActivityMs_ > 0 && now - lastActivityMs_ >= 30000) {
+            socket_.abort();
+            return;
+        }
+        if (now >= nextHeartbeatMs_) {
+            nextHeartbeatMs_ = now + 5000;
+            if (!sendJson({{"type", "ping"}}))
+                socket_.abort();
+        }
         return;
     }
     if ((state_ == State::Waiting || state_ == State::Reconnecting) && !gaveUp_ && now >= nextConnectMs_) {
@@ -353,6 +361,7 @@ bool OptimizerConnection::processFrame(const QByteArray &raw)
         return false;
     const auto obj = doc.object();
     const QString type = obj.value("type").toString();
+    lastActivityMs_ = clock_.elapsed();
 
     if (type == "error") {
         const QString code = obj.value("code").toString();
@@ -399,6 +408,7 @@ bool OptimizerConnection::processFrame(const QByteArray &raw)
         everConnected_ = true;
         reconnectAttempts_ = 0;
         backoffMs_ = 300;
+        lastActivityMs_ = clock_.elapsed();
         nextHeartbeatMs_ = clock_.elapsed() + 5000;
         setState(State::Connected);
         refreshSnapshot();

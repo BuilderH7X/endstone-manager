@@ -31,6 +31,8 @@ struct BundledFontDescriptor {
 };
 
 constexpr BundledFontDescriptor kBundledFonts[] = {
+    {"Poppins", ":/fonts/Poppins-Regular.ttf"},
+    {"Poppins", ":/fonts/Poppins-Bold.ttf"},
     {"Inter", ":/fonts/Inter-Variable.ttf"},
     {"Manrope", ":/fonts/Manrope-Variable.ttf"},
     {"Outfit", ":/fonts/Outfit-Variable.ttf"},
@@ -85,7 +87,7 @@ TypographyPreferences TypographyPreferences::defaults()
     TypographyPreferences p;
     p.appFamily = QString::fromLatin1(design::typography::defaultAppFamily);
     p.consoleFamily = QString::fromLatin1(design::typography::defaultConsoleFamily);
-    p.bodyWeight = design::typography::weightMedium;
+    p.bodyWeight = design::typography::weightRegular;
     p.baseFontSize = design::typography::defaultBaseSize;
     p.headingScale = design::typography::defaultHeadingScale;
     p.consoleFontSize = design::typography::defaultConsoleSize;
@@ -99,6 +101,7 @@ TypographyPreferences TypographyPreferences::load()
     TypographyPreferences p = defaults();
     QSettings s;
     s.beginGroup(QStringLiteral("typography"));
+    const int schemaVersion = s.value(QStringLiteral("schemaVersion"), 1).toInt();
     p.appFamily = s.value(QStringLiteral("appFamily"), p.appFamily).toString().trimmed();
     if (p.appFamily.isEmpty())
         p.appFamily = QString::fromLatin1(design::typography::defaultAppFamily);
@@ -106,6 +109,12 @@ TypographyPreferences TypographyPreferences::load()
     if (p.consoleFamily.isEmpty())
         p.consoleFamily = QString::fromLatin1(design::typography::defaultConsoleFamily);
     p.bodyWeight = std::clamp(s.value(QStringLiteral("bodyWeight"), p.bodyWeight).toInt(), 400, 800);
+    // One-time v1.10.0 migration: upgrade the old Inter default to Poppins Regular/Bold.
+    if (schemaVersion < 2 && p.appFamily.compare(QStringLiteral("Inter"), Qt::CaseInsensitive) == 0) {
+        p.appFamily = QString::fromLatin1(design::typography::defaultAppFamily);
+        if (p.bodyWeight == 500)
+            p.bodyWeight = design::typography::weightRegular;
+    }
     p.baseFontSize = std::clamp(s.value(QStringLiteral("baseFontSize"), p.baseFontSize).toInt(),
                                 design::typography::minBaseSize, design::typography::maxBaseSize);
     p.headingScale = std::clamp(s.value(QStringLiteral("headingScale"), p.headingScale).toDouble(),
@@ -130,6 +139,7 @@ void TypographyPreferences::save() const
 {
     QSettings s;
     s.beginGroup(QStringLiteral("typography"));
+    s.setValue(QStringLiteral("schemaVersion"), 2);
     s.setValue(QStringLiteral("appFamily"), appFamily);
     s.setValue(QStringLiteral("consoleFamily"), consoleFamily);
     s.setValue(QStringLiteral("bodyWeight"), std::clamp(bodyWeight, 400, 800));
@@ -164,9 +174,9 @@ void TypographyManager::initialize()
         prefs_.appFamily = QString::fromLatin1(design::typography::defaultAppFamily);
     if (!isFamilyAvailable(prefs_.consoleFamily) && prefs_.consoleFamily != QStringLiteral("System Default"))
         prefs_.consoleFamily = QString::fromLatin1(design::typography::defaultConsoleFamily);
-    // Lazily register only the fonts needed for the active preferences and language.
-    // Always register bundled Noto Sans Arabic so mixed-script Arabic text shapes
-    // cleanly even when the application UI language is English.
+    // Always register the default app font (Poppins) and Noto Sans Arabic fallback so
+    // fallback lookups and mixed-script Arabic text always shape cleanly.
+    ensureFamilyLoaded(QString::fromLatin1(design::typography::defaultAppFamily));
     ensureFamilyLoaded(prefs_.appFamily);
     ensureFamilyLoaded(prefs_.consoleFamily);
     ensureFamilyLoaded(QString::fromLatin1(design::typography::arabicFallbackFamily));
@@ -184,8 +194,11 @@ void TypographyManager::loadBundledFonts()
         return;
     bundledFamilies_.clear();
     bundledFamilies_.reserve(static_cast<qsizetype>(std::size(kBundledFonts)));
-    for (const auto &entry : kBundledFonts)
-        bundledFamilies_.push_back(QString::fromLatin1(entry.family));
+    for (const auto &entry : kBundledFonts) {
+        const QString name = QString::fromLatin1(entry.family);
+        if (!bundledFamilies_.contains(name, Qt::CaseInsensitive))
+            bundledFamilies_.push_back(name);
+    }
     bundledLoaded_ = true;
 }
 
@@ -193,22 +206,24 @@ void TypographyManager::ensureFamilyLoaded(const QString &family) const
 {
     if (family.isEmpty())
         return;
+    if (loadedBundledFamilies_.contains(family, Qt::CaseInsensitive))
+        return;
+    bool loadedAny = false;
     for (const auto &entry : kBundledFonts) {
         const QString name = QString::fromLatin1(entry.family);
         if (name.compare(family, Qt::CaseInsensitive) != 0)
             continue;
-        if (loadedBundledFamilies_.contains(name, Qt::CaseInsensitive))
-            return;
         const int id = QFontDatabase::addApplicationFont(QString::fromLatin1(entry.resourcePath));
         if (id >= 0) {
-            loadedBundledFamilies_.push_back(name);
+            loadedAny = true;
             for (const QString &fam : QFontDatabase::applicationFontFamilies(id)) {
                 if (!fam.isEmpty() && !loadedBundledFamilies_.contains(fam, Qt::CaseInsensitive))
                     loadedBundledFamilies_.push_back(fam);
             }
         }
-        return;
     }
+    if (loadedAny && !loadedBundledFamilies_.contains(family, Qt::CaseInsensitive))
+        loadedBundledFamilies_.push_back(family);
 }
 
 QString TypographyManager::userFontsDirectory() const

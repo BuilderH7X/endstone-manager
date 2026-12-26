@@ -298,7 +298,7 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     layout->addWidget(telemetryNotice_);
 
     // ------------------------------------------------------------------------
-    // 6 Interactive KPI Cards (Adaptive 6 / 3 / 2 columns)
+    // 5 Interactive KPI Cards (Adaptive 5 / 3 / 2 columns — Players has its own card)
     // ------------------------------------------------------------------------
     metricGridWrap_ = new QWidget(scrollContent_);
     metricGrid_ = new QGridLayout(metricGridWrap_);
@@ -309,23 +309,21 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
         const char *icon;
         QString title;
         QString detail;
-    } kpiDefs[6] = {
-        {"players", tr("Online players"), tr("Server capacity")},
+    } kpiDefs[5] = {
         {"performance", tr("TPS"), tr("20 TPS target")},
         {"clock", tr("MSPT"), tr("50 ms tick budget")},
         {"cpu", tr("CPU usage"), tr("Process CPU")},
         {"memory", tr("RAM usage"), tr("Resident memory")},
         {"clock", tr("Uptime"), tr("Since last start")},
     };
-    const std::function<void()> kpiClicks[6] = {
-        [this] { if (playersRequested) playersRequested(); },
+    const std::function<void()> kpiClicks[5] = {
         [this] { if (performanceRequested) performanceRequested(); },
         [this] { if (performanceRequested) performanceRequested(); },
         [this] { if (performanceRequested) performanceRequested(); },
         [this] { if (performanceRequested) performanceRequested(); },
         [this] { if (consoleRequested) consoleRequested(); },
     };
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 5; ++i) {
         auto *card = new DashboardKpiCard(QString::fromLatin1(kpiDefs[i].icon), kpiDefs[i].title, kpiDefs[i].detail, metricGridWrap_);
         card->setObjectName(QStringLiteral("dashboardKpi_%1").arg(i));
         card->setInteractive(true, kpiClicks[i]);
@@ -333,7 +331,7 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
         metricGrid_->addWidget(card, 0, i);
         metricGrid_->setColumnStretch(i, 1);
     }
-    kpiColumns_ = 6;
+    kpiColumns_ = 5;
     layout->addWidget(metricGridWrap_);
 
     // ------------------------------------------------------------------------
@@ -872,40 +870,40 @@ void Dashboard::updateMetrics()
         else if (*gameplay->tps < 18.0) tpsTone = NoticeTone::Warning;
         else tpsTone = NoticeTone::Accent;
     }
-    kpiCards_[1]->setTone(tpsTone);
-    kpiCards_[1]->setValue(gameplay ? reading(gameplay->tps, 2) : tr("N/A"),
+    kpiCards_[0]->setTone(tpsTone);
+    kpiCards_[0]->setValue(gameplay ? reading(gameplay->tps, 2) : tr("N/A"),
                            gameplay ? tr("Average %1 · Low %2 · Target 20 TPS").arg(reading(gameplay->averageTps, 2), reading(serverData->lowestTps, 2))
                                     : tr("TPS unavailable (requires connected Companion telemetry)"));
-    kpiCards_[1]->setDetail(gameplay ? tr("Avg %1 · Low %2").arg(reading(gameplay->averageTps, 1), reading(serverData->lowestTps, 1))
+    kpiCards_[0]->setDetail(gameplay ? tr("Avg %1 · Low %2").arg(reading(gameplay->averageTps, 1), reading(serverData->lowestTps, 1))
                                      : tr("20 TPS target"));
 
-    // MSPT KPI [2]
+    // MSPT KPI [1]
     NoticeTone msptTone = NoticeTone::Muted;
     if (gameplay && gameplay->mspt) {
         if (*gameplay->mspt > 50.0) msptTone = NoticeTone::Error;
         else if (*gameplay->mspt > 40.0) msptTone = NoticeTone::Warning;
         else msptTone = NoticeTone::Accent;
     }
-    kpiCards_[2]->setTone(msptTone);
-    kpiCards_[2]->setValue(gameplay && gameplay->mspt ? tr("%1 ms").arg(reading(gameplay->mspt, 2)) : tr("N/A"),
+    kpiCards_[1]->setTone(msptTone);
+    kpiCards_[1]->setValue(gameplay && gameplay->mspt ? tr("%1 ms").arg(reading(gameplay->mspt, 2)) : tr("N/A"),
                            gameplay ? tr("%1 of 50 ms tick budget").arg(formatPercent(gameplay->tickUsage))
                                     : tr("MSPT unavailable (requires connected Companion telemetry)"));
-    kpiCards_[2]->setDetail(gameplay ? tr("Peak %1 · 50 ms budget").arg(reading(serverData->peakMspt, 1))
+    kpiCards_[1]->setDetail(gameplay ? tr("Peak %1 · 50 ms budget").arg(reading(serverData->peakMspt, 1))
                                      : tr("50 ms tick budget"));
     if (gameplay && gameplay->mspt) {
         const QColor barCol = msptTone == NoticeTone::Error ? theme_.error
             : (msptTone == NoticeTone::Warning ? theme_.warning : (theme_.success.isValid() ? theme_.success : theme_.accent));
-        kpiCards_[2]->setProgress(*gameplay->mspt / 50.0, barCol);
+        kpiCards_[1]->setProgress(*gameplay->mspt / 50.0, barCol);
     } else {
-        kpiCards_[2]->setProgress(std::nullopt);
+        kpiCards_[1]->setProgress(std::nullopt);
     }
 
-    // Uptime KPI [5]
+    // Uptime KPI [4]
     const bool running = server_ && server_->running();
-    kpiCards_[5]->setTone(running ? NoticeTone::Info : NoticeTone::Muted);
-    kpiCards_[5]->setValue(server_ && server_->uptime() > 0 ? formatUptime(server_->uptime()) : tr("—"),
+    kpiCards_[4]->setTone(running ? NoticeTone::Info : NoticeTone::Muted);
+    kpiCards_[4]->setValue(server_ && server_->uptime() > 0 ? formatUptime(server_->uptime()) : tr("—"),
                            running ? tr("Current server session uptime") : tr("Server is not running"));
-    kpiCards_[5]->setDetail(running ? tr("Live session") : tr("Since last start"));
+    kpiCards_[4]->setDetail(running ? tr("Live session") : tr("Since last start"));
 
     // Header freshness badge
     const auto link = server_ ? server_->companion().status() : tr("Companion unavailable");
@@ -1107,45 +1105,7 @@ void Dashboard::setBackupReadiness(const QString &badgeText, NoticeTone tone, co
 
 void Dashboard::updatePlayerCount()
 {
-    if (!server_ || !server_->running()) {
-        kpiCards_[0]->setTone(NoticeTone::Muted);
-        kpiCards_[0]->setValue(tr("N/A"), tr("Player count unavailable"));
-        kpiCards_[0]->setDetail(tr("Server offline"));
-        return;
-    }
-    const auto &companion = server_->companion();
-    const bool companionFresh = companion.supports(QStringLiteral("telemetry")) && !companion.telemetryStale();
-    const auto count = companionFresh ? companion.onlinePlayers() : std::nullopt;
-    const auto *serverData = monitor_.data(server_->definition().id);
-    const bool gameplayStale = serverData && serverData->gameplaySession == server_->session()
-        && !serverData->gameplayHistory.empty()
-        && (monitor_.now() - serverData->gameplayHistory.back().monotonicMs >= 16000);
-    if (!count || gameplayStale) {
-        if (server_->bedrockQuery().latest()) {
-            const auto &query = *server_->bedrockQuery().latest();
-            const int online = qMax(0, query.online);
-            const int capacity = qMax(0, query.capacity);
-            kpiCards_[0]->setTone(online > 0 ? NoticeTone::Info : NoticeTone::Muted);
-            kpiCards_[0]->setValue(tr("%1 / %2").arg(online).arg(capacity),
-                                   tr("Local Bedrock %1 query · %2 ms round trip · reading expires after 6 s")
-                                       .arg(query.netherNet ? QStringLiteral("NetherNet") : QStringLiteral("RakNet"))
-                                       .arg(query.roundTripMs));
-            kpiCards_[0]->setDetail(tr("Local %1 query").arg(query.netherNet ? QStringLiteral("NetherNet") : QStringLiteral("RakNet")));
-        } else {
-            kpiCards_[0]->setTone(NoticeTone::Muted);
-            kpiCards_[0]->setValue(tr("N/A"), tr("Player count unavailable"));
-            kpiCards_[0]->setDetail(tr("Telemetry unavailable"));
-        }
-        return;
-    }
-    const int arrCount = static_cast<int>(companion.snapshot().value(QStringLiteral("players")).toArray().size());
-    const int reconciled = qMax(0, companion.supports(QStringLiteral("players")) && arrCount > *count ? arrCount : *count);
-    const auto maximum = companion.snapshot().value(QStringLiteral("capacity")).toInt(-1);
-    kpiCards_[0]->setTone(reconciled > 0 ? NoticeTone::Accent : NoticeTone::Muted);
-    kpiCards_[0]->setValue(maximum >= 0 && maximum <= 100000
-                               ? tr("%1 / %2").arg(reconciled).arg(maximum) : QString::number(reconciled),
-                           tr("Authenticated companion"));
-    kpiCards_[0]->setDetail(maximum >= 0 && maximum <= 100000 ? tr("Companion · max %1").arg(maximum) : tr("Authenticated companion"));
+    // Online players are shown in the dedicated Players Overview card on the Dashboard.
 }
 
 void Dashboard::updatePlayerRoster()
@@ -1204,27 +1164,27 @@ void Dashboard::updatePlayerRoster()
 
 void Dashboard::renderCounters(double cpu, double memory, double cpuFill, double memoryFill)
 {
-    kpiCards_[3]->setValue(formatPercent(displayed_[0] ? std::optional(cpu) : std::nullopt));
-    kpiCards_[4]->setValue(formatBytes(displayed_[1] ? std::optional(static_cast<quint64>(memory)) : std::nullopt));
+    kpiCards_[2]->setValue(formatPercent(displayed_[0] ? std::optional(cpu) : std::nullopt));
+    kpiCards_[3]->setValue(formatBytes(displayed_[1] ? std::optional(static_cast<quint64>(memory)) : std::nullopt));
     if (displayed_[0]) {
         const NoticeTone cpuTone = cpuFill >= 85.0 ? NoticeTone::Error : (cpuFill >= 65.0 ? NoticeTone::Warning : NoticeTone::Accent);
-        kpiCards_[3]->setTone(cpuTone);
+        kpiCards_[2]->setTone(cpuTone);
         const QColor fillCol = cpuTone == NoticeTone::Error ? theme_.error
-            : (cpuTone == NoticeTone::Warning ? theme_.warning : (theme_.graphPrimary.isValid() ? theme_.graphPrimary : theme_.accent));
-        kpiCards_[3]->setProgress(qBound(0.0, cpuFill, 100.0) / 100.0, fillCol);
+            : (cpuTone == NoticeTone::Warning ? theme_.warning : (theme_.success.isValid() ? theme_.success : theme_.accent));
+        kpiCards_[2]->setProgress(qBound(0.0, cpuFill, 100.0) / 100.0, fillCol);
     } else {
-        kpiCards_[3]->setTone(NoticeTone::Muted);
-        kpiCards_[3]->setProgress(std::nullopt);
+        kpiCards_[2]->setTone(NoticeTone::Muted);
+        kpiCards_[2]->setProgress(std::nullopt);
     }
     if (displayed_[3]) {
         const NoticeTone ramTone = memoryFill >= 85.0 ? NoticeTone::Error : (memoryFill >= 70.0 ? NoticeTone::Warning : NoticeTone::Info);
-        kpiCards_[4]->setTone(ramTone);
+        kpiCards_[3]->setTone(ramTone);
         const QColor fillCol = ramTone == NoticeTone::Error ? theme_.error
             : (ramTone == NoticeTone::Warning ? theme_.warning : (theme_.graphSecondary.isValid() ? theme_.graphSecondary : theme_.info));
-        kpiCards_[4]->setProgress(qBound(0.0, memoryFill, 100.0) / 100.0, fillCol);
+        kpiCards_[3]->setProgress(qBound(0.0, memoryFill, 100.0) / 100.0, fillCol);
     } else {
-        kpiCards_[4]->setTone(NoticeTone::Muted);
-        kpiCards_[4]->setProgress(std::nullopt);
+        kpiCards_[3]->setTone(NoticeTone::Muted);
+        kpiCards_[3]->setProgress(std::nullopt);
     }
 }
 
@@ -1298,10 +1258,10 @@ void Dashboard::updateResources(bool transition)
         ? tr("%1 · Sampled %2").arg(partial ? tr("Partial measurement") : tr("Monitoring active"),
                                      current->time.toString(QStringLiteral("HH:mm:ss")))
         : server_ && server_->running() ? tr("Waiting for measurements") : tr("No live samples"));
-    kpiCards_[3]->setToolTip(tr("%1. CPU time divided by measured elapsed time.%2")
+    kpiCards_[2]->setToolTip(tr("%1. CPU time divided by measured elapsed time.%2")
         .arg(prefs.coreCpu ? tr("Logical core equivalent") : tr("Share of total host capacity"),
              prefs.coreCpu ? QString{} : tr(" Divided across host logical processors.")));
-    kpiCards_[4]->setToolTip(prefs.privateMemory ? tr("Private committed virtual memory")
+    kpiCards_[3]->setToolTip(prefs.privateMemory ? tr("Private committed virtual memory")
         : tr("Sum of resident memory across managed processes. Shared pages may be counted more than once."));
 
     if (!details_ || details_->isHidden())
@@ -1432,10 +1392,10 @@ void Dashboard::exportResources()
 
 void Dashboard::relayoutResponsive(int viewportWidth)
 {
-    const int kpiCols = viewportWidth >= 1060 ? 6 : (viewportWidth >= 680 ? 3 : 2);
+    const int kpiCols = viewportWidth >= 980 ? 5 : (viewportWidth >= 680 ? 3 : 2);
     if (kpiCols != kpiColumns_) {
         kpiColumns_ = kpiCols;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < 5; ++i) {
             metricGrid_->removeWidget(kpiCards_[i]);
             metricGrid_->setColumnStretch(i, i < kpiCols ? 1 : 0);
             metricGrid_->addWidget(kpiCards_[i], i / kpiCols, i % kpiCols);

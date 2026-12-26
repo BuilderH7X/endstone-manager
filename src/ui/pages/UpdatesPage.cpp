@@ -161,7 +161,7 @@ UpdatesPage::UpdatesPage(ServerManager &servers, const Theme &theme, bool animat
     categoryCombo_->addItem(tr("Manager & Bridge"), 100);
     categoryCombo_->addItem(tr("Server Runtimes (BDS / Endstone / LeviLamina)"), 101);
     categoryCombo_->addItem(tr("Companion & Optimizer"), 102);
-    categoryCombo_->addItem(tr("Plugins & Add-ons"), 103);
+    categoryCombo_->addItem(tr("Plugins & Mods"), 103);
     categoryCombo_->addItem(tr("Bundled Extensions"), static_cast<int>(UpdateCategory::BundledExtension));
 
     downloadsBtn_ = new ActionButton(tr("Downloads…"), QStringLiteral("downloads"));

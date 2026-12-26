@@ -284,7 +284,7 @@ int runPhase25ModernizationStage2(const QStringList &arguments)
         const char *requiredObjects[] = {
             "dashboardHero", "dashboardCustomizeButton", "dashboardFreshnessBadge",
             "dashboardStatus", "startServer", "stopServer", "restartServer", "forceStopServer",
-            "dashboardKpi_0", "dashboardKpi_1", "dashboardKpi_2", "dashboardKpi_3", "dashboardKpi_4", "dashboardKpi_5",
+            "dashboardKpi_0", "dashboardKpi_1", "dashboardKpi_2", "dashboardKpi_3", "dashboardKpi_4",
             "dashboardQuickActions", "quickActionPlayers", "quickActionConsole",
             "quickActionConfig", "quickActionContent", "quickActionWorlds", "quickActionPerformance",
             "dashboardMetric", "dashboardRange", "dashboardGameplayReadings",

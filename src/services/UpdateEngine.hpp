@@ -98,6 +98,7 @@ struct UpstreamSnapshot {
     SourceFetchState bdsState;
     SourceFetchState leviLaminaState;
     SourceFetchState optimizerState;
+    QHash<QString, UpstreamRuntimeRelease> pluginReleases;
     QDateTime lastCompletedCheck;
 };
 
@@ -213,7 +214,7 @@ public:
     void setHttpTransport(net::AsyncHttpTransport transport);
     const UpstreamSnapshot &snapshot() const { return snapshot_; }
     bool busy() const { return pendingRequests_ > 0; }
-    int totalSources() const { return 6; }
+    int totalSources() const { return 8; }
     int completedSources() const { return completedSources_; }
 
     bool loadCache();

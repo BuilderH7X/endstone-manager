@@ -189,8 +189,8 @@ int runPhase24ModernizationStage1(const QStringList &arguments)
     // 2. Typography & bundled fonts + fallback + multilingual rendering
     auto &typo = TypographyManager::instance();
     const QStringList families = QFontDatabase::families();
-    if (!families.contains(QStringLiteral("Inter"), Qt::CaseInsensitive))
-        return failModStage1(QStringLiteral("Bundled font 'Inter' is not registered."));
+    if (!families.contains(QStringLiteral("Poppins"), Qt::CaseInsensitive))
+        return failModStage1(QStringLiteral("Bundled font 'Poppins' is not registered."));
     if (!families.contains(QStringLiteral("JetBrains Mono"), Qt::CaseInsensitive))
         return failModStage1(QStringLiteral("Bundled font 'JetBrains Mono' is not registered."));
 
@@ -207,8 +207,8 @@ int runPhase24ModernizationStage1(const QStringList &arguments)
     TypographyPreferences missingPref = typo.preferences();
     missingPref.appFamily = QStringLiteral("__NonExistentFont_Stage1_Check__");
     const QFont fallbackFont = typo.effectiveAppFont(missingPref);
-    if (fallbackFont.family().compare(QStringLiteral("Inter"), Qt::CaseInsensitive) != 0)
-        return failModStage1(QStringLiteral("Missing font did not fall back to Inter (got %1).").arg(fallbackFont.family()));
+    if (fallbackFont.family().compare(QStringLiteral("Poppins"), Qt::CaseInsensitive) != 0)
+        return failModStage1(QStringLiteral("Missing font did not fall back to Poppins (got %1).").arg(fallbackFont.family()));
 
     const QString samples[] = {
         QStringLiteral("Endstone Manager · 1234567890 · TPS 20.0 · 99.4%"),

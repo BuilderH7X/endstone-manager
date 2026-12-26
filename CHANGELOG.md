@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.0 — More Simpler, More Better!
+
+- **Simpler Navigation & Cleaner UI:** Removed the duplicate Online Players KPI card on Dashboard (5 KPI cards now), removed the Benchmarks tab, moved Configuration → Performance into a clean **Server Tuning** tab inside Performance, simplified Worlds to 5 core buttons (`World Options`, `Manage World Pack`, `Use Backup`, `Export World`, `More Actions…`), simplified Backups, Scheduler, Optimizer Center (secondary actions tucked into `More ▾`), and General Settings.
+- **Network Doctor Domain Name:** Replaced DuckDNS and removed DuckDNS auth tokens in favor of a simple **Domain Name** check.
+- **Companion Card & GitHub Mod Icons:** Added **Turn On/Off**, **Settings…**, and **Retry** directly on the Manager Companion card inside **Content → Plugins & Mods**, and loaded smooth rounded GitHub avatars for plugin/mod cards.
+- **Poppins Font, Animated Checkmarks & Visual Fixes:** Bundled **Poppins** (Regular & Bold, SIL OFL 1.1) as the new default app font, replaced plain filled checkboxes with smooth animated checkmark boxes, fixed slider radial glow overlap, fixed the stray green line and purple progress bar on the CPU Dashboard card, and tuned Notification Center's smooth closing slide+fade animation.
+- **Reliability & Updates:** Extended Companion & Optimizer IPC liveness/reconnect tolerance (`30 s` timeout, `30` retries), fixed **Endstone Optimizer** appearing twice in Updates, removed add-on update checks, added GitHub release update checks for installed plugins/mods (including **EndWeave** & **EndKeep**), showed stored backups directly inside **Recovery**, and recognized **EndKeep** backups (`Made with EndKeep`).
+
+[v1.10.0 Release Notes](docs/release-notes.md)
+
 ## 1.9.2 — Faster World Preparation & Endstone Optimizer v1.2.1
 
 - **World Preparation Speed Presets & Faster Defaults:** Replaced the slow legacy defaults (`4×4` cells, `margin 2`, `2` slots, `2 s` settle, `128 MiB` budget) with a **Speed** preset selector defaulting to **Balanced (Recommended — 8×8 cells, 8 slots, 0 s settle, 4,096 MiB budget)** plus **Fast / Maintenance (Max Speed — 10×10 cells, 10 slots, 0 s settle)**, **Gentle (Low Impact)**, and **Custom**. Eliminates the ~10–15 chunks/s artificial ceiling for **~10×–30× faster** real-world pregeneration.

@@ -51,7 +51,7 @@ NetworkDoctorDialog::NetworkDoctorDialog(ServerManager &manager,
     outer->setSpacing(10);
 
     header_ = new PageHeader(tr("Network Doctor"),
-        tr("Diagnose local interfaces, UDP ports, Windows/Linux firewalls, NetherNet server-public-ip, NAT/CGNAT and DDNS readiness."));
+        tr("Diagnose local interfaces, UDP ports, Windows/Linux firewalls, NetherNet server-public-ip, NAT/CGNAT and Domain Name readiness."));
     header_->setContextBadge(server_.name.isEmpty() ? tr("Setup draft") : server_.name, NoticeTone::Accent);
     copyReportBtn_ = new ActionButton(tr("Copy summary"), "files");
     copyReportBtn_->setObjectName("networkDoctorCopySummary");
@@ -123,65 +123,35 @@ NetworkDoctorDialog::NetworkDoctorDialog(ServerManager &manager,
     wanIpEdit_->setPlaceholderText(tr("Optional router WAN IP (to detect CGNAT / double NAT)"));
     form->addRow(tr("Router WAN IP"), wanIpEdit_);
 
+    auto *domainRow = new QHBoxLayout;
     ddnsHostEdit_ = new QLineEdit(ddns_.hostname);
     ddnsHostEdit_->setObjectName("networkDoctorDdnsHost");
-    ddnsHostEdit_->setPlaceholderText(tr("Optional DuckDNS / DDNS hostname (e.g. yourname.duckdns.org)"));
-    form->addRow(tr("DDNS hostname"), ddnsHostEdit_);
+    ddnsHostEdit_->setPlaceholderText(tr("Optional Domain Name (e.g. play.example.com)"));
+    saveDdnsBtn_ = new ActionButton(tr("Save domain"), "configuration");
+    domainRow->addWidget(ddnsHostEdit_, 1);
+    domainRow->addWidget(saveDdnsBtn_);
+    form->addRow(tr("Domain Name"), domainRow);
 
-    auto *ddnsAuthRow = new QHBoxLayout;
-    ddnsTokenEdit_ = new QLineEdit(ddnsToken_);
-    ddnsTokenEdit_->setObjectName("networkDoctorDdnsToken");
-    ddnsTokenEdit_->setEchoMode(QLineEdit::Password);
-    ddnsTokenEdit_->setPlaceholderText(tr("Optional DuckDNS token (stored locally with DPAPI / 0600, never logged)"));
-    ddnsMonitorCheck_ = new QCheckBox(tr("Watch IP changes"));
-    ddnsMonitorCheck_->setChecked(ddns_.monitorChanges);
-    saveDdnsBtn_ = new ActionButton(tr("Save DDNS"), "configuration");
-    updateDuckBtn_ = new ActionButton(tr("Update DuckDNS"), "restart");
-    ddnsAuthRow->addWidget(ddnsTokenEdit_, 1);
-    ddnsAuthRow->addWidget(ddnsMonitorCheck_);
-    ddnsAuthRow->addWidget(saveDdnsBtn_);
-    ddnsAuthRow->addWidget(updateDuckBtn_);
-    form->addRow(tr("DuckDNS auth"), ddnsAuthRow);
-
-    ddnsStatusLabel_ = label(ddns_.lastUpdated.isValid()
-        ? tr("Last DuckDNS update: %1 (%2)").arg(ddns_.lastUpdated.toString(Qt::ISODate), ddns_.lastIp)
-        : tr("DDNS tokens stay encrypted/local and are redacted from diagnostic logs."), "caption");
+    ddnsStatusLabel_ = label(ddns_.hostname.isEmpty()
+        ? tr("Enter your domain name to verify DNS resolution against your public IP.")
+        : tr("Saved domain: %1").arg(ddns_.hostname), "caption");
     ddnsStatusLabel_->setWordWrap(true);
     form->addRow(QString{}, ddnsStatusLabel_);
 
     connect(saveDdnsBtn_, &QPushButton::clicked, this, [this] {
+        ddns_.provider = QStringLiteral("generic");
         ddns_.hostname = ddnsHostEdit_->text().trimmed();
         ddns_.enabled = !ddns_.hostname.isEmpty();
-        ddns_.monitorChanges = ddnsMonitorCheck_->isChecked();
-        ddnsToken_ = ddnsTokenEdit_->text().trimmed();
+        ddns_.monitorChanges = false;
         if (server_.id.isEmpty()) {
-            ddnsStatusLabel_->setText(tr("DDNS settings will be stored after the server is registered."));
+            ddnsStatusLabel_->setText(tr("Domain Name will be stored after the server is registered."));
             return;
         }
-        const QString err = network::saveDdnsConfig(server_.id, ddns_, ddnsToken_);
-        ddnsStatusLabel_->setText(err.isEmpty() ? tr("Saved local DDNS configuration securely.") : err);
+        const QString err = network::saveDdnsConfig(server_.id, ddns_, QString{});
+        ddnsStatusLabel_->setText(err.isEmpty()
+            ? (ddns_.hostname.isEmpty() ? tr("Cleared saved Domain Name.") : tr("Saved Domain Name: %1").arg(ddns_.hostname))
+            : err);
         runDiagnosticsNow(false, true);
-    });
-
-    connect(updateDuckBtn_, &QPushButton::clicked, this, [this] {
-        updateDuckBtn_->setEnabled(false);
-        const QString host = ddnsHostEdit_->text().trimmed();
-        const QString tok = ddnsTokenEdit_->text().trimmed();
-        const QString ipOverride = publicIpEdit_->text().trimmed();
-        network::updateDuckDnsAsync(host, tok, ipOverride, this, [this, host, tok, ipOverride](bool ok, const QString &msg) {
-            updateDuckBtn_->setEnabled(true);
-            ddnsStatusLabel_->setText(msg);
-            if (ok) {
-                ddns_.hostname = host;
-                ddns_.enabled = true;
-                ddns_.lastUpdated = QDateTime::currentDateTimeUtc();
-                if (!ipOverride.isEmpty()) ddns_.lastIp = ipOverride;
-                ddnsToken_ = tok;
-                if (!server_.id.isEmpty())
-                    network::saveDdnsConfig(server_.id, ddns_, ddnsToken_);
-                runDiagnosticsNow(false, true);
-            }
-        });
     });
 
     cLay->insertLayout(2, form);
@@ -249,7 +219,7 @@ NetworkDoctorDialog::NetworkDoctorDialog(ServerManager &manager,
     // Expandable troubleshooting guide
     troubleshootSection_ = new ExpandableSection(tr("Minecraft Bedrock connection troubleshooting guide"), false);
     troubleshootSection_->bodyLayout()->addWidget(label(
-        tr("1. Localhost works but external internet fails (NetherNet): Verify transport=nethernet and set server-public-ip to your literal IPv4 address (leave server-ip blank). Never place a DuckDNS domain inside server-public-ip.\n"
+        tr("1. Localhost works but external internet fails (NetherNet): Verify transport=nethernet and set server-public-ip to your literal IPv4 address (leave server-ip blank). Never place a domain name inside server-public-ip.\n"
            "2. Router & CGNAT: A passing TCP test or DNS lookup never proves UDP reachability. Forward UDP ports 19132/19133 to this PC's LAN IP, and verify router WAN matches your public IP.\n"
            "3. Xbox Live errors: Never disable online-mode to bypass a firewall or NAT issue — keep online-mode=true and sign in with distinct Microsoft accounts per client."),
         "caption"));
@@ -267,7 +237,7 @@ NetworkDoctorDialog::NetworkDoctorDialog(ServerManager &manager,
     controlsCard->setAppearance(theme_);
     firewallCard_->setAppearance(theme_);
     troubleshootSection_->setAppearance(theme_);
-    for (auto *btn : {copyReportBtn_, detectIpBtn_, saveDdnsBtn_, updateDuckBtn_, runCheckBtn_,
+    for (auto *btn : {copyReportBtn_, detectIpBtn_, saveDdnsBtn_, runCheckBtn_,
                       applyNetherNetBtn_, firewallBtn_, removeFirewallBtn_}) {
         if (btn) btn->setAppearance(theme_, animated_);
     }
@@ -324,7 +294,7 @@ void NetworkDoctorDialog::populateReport()
     } else if (warns > 0) {
         summaryNotice_->setNotice(NoticeTone::Warning,
             tr("Setup mostly ready · %1 warning(s)").arg(warns),
-            tr("Check any NAT, DDNS or port warnings below."));
+            tr("Check any NAT, Domain Name or port warnings below."));
     } else {
         summaryNotice_->setNotice(NoticeTone::Accent,
             tr("Local network configuration checks passed"),

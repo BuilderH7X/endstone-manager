@@ -143,6 +143,7 @@ void ContentWorkspace::ensureSection(const QString &id)
         plugins_->openPerformance = [this] { if (openPerformance) openPerformance(); };
         plugins_->openOptimization = [this] { if (openOptimization) openOptimization(); };
         plugins_->retryCompanion = [this] { if (retryCompanion) retryCompanion(); };
+        plugins_->openCompanionSettings = [this] { if (openCompanionSettings) openCompanionSettings(); };
         plugins_->openImport = [this] { openSection("import"); };
         plugins_->editPluginConfig = [this] { if (editPluginConfig) editPluginConfig(); };
         plugins_->notify = [this](const QString &text) { if (notify) notify(text); };

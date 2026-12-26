@@ -102,7 +102,7 @@ private:
     QLabel *status_ = nullptr;
     StatusDot *dot_ = nullptr;
 
-    std::array<DashboardKpiCard *, 6> kpiCards_{};
+    std::array<DashboardKpiCard *, 5> kpiCards_{};
     QGridLayout *metricGrid_ = nullptr, *overviewGrid_ = nullptr;
     QGridLayout *serverLayout_ = nullptr, *perfHeadLayout_ = nullptr;
     QGridLayout *quickGrid_ = nullptr, *consoleHeadGrid_ = nullptr;

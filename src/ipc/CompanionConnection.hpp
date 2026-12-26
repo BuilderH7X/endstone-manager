@@ -88,7 +88,7 @@ private:
     int negotiatedVersion_ = bridge::version;
     int backoff_ = 250, heartbeat_ = 2500, maxBackoff_ = 8000, requestedInterval_ = 1000;
     int reconnectAttempts_ = 0;
-    static constexpr int kMaxInitialAttempts = 24;
-    static constexpr int kMaxReconnectAttempts = 8;
+    static constexpr int kMaxInitialAttempts = 30;
+    static constexpr int kMaxReconnectAttempts = 30;
     bool active_ = false, sentProof_ = false, telemetryStale_ = false, everConnected_ = false, gaveUp_ = false;
 };

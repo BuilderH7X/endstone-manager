@@ -199,7 +199,7 @@ ConfigurationWorkspace::ConfigurationWorkspace(ServerManager &manager, QWidget *
     layout->setSpacing(10);
 
     header_ = new PageHeader(tr("Configuration"),
-        tr("Edit server identity, gameplay mechanics, network & NetherNet settings, performance presets, game rules and raw properties."));
+        tr("Edit server identity, gameplay mechanics, network & NetherNet settings, game rules and raw properties."));
     openFolderButton_ = new ActionButton(tr("Open folder"), "files");
     openFolderButton_->setObjectName("configOpenFolderButton");
     connect(openFolderButton_, &QPushButton::clicked, this, [this] {
@@ -234,7 +234,6 @@ ConfigurationWorkspace::ConfigurationWorkspace(ServerManager &manager, QWidget *
     tabs_->addTab("general", tr("General"), "configuration", tr("Server identity, active world, difficulty and player capacity"));
     tabs_->addTab("gameplay", tr("Gameplay"), "worlds", tr("Cheats, simulation distances and player mechanics"));
     tabs_->addTab("network", tr("Network"), "servers", tr("UDP ports, Xbox Live auth, LAN and NetherNet settings"));
-    tabs_->addTab("performance", tr("Performance"), "performance", tr("Presets, worker threads, packet compression and logs"));
     tabs_->addTab("gamerules", tr("Game Rules"), "gamerules", tr("Live Bedrock Edition game rules for running Endstone servers"));
     tabs_->addTab("advanced", tr("Advanced"), "files", tr("Synchronized raw server.properties editor and plugin configs"));
     tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
@@ -898,13 +897,13 @@ void ConfigurationWorkspace::ensureSection(const QString &id)
 
 void ConfigurationWorkspace::switchTab(const QString &id)
 {
-    ensureSection(id);
+    const QString targetId = (id == QLatin1String("performance")) ? QStringLiteral("general") : id;
+    ensureSection(targetId);
     QWidget *target = generalScroll_;
-    if (id == QLatin1String("gameplay") && gameplayScroll_) target = gameplayScroll_;
-    else if (id == QLatin1String("network") && networkScroll_) target = networkScroll_;
-    else if (id == QLatin1String("performance") && performanceScroll_) target = performanceScroll_;
-    else if (id == QLatin1String("gamerules") && gamerules_) target = gamerules_;
-    else if (id == QLatin1String("advanced") && advancedHost_) target = advancedHost_;
+    if (targetId == QLatin1String("gameplay") && gameplayScroll_) target = gameplayScroll_;
+    else if (targetId == QLatin1String("network") && networkScroll_) target = networkScroll_;
+    else if (targetId == QLatin1String("gamerules") && gamerules_) target = gamerules_;
+    else if (targetId == QLatin1String("advanced") && advancedHost_) target = advancedHost_;
     if (target)
         PageTransition::transitionTo(stack_, target, animated_, MotionController::Scope::PageTransition,
                                      design::motion::workspaceTab().distancePx);
@@ -1171,7 +1170,7 @@ void ConfigurationWorkspace::navigateToSetting(const QString &key)
         QString tab = QStringLiteral("general");
         if (spec.category == content::PropertyCategory::Gameplay) tab = QStringLiteral("gameplay");
         else if (spec.category == content::PropertyCategory::Network) tab = QStringLiteral("network");
-        else if (spec.category == content::PropertyCategory::Performance) tab = QStringLiteral("performance");
+        else if (spec.category == content::PropertyCategory::Performance) tab = QStringLiteral("general");
         openSection(tab);
         if (bindings_.contains(key)) {
             const auto &b = bindings_.value(key);

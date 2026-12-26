@@ -1,19 +1,22 @@
-#include "ui/components/ControlFeedback.hpp"
+﻿#include "ui/components/ControlFeedback.hpp"
 
 #include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
 #include "ui/themes/DesignTokens.hpp"
 
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QEvent>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPointer>
 #include <QProgressBar>
 #include <QRadialGradient>
 #include <QSlider>
 #include <QStyle>
+#include <QStyleOptionButton>
 #include <QStyleOptionViewItem>
 #include <QTableView>
 #include <QTableWidget>
@@ -140,8 +143,8 @@ public:
             slider_->setAttribute(Qt::WA_Hover, true);
             slider_->setMouseTracking(true);
             slider_->setCursor(Qt::PointingHandCursor);
-            if (slider_->minimumHeight() < 32)
-                slider_->setMinimumHeight(32);
+            if (slider_->minimumHeight() < 34)
+                slider_->setMinimumHeight(34);
             visualRatio_ = targetRatio();
             slider_->installEventFilter(this);
             connect(slider_, &QSlider::valueChanged, this, [this] { onValueChanged(); });
@@ -225,7 +228,7 @@ private:
 
     QRectF trackRect() const
     {
-        constexpr qreal padX = 16.0;
+        constexpr qreal padX = 18.0;
         constexpr qreal trackH = 8.0;
         const qreal w = std::max<qreal>(8.0, slider_->width() - padX * 2.0);
         return QRectF(padX, (slider_->height() - trackH) * 0.5, w, trackH);
@@ -334,16 +337,17 @@ private:
             p.drawRoundedRect(fillRect, radius, radius);
         }
 
-        // Thumb scale: 1.0x idle -> 1.18x hover -> 1.28x active press
-        const double scale = 1.0 + 0.18 * hover_ + 0.10 * press_;
-        const qreal thumbR = 9.0 * scale;
+        // Thumb scale: 1.0x idle -> 1.14x hover -> 1.22x active press
+        const double scale = 1.0 + 0.14 * hover_ + 0.08 * press_;
+        const qreal thumbR = 7.5 * scale;
 
-        // Soft diffused radial accent glow halo around the thumb
+        // Soft diffused radial accent glow halo clamped cleanly inside widget bounds (no overlap).
         if (enabled) {
-            const qreal glowR = thumbR + 7.5 + 3.0 * hover_ + 2.5 * press_;
+            const qreal maxR = std::max(thumbR, std::min(thumbY, slider_->height() - thumbY) - 0.5);
+            const qreal glowR = std::min(thumbR + 5.0 + 2.0 * hover_ + 1.5 * press_, maxR);
             QRadialGradient rg(QPointF(thumbX, thumbY), glowR);
             QColor inner = accent;
-            inner.setAlphaF(static_cast<float>(0.36 + 0.24 * hover_ + 0.20 * press_));
+            inner.setAlphaF(static_cast<float>(0.32 + 0.20 * hover_ + 0.16 * press_));
             QColor outer = accent;
             outer.setAlphaF(0.0f);
             rg.setColorAt(0.0, inner);
@@ -373,6 +377,177 @@ private:
     double hover_ = 0.0;
     double press_ = 0.0;
     bool dragging_ = false;
+};
+
+class AnimatedCheckBoxFilter final : public QObject {
+public:
+    AnimatedCheckBoxFilter(QCheckBox *box, const Theme &theme)
+        : QObject(box), box_(box), theme_(theme)
+    {
+        if (box_) {
+            box_->setAttribute(Qt::WA_Hover, true);
+            box_->setCursor(Qt::PointingHandCursor);
+            checkProgress_ = box_->isChecked() ? 1.0 : 0.0;
+            box_->installEventFilter(this);
+            connect(box_, &QCheckBox::toggled, this, [this](bool on) { animateCheck(on ? 1.0 : 0.0); });
+        }
+    }
+
+    void setTheme(const Theme &theme)
+    {
+        theme_ = theme;
+        if (box_)
+            box_->update();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched != box_ || !box_)
+            return false;
+        switch (event->type()) {
+        case QEvent::Paint:
+            paintCheckBox();
+            return true;
+        case QEvent::Enter:
+        case QEvent::HoverEnter:
+            animateHover(1.0);
+            break;
+        case QEvent::Leave:
+        case QEvent::HoverLeave:
+            animateHover(0.0);
+            break;
+        case QEvent::Hide:
+            AnimationEngine::instance().stopForTarget(this);
+            hover_ = 0.0;
+            checkProgress_ = box_->isChecked() ? 1.0 : 0.0;
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    void animateCheck(double target)
+    {
+        if (!box_ || !box_->isVisible()
+            || !MotionController::instance().shouldAnimateWidget(box_, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().cancel(this, QStringLiteral("cbCheck"));
+            checkProgress_ = target;
+            if (box_) box_->update();
+            return;
+        }
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("cbCheck"), checkProgress_, target,
+            MotionController::Scope::MicroInteraction, 180,
+            [this](double v) {
+                checkProgress_ = v;
+                if (box_) box_->update();
+            });
+    }
+
+    void animateHover(double target)
+    {
+        if (!box_ || !box_->isVisible()
+            || !MotionController::instance().shouldAnimateWidget(box_, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().cancel(this, QStringLiteral("cbHover"));
+            hover_ = target;
+            if (box_) box_->update();
+            return;
+        }
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("cbHover"), hover_, target,
+            MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+            [this](double v) {
+                hover_ = v;
+                if (box_) box_->update();
+            });
+    }
+
+    void paintCheckBox()
+    {
+        QStyleOptionButton opt;
+        opt.initFrom(box_);
+        opt.text = box_->text();
+        opt.state |= box_->isChecked() ? QStyle::State_On : QStyle::State_Off;
+
+        QPainter p(box_);
+        p.setRenderHint(QPainter::Antialiasing, true);
+
+        const bool enabled = box_->isEnabled();
+        const bool rtl = box_->layoutDirection() == Qt::RightToLeft;
+        const qreal indSize = 18.0;
+        const qreal indY = (box_->height() - indSize) * 0.5;
+        const qreal indX = rtl ? (box_->width() - indSize - 1.0) : 1.0;
+        const QRectF ind(indX, indY, indSize, indSize);
+
+        const QColor accent = theme_.accent.isValid() ? theme_.accent : QColor(QStringLiteral("#8B5CF6"));
+        const QColor baseFill = theme_.inset.isValid() ? theme_.inset : theme_.card;
+        const QColor offFill = AnimationEngine::lerpColor(baseFill, theme_.hover, hover_ * 0.65);
+        const QColor fill = enabled
+            ? AnimationEngine::lerpColor(offFill, accent, checkProgress_)
+            : (theme_.disabled.isValid() ? theme_.disabled : theme_.muted);
+        const QColor borderBase = AnimationEngine::lerpColor(theme_.border, accent, hover_ * 0.65);
+        const QColor border = box_->hasFocus()
+            ? (theme_.focus.isValid() ? theme_.focus : accent)
+            : (enabled ? AnimationEngine::lerpColor(borderBase, accent, checkProgress_) : theme_.border);
+
+        if (enabled && hover_ > 0.04 && checkProgress_ > 0.05) {
+            QColor halo = accent;
+            halo.setAlphaF(static_cast<float>(0.22 * hover_ * checkProgress_));
+            p.setPen(Qt::NoPen);
+            p.setBrush(halo);
+            p.drawRoundedRect(ind.adjusted(-2.5, -2.5, 2.5, 2.5), 7.0, 7.0);
+        }
+
+        p.setBrush(fill);
+        p.setPen(QPen(border, box_->hasFocus() ? 1.8 : 1.2));
+        p.drawRoundedRect(ind, 5.0, 5.0);
+
+        // Animated progressive checkmark stroke (never just a filled square!)
+        if (checkProgress_ > 0.02) {
+            const QPointF p0(ind.left() + ind.width() * 0.24, ind.top() + ind.height() * 0.52);
+            const QPointF p1(ind.left() + ind.width() * 0.43, ind.top() + ind.height() * 0.72);
+            const QPointF p2(ind.left() + ind.width() * 0.77, ind.top() + ind.height() * 0.30);
+
+            QPainterPath path;
+            path.moveTo(p0);
+            if (checkProgress_ <= 0.45) {
+                const double t = checkProgress_ / 0.45;
+                path.lineTo(p0 + (p1 - p0) * t);
+            } else {
+                const double t = std::clamp((checkProgress_ - 0.45) / 0.55, 0.0, 1.0);
+                path.lineTo(p1);
+                path.lineTo(p1 + (p2 - p1) * t);
+            }
+
+            const QColor checkColor = enabled
+                ? (theme_.onAccent.isValid() ? theme_.onAccent : design::readableTextOn(accent))
+                : theme_.text;
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(checkColor, 2.1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPath(path);
+        }
+
+        // Draw label text cleanly beside the indicator
+        if (!box_->text().isEmpty()) {
+            const int gap = 8;
+            const QRect textRect = rtl
+                ? QRect(0, 0, qMax(0, static_cast<int>(indX) - gap), box_->height())
+                : QRect(static_cast<int>(indX + indSize) + gap, 0,
+                        qMax(0, box_->width() - static_cast<int>(indX + indSize) - gap), box_->height());
+            p.setFont(box_->font());
+            p.setPen(enabled ? theme_.text : (theme_.disabled.isValid() ? theme_.disabled : theme_.muted));
+            p.drawText(textRect, Qt::AlignVCenter | (rtl ? Qt::AlignRight : Qt::AlignLeft) | Qt::TextShowMnemonic,
+                       box_->text());
+        }
+    }
+
+    QPointer<QCheckBox> box_;
+    Theme theme_ = Theme::make(false);
+    double checkProgress_ = 0.0;
+    double hover_ = 0.0;
 };
 
 } // namespace
@@ -474,6 +649,18 @@ void enhanceTree(QWidget *root, const Theme &theme)
     for (auto *slider : sliders) {
         if (slider && slider->orientation() == Qt::Horizontal)
             attachLeviSlider(slider, theme);
+    }
+    const auto boxes = root->findChildren<QCheckBox *>();
+    for (auto *box : boxes) {
+        if (!box)
+            continue;
+        if (auto *existing = static_cast<AnimatedCheckBoxFilter *>(
+                box->findChild<QObject *>(QStringLiteral("emAnimatedCheckBox"), Qt::FindDirectChildrenOnly))) {
+            existing->setTheme(theme);
+        } else {
+            auto *filter = new AnimatedCheckBoxFilter(box, theme);
+            filter->setObjectName(QStringLiteral("emAnimatedCheckBox"));
+        }
     }
 }
 

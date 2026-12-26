@@ -59,15 +59,12 @@ private:
     QLineEdit *publicIpEdit_ = nullptr;
     QLineEdit *wanIpEdit_ = nullptr;
     QLineEdit *ddnsHostEdit_ = nullptr;
-    QLineEdit *ddnsTokenEdit_ = nullptr;
-    QCheckBox *ddnsMonitorCheck_ = nullptr;
     QLabel *ddnsStatusLabel_ = nullptr;
     QTableWidget *checksTable_ = nullptr;
     ActionButton *runCheckBtn_ = nullptr;
     ActionButton *detectIpBtn_ = nullptr;
     ActionButton *applyNetherNetBtn_ = nullptr;
     ActionButton *saveDdnsBtn_ = nullptr;
-    ActionButton *updateDuckBtn_ = nullptr;
     ActionButton *firewallBtn_ = nullptr;
     ActionButton *removeFirewallBtn_ = nullptr;
     ActionButton *copyReportBtn_ = nullptr;

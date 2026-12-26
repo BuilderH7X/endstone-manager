@@ -196,10 +196,10 @@ QList<UpdateEntry> inspectServerUpdates(
         opt.itemName = QStringLiteral("Endstone Optimizer");
         const bool present = optimizerBinaryPresent(server);
         const bool optCompat = optimizerRuntimeSupported(server);
-        opt.installedVersion = present ? (optCompat ? QStringLiteral("1.1.0") : trU("Installed")) : trU("Not installed");
-        opt.latestVerifiedVersion = QStringLiteral("1.1.0");
-        opt.latestCompatibleVersion = optCompat ? QStringLiteral("1.1.0") : QString{};
-        opt.availableVersion = QStringLiteral("v1.1.0");
+        opt.installedVersion = present ? (optCompat ? QStringLiteral("1.2.1") : trU("Installed")) : trU("Not installed");
+        opt.latestVerifiedVersion = QStringLiteral("1.2.1");
+        opt.latestCompatibleVersion = optCompat ? QStringLiteral("1.2.1") : QString{};
+        opt.availableVersion = QStringLiteral("v1.2.1");
         opt.updateAvailable = !present && optCompat;
         opt.status = present ? (optCompat ? UpdateStatus::UpToDate : UpdateStatus::VersionUnknown) : UpdateStatus::NotInstalled;
         opt.compatibility = optimizerRuntimeSupported(server)
@@ -228,43 +228,32 @@ QList<UpdateEntry> inspectServerUpdates(
         out.append(e);
     }
 
-    // 7. Installed Plugins / Mods
+    // 7. Installed Plugins / Mods (skip Companion & Optimizer to prevent duplicates; skip add-ons)
     const auto plugins = content::installedPlugins(server, {});
     for (const auto &p : plugins) {
+        const QString lowerName = p.name.toLower();
+        const QString lowerPath = p.path.toLower();
+        if (p.protectedPlugin
+            || lowerName.contains(QStringLiteral("endstone optimizer"))
+            || lowerName == QStringLiteral("optimizer")
+            || lowerPath.contains(QStringLiteral("endstone_optimizer"))) {
+            continue;
+        }
         UpdateEntry e;
         e.category = UpdateCategory::Plugin;
         e.categoryLabel = updateCategoryLabel(e.category);
         e.itemName = p.name;
         e.installedVersion = p.version.isEmpty() ? trU("Unknown") : p.version;
-        e.availableVersion = p.source.isEmpty() ? trU("Manual check") : trU("Local content");
+        e.availableVersion = p.source.isEmpty() ? trU("Check GitHub") : trU("Local content");
         e.status = UpdateStatus::VersionUnknown;
         e.compatibility = p.error.isEmpty() ? p.compatibility : p.error;
         e.changelogSummary = p.description.left(120);
         e.dependencies = p.requiresPlugins;
         e.downloadBytes = p.size;
+        e.releaseUrl = p.source;
         e.serverId = server.id;
         e.serverName = server.name;
         out.append(e);
-    }
-
-    // 8. Local content provenance receipts / Add-ons
-    if (!server.directory.isEmpty()) {
-        const auto receipts = content::loadProvenanceReceipts(server.directory);
-        for (const auto &r : receipts) {
-            UpdateEntry e;
-            e.category = UpdateCategory::MarketplaceAddon;
-            e.categoryLabel = updateCategoryLabel(e.category);
-            e.itemName = r.title.isEmpty() ? r.manifestUuid : r.title;
-            e.installedVersion = r.version.isEmpty() ? trU("Installed") : r.version;
-            e.availableVersion = trU("Manual check");
-            e.status = UpdateStatus::VersionUnknown;
-            e.compatibility = r.providerKey;
-            e.changelogSummary = trU("Receipt SHA-256 verified (%1)").arg(QString::fromLatin1(r.installedSha256.left(12)));
-            e.checksumAvailable = !r.installedSha256.isEmpty();
-            e.serverId = server.id;
-            e.serverName = server.name;
-            out.append(e);
-        }
     }
 
     // 9. Bundled Extensions

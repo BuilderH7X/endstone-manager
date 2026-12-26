@@ -213,8 +213,8 @@ int runPhase12Configuration()
     if (workspace.draftPropertyForTesting(QStringLiteral("server-name")) != QStringLiteral("UnsavedUserDraft"))
         return failConfig("External file modification overwrote unsaved draft.");
 
-    // Verify all 6 sections instantiate cleanly
-    for (const auto &sec : {"general", "gameplay", "network", "performance", "gamerules", "advanced"}) {
+    // Verify all 5 sections instantiate cleanly (performance moved to PerformanceWorkspace -> tuning)
+    for (const auto &sec : {"general", "gameplay", "network", "gamerules", "advanced"}) {
         workspace.openSection(QString::fromLatin1(sec));
         QApplication::processEvents();
         if (workspace.currentSection() != QLatin1String(sec))

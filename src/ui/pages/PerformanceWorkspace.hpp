@@ -99,7 +99,10 @@ private:
 
     QWidget *buildOverview();
     QWidget *buildMulticore();
+    QWidget *buildTuning();
     QWidget *buildBenchmarks();
+    void loadTuning();
+    void saveTuning();
 
     ServerManager &manager_;
     MonitoringService &monitor_;
@@ -138,7 +141,19 @@ private:
     platform::CoreTickSnapshot prevTicks_;
     platform::CoreUtilizationSample latestCoreSample_;
 
-    // Benchmarks
+    // Simplified Server Tuning (moved from Configuration -> Performance)
+    QWidget *tuning_ = nullptr;
+    ContentCard *tuningCard_ = nullptr;
+    QLabel *tuningStatus_ = nullptr;
+    QSpinBox *tuneViewDist_ = nullptr;
+    QSpinBox *tuneTickDist_ = nullptr;
+    QSpinBox *tuneMaxThreads_ = nullptr;
+    QSpinBox *tuneCompression_ = nullptr;
+    QComboBox *tuneCompressionAlg_ = nullptr;
+    ActionButton *tuneSaveBtn_ = nullptr;
+    ActionButton *tuneReloadBtn_ = nullptr;
+
+    // Benchmarks (retained internally for legacy code compatibility; tab removed)
     QWidget *benchmarks_ = nullptr;
     ContentCard *benchmarkCard_ = nullptr;
     InlineNotice *benchmarkAttributionNotice_ = nullptr;

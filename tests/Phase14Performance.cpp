@@ -173,7 +173,7 @@ int runPhase14Performance()
     QApplication::processEvents();
     if (!ws.multicoreTimerActiveForTesting())
         return failPerf("Multicore timer failed to start when multicore section became visible");
-    ws.openSection("benchmarks");
+    ws.openSection("tuning");
     QApplication::processEvents();
     if (ws.multicoreTimerActiveForTesting())
         return failPerf("Multicore timer kept running after leaving multicore section");

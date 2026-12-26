@@ -44,7 +44,7 @@ CompanionConnection::CompanionConnection(QObject *parent) : QObject(parent)
     connect(&timer_, &QTimer::timeout, this, &CompanionConnection::tick);
     connect(&socket_, &QLocalSocket::connected, this, [this] {
         setState(State::Authenticating);
-        deadline_ = clock_.elapsed() + 4000;
+        deadline_ = clock_.elapsed() + 10000;
         if (!send({{"type", "hello"}, {"v", bridge::maxProtocolVersion}, {"nonce", toText(nonce_)}})) disconnected();
     });
     connect(&socket_, &QLocalSocket::disconnected, this, &CompanionConnection::disconnected);
@@ -215,7 +215,7 @@ void CompanionConnection::connectToPipe()
     negotiatedVersion_ = bridge::version;
     decoder_ = {};
     sentProof_ = false;
-    deadline_ = clock_.elapsed() + 4000;
+    deadline_ = clock_.elapsed() + 10000;
     setState(State::Connecting);
     socket_.connectToServer(QStringLiteral("endstone-manager-") + toText(endpoint_));
 }
@@ -259,7 +259,7 @@ void CompanionConnection::tick()
         if (now >= nextConnect_) connectToPipe();
         break;
     case State::Connected:
-        if (!telemetryStale_ && supports("telemetry") && now - lastTelemetry_ >= 16000) {
+        if (!telemetryStale_ && supports("telemetry") && now - lastTelemetry_ >= 25000) {
             telemetryStale_ = true;
             emit healthChanged();
         }
@@ -333,7 +333,7 @@ bool CompanionConnection::receive(std::string_view bytes)
         for (const auto &capability : caps)
             if (capability.isString() && capability.toString().size() <= 32) capabilities_.insert(capability.toString());
         const auto now = clock_.elapsed();
-        deadline_ = now + 10000;
+        deadline_ = now + 30000;
         nextHeartbeat_ = now + heartbeat_;
         lastTelemetry_ = now;
         snapshot_ = {};
@@ -345,7 +345,7 @@ bool CompanionConnection::receive(std::string_view bytes)
         return true;
     }
     if (state_ != State::Connected) return false;
-    deadline_ = clock_.elapsed() + 10000;
+    deadline_ = clock_.elapsed() + 30000;
     if (type == "pong") return true;
     if (type == "snapshot") {
         if (!boundedArray(value.value("players"), 300) || value.value("time").toInteger() <= 0) return false;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 1.9.2 LANGUAGES C CXX)
+project(EndstoneManager VERSION 1.10.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -259,6 +259,8 @@ qt_add_resources(EndstoneManager "sound_effects" PREFIX "/" BASE resources
     FILES ${endstone_sound_files} resources/audio/manifest.json)
 qt_add_resources(EndstoneManager "fonts" PREFIX "/" BASE resources
     FILES
+        resources/fonts/Poppins-Regular.ttf
+        resources/fonts/Poppins-Bold.ttf
         resources/fonts/Inter-Variable.ttf
         resources/fonts/Manrope-Variable.ttf
         resources/fonts/Outfit-Variable.ttf

@@ -560,10 +560,11 @@ void NotificationCenter::setOpen(bool open, bool animated)
             repositionIn(parentWidget()->rect());
         show();
         raise();
+        openTimer_.restart();
         rebuildList(animated ? CardAnimMode::StaggerVisible : CardAnimMode::None);
         initialLoaded_ = true;
         if (animated && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::Dialog)) {
-            const int dx = layoutDirection() == Qt::RightToLeft ? -28 : 28;
+            const int dx = layoutDirection() == Qt::RightToLeft ? -36 : 36;
             AnimationEngine::instance().slide(this, QPoint(dx, 0), true, MotionController::Scope::Dialog,
                                               design::motion::dialogOpenMs, QStringLiteral("notifCenterOpen"));
             AnimationEngine::instance().fade(this, 0.0, 1.0, MotionController::Scope::Dialog,
@@ -578,14 +579,16 @@ void NotificationCenter::setOpen(bool open, bool animated)
         setAttribute(Qt::WA_TransparentForMouseEvents, true);
         if (animated && isVisible() && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::Dialog)) {
             QPointer<NotificationCenter> guarded(this);
-            const int dx = layoutDirection() == Qt::RightToLeft ? -24 : 24;
+            const bool rapidToggle = openTimer_.isValid() && openTimer_.elapsed() < 150;
+            const int closeMs = rapidToggle ? 70 : 90;
+            const int dx = layoutDirection() == Qt::RightToLeft ? -40 : 40;
             const double startOpacity = qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect())
                 ? qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect())->opacity()
                 : 1.0;
             AnimationEngine::instance().slide(this, QPoint(dx, 0), false, MotionController::Scope::Dialog,
-                                              85, QStringLiteral("notifCenterClose"));
+                                              closeMs, QStringLiteral("notifCenterClose"));
             AnimationEngine::instance().fade(this, startOpacity, 0.0, MotionController::Scope::Dialog,
-                                             85, QStringLiteral("notifCenterCloseFade"), [guarded] {
+                                             closeMs, QStringLiteral("notifCenterCloseFade"), [guarded] {
                 if (!guarded || guarded->open_)
                     return;
                 if (qobject_cast<QGraphicsOpacityEffect *>(guarded->graphicsEffect()))

@@ -6,6 +6,8 @@ All bundled fonts are licensed under the **SIL Open Font License, Version 1.1 (O
 
 | Bundled file | Family | Copyright holder | Upstream repository | License |
 | --- | --- | --- | --- | --- |
+| `Poppins-Regular.ttf` | Poppins | 2020 The Poppins Project Authors (Indian Type Foundry) | https://github.com/itfoundry/Poppins | SIL OFL 1.1 |
+| `Poppins-Bold.ttf` | Poppins | 2020 The Poppins Project Authors (Indian Type Foundry) | https://github.com/itfoundry/Poppins | SIL OFL 1.1 |
 | `Inter-Variable.ttf` | Inter | 2020 The Inter Project Authors | https://github.com/rsms/inter | SIL OFL 1.1 |
 | `Manrope-Variable.ttf` | Manrope | 2018 The Manrope Project Authors | https://github.com/googlefonts/manrope | SIL OFL 1.1 |
 | `Outfit-Variable.ttf` | Outfit | 2021 The Outfit Project Authors | https://github.com/Outfitio/Outfit-Fonts | SIL OFL 1.1 |
@@ -17,6 +19,8 @@ All bundled fonts are licensed under the **SIL Open Font License, Version 1.1 (O
 
 | Bundled file | Size (bytes) | SHA-256 |
 | --- | ---: | --- |
+| `Poppins-Regular.ttf` | 160,316 | `7e65201e9b79159e2300267cc885e16c8dcef2424cdfa09a29bfb0980a94a7ba` |
+| `Poppins-Bold.ttf` | 155,996 | `983676516167748b74de6f4771fb384c664fd913acb8b471122ecacf5da5ea6c` |
 | `Inter-Variable.ttf` | 876,576 | `29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031` |
 | `Manrope-Variable.ttf` | 164,700 | `3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6` |
 | `Outfit-Variable.ttf` | 110,884 | `fc7287273e66929776e2ba54f144fe699080bec29f61bf649d70d871468aeade` |

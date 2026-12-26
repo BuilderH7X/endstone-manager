@@ -380,10 +380,10 @@ void DashboardKpiCard::paintEvent(QPaintEvent *)
     painter.setPen(QPen(currentBorder_.isValid() ? currentBorder_ : theme_.border, penWidth));
     painter.drawRoundedRect(bounds, design::radius::lg, design::radius::lg);
 
-    // Subtle status accent strip along the top-left when in Warning/Error/Healthy state.
-    if (tone_ == NoticeTone::Warning || tone_ == NoticeTone::Error || tone_ == NoticeTone::Accent) {
+    // Subtle status accent strip along the top-left only for Warning/Error alerts.
+    if (tone_ == NoticeTone::Warning || tone_ == NoticeTone::Error) {
         QColor bar = accentForTone();
-        bar.setAlpha(tone_ == NoticeTone::Accent ? 150 : 215);
+        bar.setAlpha(215);
         painter.setPen(Qt::NoPen);
         painter.setBrush(bar);
         painter.drawRoundedRect(QRectF(bounds.left() + 14.0, bounds.top() + 1.0, 26.0, 2.5), 1.25, 1.25);

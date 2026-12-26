@@ -207,7 +207,7 @@ PerformanceWorkspace::PerformanceWorkspace(ServerManager &manager, MonitoringSer
     tabs_->addTab("metrics", tr("Live Metrics"), "performance", tr("Detailed CPU, RAM, TPS, MSPT zoom charts and CSV export"));
     tabs_->addTab("multicore", tr("Multicore"), "cpu", tr("Host per-core load, server thread process CPU and affinity controls"));
     tabs_->addTab("optimization", tr("Optimization"), "optimization", tr("Endstone Optimizer advisor, profiles and world preparation"));
-    tabs_->addTab("benchmarks", tr("Benchmarks"), "search", tr("Compare baseline and candidate runs on a test server"));
+    tabs_->addTab("tuning", tr("Server Tuning"), "configuration", tr("Simple server.properties performance presets, distances, threading and compression"));
     tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
     layout->addWidget(tabs_);
 
@@ -217,10 +217,11 @@ PerformanceWorkspace::PerformanceWorkspace(ServerManager &manager, MonitoringSer
 
     overview_ = buildOverview();
     multicore_ = buildMulticore();
+    tuning_ = buildTuning();
     benchmarks_ = buildBenchmarks();
     stack_->addWidget(overview_);
     stack_->addWidget(multicore_);
-    stack_->addWidget(benchmarks_);
+    stack_->addWidget(tuning_);
 
     multicoreTimer_.setInterval(1000);
     connect(&multicoreTimer_, &QTimer::timeout, this, &PerformanceWorkspace::refreshMulticore);
@@ -550,16 +551,19 @@ void PerformanceWorkspace::ensureSection(const QString &id)
 
 void PerformanceWorkspace::switchTab(const QString &id)
 {
-    ensureSection(id);
+    const QString targetId = (id == QLatin1String("benchmarks")) ? QStringLiteral("overview") : id;
+    ensureSection(targetId);
     QWidget *target = overview_;
-    if (id == "metrics" && liveMetrics_)
+    if (targetId == "metrics" && liveMetrics_)
         target = liveMetrics_;
-    else if (id == "optimization" && optimization_)
+    else if (targetId == "optimization" && optimization_)
         target = optimization_;
-    else if (id == "multicore")
+    else if (targetId == "multicore")
         target = multicore_;
-    else if (id == "benchmarks")
-        target = benchmarks_;
+    else if (targetId == "tuning") {
+        target = tuning_;
+        loadTuning();
+    }
     PageTransition::transitionTo(stack_, target, animated_, MotionController::Scope::PageTransition,
                                  design::motion::workspaceTab().distancePx);
 
@@ -583,9 +587,10 @@ void PerformanceWorkspace::syncMulticoreTimer()
 
 void PerformanceWorkspace::openSection(const QString &section)
 {
-    tabs_->setCurrentId(section, false);
-    if (tabs_->currentId() == section)
-        switchTab(section);
+    const QString mapped = (section == QLatin1String("benchmarks")) ? QStringLiteral("overview") : section;
+    tabs_->setCurrentId(mapped, false);
+    if (tabs_->currentId() == mapped)
+        switchTab(mapped);
 }
 
 QString PerformanceWorkspace::currentSection() const
@@ -834,6 +839,114 @@ void PerformanceWorkspace::applyMulticoreSettings()
     refreshMulticore();
 }
 
+QWidget *PerformanceWorkspace::buildTuning()
+{
+    QWidget *page = nullptr;
+    QVBoxLayout *layout = nullptr;
+    auto *scroll = scrollHost(page, layout);
+
+    tuningCard_ = new ContentCard(
+        tr("Server Performance Tuning"),
+        tr("Adjust core Bedrock server.properties performance settings (moved from Configuration). Restart the server after saving."));
+    tuningCard_->setObjectName(QStringLiteral("performanceTuningCard"));
+    auto *lay = static_cast<QVBoxLayout *>(tuningCard_->layout());
+
+    auto *presetRow = new QHBoxLayout;
+    presetRow->setSpacing(8);
+    presetRow->addWidget(label(tr("Quick preset:"), "caption"));
+    const auto addPresetBtn = [&](const QString &title, int viewDist, int tickDist, int threads, int compThreshold) {
+        auto *b = new ActionButton(title, "performance");
+        b->setAppearance(theme_, animated_);
+        connect(b, &QPushButton::clicked, this, [this, viewDist, tickDist, threads, compThreshold] {
+            if (tuneViewDist_) tuneViewDist_->setValue(viewDist);
+            if (tuneTickDist_) tuneTickDist_->setValue(tickDist);
+            if (tuneMaxThreads_) tuneMaxThreads_->setValue(threads);
+            if (tuneCompression_) tuneCompression_->setValue(compThreshold);
+            if (tuningStatus_) tuningStatus_->setText(tr("Preset applied to draft — click Save Tuning to write server.properties."));
+        });
+        presetRow->addWidget(b);
+    };
+    addPresetBtn(tr("Balanced"), 16, 4, 0, 1);
+    addPresetBtn(tr("Low RAM / Fast"), 10, 4, 0, 256);
+    addPresetBtn(tr("High Quality"), 24, 6, 0, 1);
+    presetRow->addStretch();
+    lay->insertLayout(2, presetRow);
+
+    auto *form = new QFormLayout;
+    form->setHorizontalSpacing(16);
+    form->setVerticalSpacing(8);
+    tuneViewDist_ = new QSpinBox; tuneViewDist_->setRange(5, 64); tuneViewDist_->setValue(16);
+    tuneTickDist_ = new QSpinBox; tuneTickDist_->setRange(4, 12); tuneTickDist_->setValue(4);
+    tuneMaxThreads_ = new QSpinBox; tuneMaxThreads_->setRange(0, 64); tuneMaxThreads_->setSpecialValueText(tr("Auto (0)"));
+    tuneCompression_ = new QSpinBox; tuneCompression_->setRange(0, 65535); tuneCompression_->setValue(1);
+    tuneCompressionAlg_ = new QComboBox; tuneCompressionAlg_->addItems({QStringLiteral("zlib"), QStringLiteral("snappy")});
+    form->addRow(tr("View distance (chunks)"), tuneViewDist_);
+    form->addRow(tr("Simulation / tick distance"), tuneTickDist_);
+    form->addRow(tr("Max worker threads"), tuneMaxThreads_);
+    form->addRow(tr("Compression threshold (bytes)"), tuneCompression_);
+    form->addRow(tr("Compression algorithm"), tuneCompressionAlg_);
+    lay->insertLayout(3, form);
+
+    tuningStatus_ = label(tr("Select a server to view or edit tuning settings."), "caption");
+    tuningStatus_->setWordWrap(true);
+    lay->insertWidget(4, tuningStatus_);
+
+    tuneSaveBtn_ = new ActionButton(tr("Save Tuning"), "configuration", true);
+    tuneSaveBtn_->setObjectName(QStringLiteral("performanceTuningSaveBtn"));
+    tuneReloadBtn_ = new ActionButton(tr("Reload"), "refresh");
+    connect(tuneSaveBtn_, &QPushButton::clicked, this, &PerformanceWorkspace::saveTuning);
+    connect(tuneReloadBtn_, &QPushButton::clicked, this, &PerformanceWorkspace::loadTuning);
+    tuningCard_->addAction(tuneSaveBtn_);
+    tuningCard_->addAction(tuneReloadBtn_);
+
+    layout->addWidget(tuningCard_);
+    layout->addStretch();
+    return scroll;
+}
+
+void PerformanceWorkspace::loadTuning()
+{
+    auto *server = manager_.active();
+    if (!server || !tuningCard_) {
+        if (tuningStatus_) tuningStatus_->setText(tr("Select a server to view or edit tuning settings."));
+        return;
+    }
+    const auto props = readServerProperties(server->definition().directory);
+    if (tuneViewDist_) tuneViewDist_->setValue(props.value(QStringLiteral("view-distance"), QStringLiteral("16")).toInt());
+    if (tuneTickDist_) tuneTickDist_->setValue(props.value(QStringLiteral("tick-distance"), QStringLiteral("4")).toInt());
+    if (tuneMaxThreads_) tuneMaxThreads_->setValue(props.value(QStringLiteral("max-threads"), QStringLiteral("0")).toInt());
+    if (tuneCompression_) tuneCompression_->setValue(props.value(QStringLiteral("compression-threshold"), QStringLiteral("1")).toInt());
+    if (tuneCompressionAlg_) {
+        const QString alg = props.value(QStringLiteral("compression-algorithm"), QStringLiteral("zlib"));
+        const int idx = tuneCompressionAlg_->findText(alg, Qt::MatchFixedString);
+        tuneCompressionAlg_->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
+    if (tuningStatus_) tuningStatus_->setText(tr("Loaded server.properties from %1.").arg(server->definition().name));
+}
+
+void PerformanceWorkspace::saveTuning()
+{
+    auto *server = manager_.active();
+    if (!server) {
+        if (tuningStatus_) tuningStatus_->setText(tr("Select a server first."));
+        return;
+    }
+    const auto orig = content::readConfig(server->definition().directory, QStringLiteral("server.properties"), true);
+    ServerProperties changes;
+    changes.insert(QStringLiteral("view-distance"), QString::number(tuneViewDist_->value()));
+    changes.insert(QStringLiteral("tick-distance"), QString::number(tuneTickDist_->value()));
+    changes.insert(QStringLiteral("max-threads"), QString::number(tuneMaxThreads_->value()));
+    changes.insert(QStringLiteral("compression-threshold"), QString::number(tuneCompression_->value()));
+    changes.insert(QStringLiteral("compression-algorithm"), tuneCompressionAlg_->currentText());
+    const QByteArray patched = content::patchProperties(orig.original, changes);
+    const QString err = content::commitConfig(server->definition(), QStringLiteral("server.properties"), orig, patched);
+    if (tuningStatus_) {
+        tuningStatus_->setText(err.isEmpty()
+            ? tr("Saved performance tuning to server.properties. Restart the server to apply.")
+            : err);
+    }
+}
+
 void PerformanceWorkspace::captureBenchmark(bool baseline)
 {
     auto *server = manager_.active();
@@ -981,6 +1094,9 @@ void PerformanceWorkspace::setAppearance(const Theme &theme, bool animated)
         if (btn) btn->setAppearance(theme, animated);
     }
     if (liveMetrics_) liveMetrics_->setAppearance(theme, animated);
+    if (tuningCard_) tuningCard_->setAppearance(theme);
+    if (tuneSaveBtn_) tuneSaveBtn_->setAppearance(theme, animated);
+    if (tuneReloadBtn_) tuneReloadBtn_->setAppearance(theme, animated);
 }
 
 void PerformanceWorkspace::showEvent(QShowEvent *event)

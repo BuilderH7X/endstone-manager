@@ -10,8 +10,10 @@
 
 #include <QDesktopServices>
 #include <QDir>
+#include <QHeaderView>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QTableWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -79,14 +81,24 @@ QWidget *WorldsWorkspace::buildRecoveryView()
     recoveryNotice_ = new InlineNotice(NoticeTone::Info, page);
     recoveryNotice_->hide();
 
-    restoreCard_ = new ContentCard(tr("Offline & Live Backup Policy"),
-        tr("Stop the server for full cold backups on any loader. Live Endstone backups coordinate save hold/query/resume automatically."));
+    restoreCard_ = new ContentCard(tr("Stored Backups & Recovery"),
+        tr("Select any stored backup below to review or restore from Backups. Live Endstone backups coordinate save hold/query/resume automatically."));
     auto *goBackups = new ActionButton(tr("Open Backups & Restore"), "backups", true);
-    auto *goScheduler = new ActionButton(tr("Open Scheduled Tasks"), "scheduler");
+    auto *refreshRec = new ActionButton(tr("Refresh"), "refresh");
     connect(goBackups, &QPushButton::clicked, this, [this] { openSection("backups"); });
-    connect(goScheduler, &QPushButton::clicked, this, [this] { openSection("scheduler"); });
+    connect(refreshRec, &QPushButton::clicked, this, &WorldsWorkspace::refreshRecoveryBackups);
     restoreCard_->addAction(goBackups);
-    restoreCard_->addAction(goScheduler);
+    restoreCard_->addAction(refreshRec);
+
+    recoveryTable_ = new QTableWidget(0, 4, restoreCard_);
+    recoveryTable_->setObjectName(QStringLiteral("recoveryBackupsTable"));
+    recoveryTable_->setHorizontalHeaderLabels({tr("Backup"), tr("Created"), tr("Size"), tr("Verification")});
+    recoveryTable_->verticalHeader()->setVisible(false);
+    recoveryTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    recoveryTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    recoveryTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    recoveryTable_->setMinimumHeight(210);
+    static_cast<QVBoxLayout *>(restoreCard_->layout())->insertWidget(2, recoveryTable_);
     layout->addWidget(restoreCard_);
 
     livePolicyCard_ = new ContentCard(tr("LeviLamina Live Backup Status"),
@@ -107,6 +119,7 @@ void WorldsWorkspace::ensureSection(const QString &id)
         worlds_->managePacks = [this](const QString &world) {
             if (openWorldPacks) openWorldPacks(world);
         };
+        worlds_->useBackup = [this] { openSection(QStringLiteral("backups")); };
         stack_->addWidget(worlds_);
     } else if (id == "backups" && !backups_) {
         backups_ = new MaintenancePage(manager_, maintenance_, false);
@@ -127,8 +140,10 @@ void WorldsWorkspace::switchTab(const QString &id)
         target = backups_;
     else if (id == "scheduler" && scheduler_)
         target = scheduler_;
-    else if (id == "recovery")
+    else if (id == "recovery") {
         target = recovery_;
+        refreshRecoveryBackups();
+    }
     if (target)
         PageTransition::transitionTo(stack_, target, animated_, MotionController::Scope::PageTransition,
                                      design::motion::workspaceTab().distancePx);
@@ -150,6 +165,36 @@ QString WorldsWorkspace::currentSection() const
 bool WorldsWorkspace::busy() const
 {
     return worlds_ && worlds_->busy();
+}
+
+void WorldsWorkspace::refreshRecoveryBackups()
+{
+    if (!recoveryTable_) return;
+    recoveryTable_->setRowCount(0);
+    auto *server = manager_.active();
+    if (!server) return;
+    QString err;
+    const auto list = content::BackupRepository(maintenance_.repository(server->definition().id))
+                          .backups(server->definition().id, &err);
+    recoveryTable_->setRowCount(list.size());
+    for (int i = 0; i < list.size(); ++i) {
+        const auto obj = list[i].toObject();
+        const QString desc = obj.value(QStringLiteral("description")).toString();
+        const QString labelText = desc.isEmpty() ? obj.value(QStringLiteral("id")).toString() : desc;
+        const qint64 created = obj.value(QStringLiteral("created")).toInteger();
+        const QString whenStr = created > 0
+            ? QDateTime::fromMSecsSinceEpoch(created).toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+            : QStringLiteral("—");
+        const qint64 bytes = obj.value(QStringLiteral("bytes")).toInteger();
+        const QString sizeStr = bytes < 1024 ? QStringLiteral("%1 B").arg(bytes)
+            : bytes < 1024 * 1024 ? QStringLiteral("%1 KiB").arg(bytes / 1024.0, 0, 'f', 1)
+            : QStringLiteral("%1 MiB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+        const QString ver = obj.value(QStringLiteral("verification")).toString();
+        recoveryTable_->setItem(i, 0, new QTableWidgetItem(labelText));
+        recoveryTable_->setItem(i, 1, new QTableWidgetItem(whenStr));
+        recoveryTable_->setItem(i, 2, new QTableWidgetItem(sizeStr));
+        recoveryTable_->setItem(i, 3, new QTableWidgetItem(ver));
+    }
 }
 
 void WorldsWorkspace::updateContext()

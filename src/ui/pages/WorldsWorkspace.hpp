@@ -12,6 +12,7 @@ class Maintenance;
 class MaintenancePage;
 class PageHeader;
 class QStackedWidget;
+class QTableWidget;
 class SectionTabs;
 class ServerManager;
 class WorldsPage;
@@ -34,6 +35,7 @@ private:
     void switchTab(const QString &id);
     void ensureSection(const QString &id);
     void updateContext();
+    void refreshRecoveryBackups();
     QWidget *buildRecoveryView();
 
     ServerManager &manager_;
@@ -51,5 +53,6 @@ private:
     MaintenancePage *scheduler_ = nullptr;
     QWidget *recovery_ = nullptr;
     InlineNotice *recoveryNotice_ = nullptr;
+    QTableWidget *recoveryTable_ = nullptr;
     ContentCard *restoreCard_ = nullptr, *livePolicyCard_ = nullptr;
 };

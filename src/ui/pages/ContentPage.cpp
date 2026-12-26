@@ -39,6 +39,11 @@
 #include <QLockFile>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -63,6 +68,102 @@
 
 namespace {
 enum { RowRole = Qt::UserRole + 1 };
+
+QString githubOwnerForPlugin(const content::PluginInfo &p)
+{
+    static const QRegularExpression ghRe(QStringLiteral(R"(github\.com/([A-Za-z0-9_.-]+))"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    for (const QString &src : {p.source, p.description}) {
+        const auto m = ghRe.match(src);
+        if (m.hasMatch())
+            return m.captured(1);
+    }
+    const QString lower = p.name.toLower();
+    if (lower.contains(QStringLiteral("endstone optimizer")) || lower.contains(QStringLiteral("optimizer")))
+        return QStringLiteral("BuilderH7X");
+    if (p.protectedPlugin || lower.contains(QStringLiteral("companion")) || lower.contains(QStringLiteral("endstone manager")))
+        return QStringLiteral("BuilderH7X");
+    if (lower.contains(QStringLiteral("endkeep")))
+        return QStringLiteral("ReallocAll");
+    if (lower.contains(QStringLiteral("endweave")))
+        return QStringLiteral("EndstoneMC");
+    return {};
+}
+
+QPixmap smoothRoundedIcon(const QPixmap &src, int px, qreal dpr, qreal radius = 8.0)
+{
+    if (src.isNull())
+        return {};
+    const int targetPx = qMax(1, qRound(px * dpr));
+    QPixmap out(targetPx, targetPx);
+    out.fill(Qt::transparent);
+    out.setDevicePixelRatio(dpr);
+    QPainter p(&out);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(0, 0, px, px), radius, radius);
+    p.setClipPath(clip);
+    const QPixmap scaled = src.scaled(targetPx, targetPx, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    const QPointF offset((px - scaled.width() / dpr) * 0.5, (px - scaled.height() / dpr) * 0.5);
+    p.drawPixmap(QRectF(offset.x(), offset.y(), scaled.width() / dpr, scaled.height() / dpr),
+                 scaled, QRectF(0, 0, scaled.width(), scaled.height()));
+    return out;
+}
+
+void applyGithubModIcon(QLabel *target, const QString &owner, int sizePx, const QPixmap &fallback)
+{
+    if (!target)
+        return;
+    target->setPixmap(fallback);
+    if (owner.isEmpty())
+        return;
+    static QHash<QString, QPixmap> memCache;
+    static QSet<QString> inflight;
+    static QNetworkAccessManager *nam = nullptr;
+    const QString key = owner.toLower();
+    if (memCache.contains(key)) {
+        const auto &cached = memCache.value(key);
+        if (!cached.isNull())
+            target->setPixmap(smoothRoundedIcon(cached, sizePx, target->devicePixelRatioF()));
+        return;
+    }
+    const QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/mod-icons");
+    const QString cacheFile = cacheDir + QLatin1Char('/') + key + QStringLiteral(".png");
+    if (QFileInfo::exists(cacheFile)) {
+        QPixmap diskPix;
+        if (diskPix.load(cacheFile) && !diskPix.isNull()) {
+            memCache.insert(key, diskPix);
+            target->setPixmap(smoothRoundedIcon(diskPix, sizePx, target->devicePixelRatioF()));
+            return;
+        }
+    }
+    if (inflight.contains(key) || qEnvironmentVariableIsSet("ENDSTONE_TEST_OFFLINE"))
+        return;
+    if (!nam)
+        nam = new QNetworkAccessManager(QCoreApplication::instance());
+    inflight.insert(key);
+    QPointer<QLabel> guarded(target);
+    QNetworkRequest req(QUrl(QStringLiteral("https://github.com/%1.png?size=96").arg(owner)));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    auto *reply = nam->get(req);
+    QObject::connect(reply, &QNetworkReply::finished, reply, [reply, key, cacheDir, cacheFile, sizePx, guarded] {
+        inflight.remove(key);
+        const QByteArray bytes = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        reply->deleteLater();
+        if (status >= 200 && status < 300 && !bytes.isEmpty() && bytes.size() < 512 * 1024) {
+            QPixmap pix;
+            if (pix.loadFromData(bytes) && !pix.isNull()) {
+                QDir().mkpath(cacheDir);
+                pix.save(cacheFile, "PNG");
+                memCache.insert(key, pix);
+                if (guarded)
+                    guarded->setPixmap(smoothRoundedIcon(pix, sizePx, guarded->devicePixelRatioF()));
+            }
+        }
+    });
+}
 
 template<class Work, class Done>
 void runAsync(QObject *owner, Work work, Done done)
@@ -1377,7 +1478,8 @@ void ContentPage::rebuildCards()
             auto *icon = label({}, nullptr, card);
             icon->setFixedSize(40, 40);
             icon->setAlignment(Qt::AlignCenter);
-            icon->setPixmap(interfaceIcon(optimizer ? "performance" : "plugins", theme_.accent).pixmap(QSize(26, 26), devicePixelRatioF()));
+            const QPixmap fallback = interfaceIcon(optimizer ? "performance" : "plugins", theme_.accent).pixmap(QSize(26, 26), devicePixelRatioF());
+            applyGithubModIcon(icon, githubOwnerForPlugin(p), 34, fallback);
             head->addWidget(icon, 0, Qt::AlignTop);
 
             auto *metaCol = new QVBoxLayout;
@@ -1467,13 +1569,39 @@ void ContentPage::rebuildCards()
             actions->addWidget(detBtn);
 
             if (companion) {
-                auto *retryBtn = new ActionButton(companionConnected ? tr("Diagnostics") : tr("Retry Connection"), "restart", !companionConnected);
-                retryBtn->setAppearance(theme_, animated_);
-                connect(retryBtn, &QPushButton::clicked, this, [this, companionConnected] {
-                    if (!companionConnected && retryCompanion) retryCompanion();
-                    else if (openPerformance) openPerformance();
+                const bool autoOn = QSettings().value(QStringLiteral("companion/autoConnect"), true).toBool();
+                auto *toggleBtn = new ActionButton(autoOn ? tr("Turn Off") : tr("Turn On"), autoOn ? "stop" : "start", !autoOn);
+                toggleBtn->setObjectName(QStringLiteral("companionCardToggleBtn"));
+                toggleBtn->setAppearance(theme_, animated_);
+                connect(toggleBtn, &QPushButton::clicked, this, [this, autoOn] {
+                    QSettings().setValue(QStringLiteral("companion/autoConnect"), !autoOn);
+                    if (!autoOn) {
+                        if (auto *srv = manager_.active())
+                            installBundledCompanionByDefault(*srv);
+                    }
+                    lastRenderSignature_.clear();
+                    rebuildCards();
+                    if (notify)
+                        notify(!autoOn ? tr("Companion enabled (applies on next start/retry)") : tr("Companion disabled (applies on next start)"));
                 });
-                actions->addWidget(retryBtn);
+                actions->addWidget(toggleBtn);
+
+                auto *settingsBtn = new ActionButton(tr("Settings…"), "settings");
+                settingsBtn->setObjectName(QStringLiteral("companionCardSettingsBtn"));
+                settingsBtn->setAppearance(theme_, animated_);
+                connect(settingsBtn, &QPushButton::clicked, this, [this] {
+                    if (openCompanionSettings) openCompanionSettings();
+                });
+                actions->addWidget(settingsBtn);
+
+                if (autoOn && !companionConnected) {
+                    auto *retryBtn = new ActionButton(tr("Retry"), "restart", true);
+                    retryBtn->setAppearance(theme_, animated_);
+                    connect(retryBtn, &QPushButton::clicked, this, [this] {
+                        if (retryCompanion) retryCompanion();
+                    });
+                    actions->addWidget(retryBtn);
+                }
             } else if (optimizer) {
                 auto *optBtn = new ActionButton(tr("Optimization Center"), "performance", true);
                 optBtn->setAppearance(theme_, animated_);
@@ -1670,7 +1798,8 @@ void ContentPage::renderDetails()
         const QString updateVer;
         const QStringList cfgFiles = def.directory.isEmpty() ? QStringList{} : content::detectPluginConfigFiles(def, p);
 
-        detailIcon_->setPixmap(interfaceIcon(optimizer ? "performance" : "plugins", theme_.accent).pixmap(QSize(32, 32), devicePixelRatioF()));
+        const QPixmap detFallback = interfaceIcon(optimizer ? "performance" : "plugins", theme_.accent).pixmap(QSize(32, 32), devicePixelRatioF());
+        applyGithubModIcon(detailIcon_, githubOwnerForPlugin(p), 42, detFallback);
         detailTitle_->setText(p.name);
         detailMeta_->setText(tr("Version %1 · %2 · %3").arg(p.version.isEmpty() ? tr("unknown") : p.version, p.author.isEmpty() ? tr("Author not listed") : p.author, p.type));
         detailOriginBadge_->setBadge(p.source.isEmpty() ? tr("Local directory") : p.source, NoticeTone::Info);
@@ -1705,7 +1834,10 @@ void ContentPage::renderDetails()
             return b;
         };
         if (companion) {
-            addDetBtn(tr("Retry companion connection"), "restart", true, [this] {
+            addDetBtn(tr("Companion Settings…"), "settings", true, [this] {
+                if (openCompanionSettings) openCompanionSettings();
+            });
+            addDetBtn(tr("Retry companion connection"), "restart", false, [this] {
                 if (retryCompanion) retryCompanion();
             });
             addDetBtn(tr("Diagnostics"), "performance", false, [this] {

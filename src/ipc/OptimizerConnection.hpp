@@ -120,6 +120,7 @@ private:
     QHash<quint64, PendingRequest> pending_;
     quint64 nextId_ = 1;
     qint64 authDeadlineMs_ = 0;
+    qint64 lastActivityMs_ = 0;
     qint64 nextConnectMs_ = 0;
     qint64 nextHeartbeatMs_ = 0;
     int reconnectAttempts_ = 0;

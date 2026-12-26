@@ -3,6 +3,7 @@
 #include "services/NotificationService.hpp"
 #include "ui/themes/Theme.hpp"
 
+#include <QElapsedTimer>
 #include <QFrame>
 #include <QPointer>
 #include <QSet>
@@ -107,6 +108,7 @@ private:
     QTimer undoTimer_;
     std::optional<alerts::AlertRecord> lastRemoved_;
     QSet<QString> seenAlertIds_;
+    QElapsedTimer openTimer_;
     int renderedCount_ = 0;
     bool initialLoaded_ = false;
 };
