@@ -736,9 +736,13 @@ QAbstractAnimation *AnimationEngine::animateToast(QWidget *toast, const QPoint &
 {
     if (!toast)
         return nullptr;
+    cancel(toast, QStringLiteral("toastPos"));
+    cancel(toast, QStringLiteral("toastFade"));
     auto &motion = MotionController::instance();
     const int duration = motion.effectiveDuration(design::motion::toastMs, Scope::Toast);
     if (duration <= 0 || !motion.isMotionEnabled(Scope::Toast)) {
+        if (qobject_cast<QGraphicsOpacityEffect *>(toast->graphicsEffect()))
+            toast->setGraphicsEffect(nullptr);
         toast->move(targetPos);
         if (show) {
             toast->raise();
@@ -750,13 +754,18 @@ QAbstractAnimation *AnimationEngine::animateToast(QWidget *toast, const QPoint &
             onDone();
         return nullptr;
     }
-    const QPoint startPos = show ? (targetPos + QPoint(0, 16)) : toast->pos();
+    const double currentOpacity = qobject_cast<QGraphicsOpacityEffect *>(toast->graphicsEffect())
+        ? qobject_cast<QGraphicsOpacityEffect *>(toast->graphicsEffect())->opacity()
+        : 1.0;
+    const QPoint startPos = show ? (targetPos + QPoint(0, 18)) : toast->pos();
     const QPoint endPos = show ? targetPos : (targetPos + QPoint(0, 12));
     toast->move(startPos);
     if (show) {
         toast->raise();
         toast->show();
     }
+
+    fade(toast, show ? 0.0 : currentOpacity, show ? 1.0 : 0.0, Scope::Toast, duration, QStringLiteral("toastFade"));
 
     auto *anim = new QPropertyAnimation(toast, "pos", toast);
     anim->setDuration(duration);
@@ -769,8 +778,11 @@ QAbstractAnimation *AnimationEngine::animateToast(QWidget *toast, const QPoint &
     QObject::connect(anim, &QAbstractAnimation::finished, anim, [guarded, endPos, show, onDone = std::move(onDone)]() mutable {
         if (guarded) {
             guarded->move(endPos);
-            if (!show)
+            if (!show) {
+                if (qobject_cast<QGraphicsOpacityEffect *>(guarded->graphicsEffect()))
+                    guarded->setGraphicsEffect(nullptr);
                 guarded->hide();
+            }
         }
         if (onDone)
             onDone();

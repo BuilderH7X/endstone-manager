@@ -31,6 +31,7 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QFontMetrics>
+#include <QGraphicsOpacityEffect>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -380,9 +381,15 @@ int runPhase28ModernizationStage5(const QStringList &arguments)
     win.show();
     pumpMs(140);
 
-    // Notification Center empty screenshot
+    // Notification Center empty screenshot & open animation regression check
     win.toggleNotificationCenter();
-    pumpMs(180);
+    if (!win.notificationCenter_->isOpen() || !win.notificationCenter_->isVisible()
+        || !AnimationEngine::instance().isRunning(win.notificationCenter_, QStringLiteral("notifCenterOpen"))
+        || !AnimationEngine::instance().isRunning(win.notificationCenter_, QStringLiteral("notifCenterOpenFade")))
+        return failModStage5(QStringLiteral("NotificationCenter did not start open slide+fade animations."));
+    pumpMs(320);
+    if (qobject_cast<QGraphicsOpacityEffect *>(win.notificationCenter_->graphicsEffect()) != nullptr)
+        return failModStage5(QStringLiteral("NotificationCenter kept stale opacity effect after open animation."));
     saveShot(&win, screenshotDir, QStringLiteral("01-notif-center-empty-dark.png"));
 
     // Populate real alerts & verify unread bell + populated Notification Center
@@ -425,7 +432,22 @@ int runPhase28ModernizationStage5(const QStringList &arguments)
     win.light_ = false;
     win.applyAppearance();
     win.toggleNotificationCenter();
-    pumpMs(160);
+    if (win.notificationCenter_->isOpen()
+        || !AnimationEngine::instance().isRunning(win.notificationCenter_, QStringLiteral("notifCenterClose"))
+        || !AnimationEngine::instance().isRunning(win.notificationCenter_, QStringLiteral("notifCenterCloseFade")))
+        return failModStage5(QStringLiteral("NotificationCenter did not start close slide+fade animations."));
+    pumpMs(120);
+    if (win.notificationCenter_->isVisible()
+        || qobject_cast<QGraphicsOpacityEffect *>(win.notificationCenter_->graphicsEffect()) != nullptr)
+        return failModStage5(QStringLiteral("NotificationCenter did not finish closing cleanly within 120 ms."));
+
+    // Diagnostic toast animation regression check (must not cancel toastPos immediately)
+    win.lastDiagnosticToast_.invalidate();
+    win.showDiagnosticToast(QStringLiteral("Diagnostic toast animation check"), win.theme_.warning);
+    if (!AnimationEngine::instance().isRunning(win.toast_, QStringLiteral("toastPos"))
+        || !AnimationEngine::instance().isRunning(win.toast_, QStringLiteral("toastFade")))
+        return failModStage5(QStringLiteral("showDiagnosticToast did not preserve toastPos/toastFade animations."));
+    pumpMs(260);
 
     // Notification Settings tab screenshot
     win.openApplicationSettings(QStringLiteral("notifications"));

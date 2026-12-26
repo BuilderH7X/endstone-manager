@@ -332,7 +332,14 @@ MainWindow::MainWindow(QWidget *parent, const QString &dataDirectory) : QMainWin
     toastAnimation_.setDuration(design::motion::toastMs);
     toastAnimation_.setEasingCurve(design::motion::standardEase);
     toastTimer_.setSingleShot(true);
-    connect(&toastTimer_, &QTimer::timeout, toast_, &QWidget::hide);
+    connect(&toastTimer_, &QTimer::timeout, this, [this] {
+        if (!toast_ || !toast_->isVisible())
+            return;
+        if (animationsEnabled())
+            AnimationEngine::instance().animateToast(toast_, toastPosition(), false);
+        else
+            toast_->hide();
+    });
 
     dropOverlay_ = new QFrame(shell_);
     dropOverlay_->setObjectName(QStringLiteral("globalDropOverlay"));
@@ -1872,6 +1879,7 @@ void MainWindow::showToast(const QString &text)
         AnimationEngine::instance().animateToast(toast_, target, true);
     } else {
         AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
+        AnimationEngine::instance().cancel(toast_, QStringLiteral("toastFade"));
         toast_->move(target);
         toast_->raise();
         toast_->show();
@@ -1911,14 +1919,23 @@ void MainWindow::showDiagnosticToast(const QString &text, const QColor &color)
 {
     if (lastDiagnosticToast_.isValid() && lastDiagnosticToast_.elapsed() < 3500) return;
     lastDiagnosticToast_.start();
-    showToast(text);
+    toastMessage_->setTextFormat(Qt::PlainText);
+    toastMessage_->setText(text);
     toastMessage_->setStyleSheet(QString("color: %1").arg(color.name()));
     toastDetails_->setAppearance(theme_, animationsEnabled());
     toastDetails_->show();
     toast_->adjustSize();
+    const QPoint target = toastPosition();
     toastAnimation_.stop();
-    AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
-    toast_->move(toastPosition());
+    if (animationsEnabled()) {
+        AnimationEngine::instance().animateToast(toast_, target, true);
+    } else {
+        AnimationEngine::instance().cancel(toast_, QStringLiteral("toastPos"));
+        AnimationEngine::instance().cancel(toast_, QStringLiteral("toastFade"));
+        toast_->move(target);
+        toast_->raise();
+        toast_->show();
+    }
     if (toastCountdown_) {
         AnimationEngine::instance().cancel(toastCountdown_, QStringLiteral("toastCountdown"));
         toastCountdown_->setStyleSheet(QStringLiteral("background: %1; border-radius: 1px;").arg(color.name()));

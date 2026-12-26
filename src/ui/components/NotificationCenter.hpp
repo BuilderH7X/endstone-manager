@@ -73,7 +73,11 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    void rebuildList(bool animateNew);
+    enum class CardAnimMode { None, NewOnly, StaggerVisible };
+
+    void rebuildList(CardAnimMode animMode);
+    void syncHeaderAndEmptyState();
+    void dismissAlertWithAnimation(const alerts::AlertRecord &rec, QWidget *cardWidget);
     void updateFilterButtons();
     void removeMostRecentVisible();
     void showUndoFor(const alerts::AlertRecord &removed);
@@ -85,6 +89,7 @@ private:
     bool animated_ = true;
     bool open_ = false;
     bool importantFilter_ = false;
+    bool suppressNextRebuild_ = false;
     alerts::AlertFilter filter_;
     StatusBadge *unreadBadge_ = nullptr;
     QComboBox *categoryCombo_ = nullptr;

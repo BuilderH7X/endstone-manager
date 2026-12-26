@@ -55,13 +55,14 @@ public:
     AlertCard(const alerts::AlertRecord &rec,
               const Theme &theme,
               alerts::NotificationService &service,
-              std::function<void(const alerts::AlertRecord &)> onDismiss,
+              std::function<void(const alerts::AlertRecord &, QWidget *)> onDismiss,
               QWidget *parent = nullptr)
         : QFrame(parent),
           theme_(theme),
           severity_(rec.severity),
           active_(rec.state == alerts::AlertState::Active),
           read_(rec.read),
+          unreadProgress_(rec.read ? 0.0 : 1.0),
           id_(rec.id),
           service_(service)
     {
@@ -102,8 +103,8 @@ public:
         dismissBtn->setVariant(ActionButton::Variant::Subtle);
         dismissBtn->setAppearance(theme_, true);
         dismissBtn->setFixedSize(24, 24);
-        QObject::connect(dismissBtn, &QPushButton::clicked, this, [rec, onDismiss = std::move(onDismiss)] {
-            if (onDismiss) onDismiss(rec);
+        QObject::connect(dismissBtn, &QPushButton::clicked, this, [this, rec, onDismiss = std::move(onDismiss)] {
+            if (onDismiss) onDismiss(rec, this);
         });
         meta->addWidget(dismissBtn);
         root->addLayout(meta);
@@ -139,28 +140,37 @@ public:
         }
     }
 
+    const QString &recordId() const { return id_; }
+
 protected:
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         if (event->button() == Qt::LeftButton && rect().contains(event->pos()) && !read_) {
             read_ = true;
             service_.markRead(id_, true);
-            update();
+            AnimationEngine::instance().animateScalar(
+                this, QStringLiteral("cardRead"), unreadProgress_, 0.0,
+                MotionController::Scope::MicroInteraction, 180,
+                [this](double v) { unreadProgress_ = v; update(); });
         }
         QFrame::mouseReleaseEvent(event);
     }
 
     void enterEvent(QEnterEvent *event) override
     {
-        hovered_ = true;
-        update();
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("cardHover"), hoverProgress_, 1.0,
+            MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+            [this](double v) { hoverProgress_ = v; update(); });
         QFrame::enterEvent(event);
     }
 
     void leaveEvent(QEvent *event) override
     {
-        hovered_ = false;
-        update();
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("cardHover"), hoverProgress_, 0.0,
+            MotionController::Scope::MicroInteraction, design::motion::hoverMs,
+            [this](double v) { hoverProgress_ = v; update(); });
         QFrame::leaveEvent(event);
     }
 
@@ -169,16 +179,16 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        QColor bg = read_ ? theme_.card : theme_.elevatedSurface;
-        if (hovered_)
-            bg = AnimationEngine::lerpColor(bg, theme_.hover, 0.45);
+        QColor bg = AnimationEngine::lerpColor(theme_.card, theme_.elevatedSurface, unreadProgress_);
+        if (hoverProgress_ > 0.005)
+            bg = AnimationEngine::lerpColor(bg, theme_.hover, hoverProgress_ * 0.48);
         if (active_ && severity_ == alerts::AlertSeverity::Critical) {
             QColor tint = theme_.error;
             tint.setAlpha(theme_.light ? 18 : 26);
             bg = AnimationEngine::lerpColor(bg, tint, 0.55);
         }
         p.setBrush(bg);
-        p.setPen(QPen(read_ ? theme_.border : AnimationEngine::lerpColor(theme_.border, theme_.accent, 0.55), 1.0));
+        p.setPen(QPen(AnimationEngine::lerpColor(theme_.border, theme_.accent, unreadProgress_ * 0.55), 1.0));
         p.drawRoundedRect(r, design::radius::md, design::radius::md);
 
         // Leading 3 px semantic severity stripe (quiet visual hierarchy, RTL-aware).
@@ -195,7 +205,8 @@ private:
     alerts::AlertSeverity severity_;
     bool active_ = false;
     bool read_ = false;
-    bool hovered_ = false;
+    double hoverProgress_ = 0.0;
+    double unreadProgress_ = 0.0;
     QString id_;
     alerts::NotificationService &service_;
 };
@@ -395,7 +406,7 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
             if (code == kFilterImportant) {
                 importantFilter_ = true;
                 updateFilterButtons();
-                rebuildList(false);
+                rebuildList(animated_ ? CardAnimMode::StaggerVisible : CardAnimMode::None);
             } else {
                 importantFilter_ = false;
                 setFilterScope(static_cast<alerts::AlertFilter::Scope>(code));
@@ -419,7 +430,7 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     connect(categoryCombo_, &QComboBox::currentIndexChanged, this, [this] {
         const int v = categoryCombo_->currentData().toInt();
         filter_.category = v >= 0 ? std::optional(static_cast<alerts::AlertCategory>(v)) : std::nullopt;
-        rebuildList(false);
+        rebuildList(animated_ ? CardAnimMode::StaggerVisible : CardAnimMode::None);
     });
     toolsRow->addWidget(categoryCombo_, 1);
 
@@ -498,12 +509,12 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     root->addWidget(emptyState_);
 
     connect(&service_, &alerts::NotificationService::changed, this, [this] {
-        if (isVisible())
-            rebuildList(true);
+        if (isVisible() && !suppressNextRebuild_)
+            rebuildList(CardAnimMode::NewOnly);
     });
 
     setAppearance(theme_, true);
-    rebuildList(false);
+    rebuildList(CardAnimMode::None);
 }
 
 void NotificationCenter::setAppearance(const Theme &theme, bool animated)
@@ -522,7 +533,7 @@ void NotificationCenter::setAppearance(const Theme &theme, bool animated)
             btn->setAppearance(theme_, animated_);
     }
     if (isVisible())
-        rebuildList(false);
+        rebuildList(CardAnimMode::None);
     update();
 }
 
@@ -541,29 +552,57 @@ void NotificationCenter::setOpen(bool open, bool animated)
     open_ = open;
     if (open_) {
         AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterClose"));
+        AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterCloseFade"));
         setAttribute(Qt::WA_TransparentForMouseEvents, false);
         if (qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect()))
             setGraphicsEffect(nullptr);
-        rebuildList(false);
-        initialLoaded_ = true;
         if (parentWidget())
             repositionIn(parentWidget()->rect());
+        show();
         raise();
+        rebuildList(animated ? CardAnimMode::StaggerVisible : CardAnimMode::None);
+        initialLoaded_ = true;
         if (animated && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::Dialog)) {
-            AnimationEngine::instance().slide(this, QPoint(0, -10), true, MotionController::Scope::Dialog,
+            const int dx = layoutDirection() == Qt::RightToLeft ? -28 : 28;
+            AnimationEngine::instance().slide(this, QPoint(dx, 0), true, MotionController::Scope::Dialog,
                                               design::motion::dialogOpenMs, QStringLiteral("notifCenterOpen"));
-        } else {
-            show();
+            AnimationEngine::instance().fade(this, 0.0, 1.0, MotionController::Scope::Dialog,
+                                             design::motion::dialogOpenMs, QStringLiteral("notifCenterOpenFade"));
         }
         setFocus();
     } else {
         AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterOpen"));
+        AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterOpenFade"));
         AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterClose"));
+        AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterCloseFade"));
         setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        if (qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect()))
-            setGraphicsEffect(nullptr);
-        hide();
-        setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        if (animated && isVisible() && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::Dialog)) {
+            QPointer<NotificationCenter> guarded(this);
+            const int dx = layoutDirection() == Qt::RightToLeft ? -24 : 24;
+            const double startOpacity = qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect())
+                ? qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect())->opacity()
+                : 1.0;
+            AnimationEngine::instance().slide(this, QPoint(dx, 0), false, MotionController::Scope::Dialog,
+                                              85, QStringLiteral("notifCenterClose"));
+            AnimationEngine::instance().fade(this, startOpacity, 0.0, MotionController::Scope::Dialog,
+                                             85, QStringLiteral("notifCenterCloseFade"), [guarded] {
+                if (!guarded || guarded->open_)
+                    return;
+                if (qobject_cast<QGraphicsOpacityEffect *>(guarded->graphicsEffect()))
+                    guarded->setGraphicsEffect(nullptr);
+                guarded->hide();
+                if (guarded->parentWidget())
+                    guarded->repositionIn(guarded->parentWidget()->rect());
+                guarded->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+            });
+        } else {
+            if (qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect()))
+                setGraphicsEffect(nullptr);
+            hide();
+            if (parentWidget())
+                repositionIn(parentWidget()->rect());
+            setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        }
     }
 }
 
@@ -574,7 +613,7 @@ void NotificationCenter::setFilterScope(alerts::AlertFilter::Scope scope)
     importantFilter_ = false;
     filter_.scope = scope;
     updateFilterButtons();
-    rebuildList(false);
+    rebuildList(animated_ ? CardAnimMode::StaggerVisible : CardAnimMode::None);
 }
 
 void NotificationCenter::updateFilterButtons()
@@ -605,8 +644,82 @@ void NotificationCenter::removeMostRecentVisible()
     const auto items = visibleItems();
     if (items.isEmpty())
         return;
-    if (const auto removed = service_.dismissById(items.first().id))
-        showUndoFor(*removed);
+    const QString targetId = items.first().id;
+    QWidget *cardWidget = nullptr;
+    for (int i = 0; i < listLayout_->count(); ++i) {
+        if (auto *card = dynamic_cast<AlertCard *>(listLayout_->itemAt(i)->widget());
+            card && card->recordId() == targetId) {
+            cardWidget = card;
+            break;
+        }
+    }
+    dismissAlertWithAnimation(items.first(), cardWidget);
+}
+
+void NotificationCenter::dismissAlertWithAnimation(const alerts::AlertRecord &rec, QWidget *cardWidget)
+{
+    if (cardWidget && cardWidget->property("emDismissing").toBool())
+        return;
+    suppressNextRebuild_ = true;
+    const auto removed = service_.dismissById(rec.id);
+    suppressNextRebuild_ = false;
+    if (!removed)
+        return;
+
+    showUndoFor(*removed);
+
+    const int unread = service_.unreadCount();
+    const int crit = service_.activeCriticalCount();
+    unreadBadge_->setBadge(unread == 0 ? tr("0 unread") : tr("%1 unread").arg(unread),
+                           crit > 0 ? NoticeTone::Error : (unread > 0 ? NoticeTone::Accent : NoticeTone::Muted));
+    markAllBtn_->setEnabled(unread > 0);
+    clearBtn_->setEnabled(service_.history().size() > service_.activeCount());
+    const auto remaining = visibleItems();
+    renderedCount_ = remaining.size();
+    removeRecentBtn_->setEnabled(!remaining.isEmpty());
+
+    if (animated_ && cardWidget && cardWidget->isVisible()
+        && MotionController::instance().shouldAnimateWidget(cardWidget, MotionController::Scope::MicroInteraction)) {
+        cardWidget->setProperty("emDismissing", true);
+        cardWidget->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        QPointer<NotificationCenter> guardedThis(this);
+        QPointer<QWidget> guardedCard(cardWidget);
+        AnimationEngine::instance().fade(cardWidget, 1.0, 0.0, MotionController::Scope::MicroInteraction,
+                                         130, QStringLiteral("alertCardDismissFade"));
+        AnimationEngine::instance().animateHeight(cardWidget, cardWidget->height(), 0, false,
+                                                  MotionController::Scope::MicroInteraction, 150,
+                                                  QStringLiteral("alertCardDismissHeight"),
+                                                  [guardedThis, guardedCard] {
+            if (guardedCard) {
+                AnimationEngine::instance().stopForTarget(guardedCard);
+                guardedCard->deleteLater();
+            }
+            if (guardedThis)
+                guardedThis->syncHeaderAndEmptyState();
+        });
+    } else {
+        if (cardWidget) {
+            AnimationEngine::instance().stopForTarget(cardWidget);
+            delete cardWidget;
+        }
+        syncHeaderAndEmptyState();
+    }
+}
+
+void NotificationCenter::syncHeaderAndEmptyState()
+{
+    const int unread = service_.unreadCount();
+    const int crit = service_.activeCriticalCount();
+    unreadBadge_->setBadge(unread == 0 ? tr("0 unread") : tr("%1 unread").arg(unread),
+                           crit > 0 ? NoticeTone::Error : (unread > 0 ? NoticeTone::Accent : NoticeTone::Muted));
+    markAllBtn_->setEnabled(unread > 0);
+    clearBtn_->setEnabled(service_.history().size() > service_.activeCount());
+    const auto items = visibleItems();
+    renderedCount_ = items.size();
+    removeRecentBtn_->setEnabled(!items.isEmpty());
+    const bool empty = items.isEmpty();
+    scroll_->setVisible(!empty);
+    emptyState_->setVisible(empty);
 }
 
 void NotificationCenter::showUndoFor(const alerts::AlertRecord &removed)
@@ -618,6 +731,8 @@ void NotificationCenter::showUndoFor(const alerts::AlertRecord &removed)
     if (!undoBar_->isVisible()) {
         undoBar_->show();
         if (animated_ && MotionController::instance().shouldAnimateWidget(undoBar_, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().slide(undoBar_, QPoint(0, -8), true, MotionController::Scope::MicroInteraction,
+                                              170, QStringLiteral("notifUndoSlide"));
             AnimationEngine::instance().fade(undoBar_, 0.0, 1.0, MotionController::Scope::MicroInteraction, 160,
                                              QStringLiteral("notifUndoIn"));
         }
@@ -630,6 +745,8 @@ void NotificationCenter::hideUndoBar(bool animated)
     if (!undoBar_->isVisible())
         return;
     if (animated && MotionController::instance().shouldAnimateWidget(undoBar_, MotionController::Scope::MicroInteraction)) {
+        AnimationEngine::instance().slide(undoBar_, QPoint(0, -6), false, MotionController::Scope::MicroInteraction,
+                                          130, QStringLiteral("notifUndoSlideOut"));
         AnimationEngine::instance().fade(undoBar_, 1.0, 0.0, MotionController::Scope::MicroInteraction, 140,
                                          QStringLiteral("notifUndoOut"), [this] {
             undoBar_->hide();
@@ -643,8 +760,10 @@ void NotificationCenter::hideUndoBar(bool animated)
     }
 }
 
-void NotificationCenter::rebuildList(bool animateNew)
+void NotificationCenter::rebuildList(CardAnimMode animMode)
 {
+    if (suppressNextRebuild_)
+        return;
     const int unread = service_.unreadCount();
     const int crit = service_.activeCriticalCount();
     unreadBadge_->setBadge(unread == 0 ? tr("0 unread") : tr("%1 unread").arg(unread),
@@ -668,20 +787,48 @@ void NotificationCenter::rebuildList(bool animateNew)
     scroll_->setVisible(!empty);
     emptyState_->setVisible(empty);
 
-    int animIndex = 0;
+    QList<QPair<QWidget *, bool>> created;
+    created.reserve(items.size());
     for (const auto &rec : items) {
-        auto *card = new AlertCard(rec, theme_, service_, [this](const alerts::AlertRecord &target) {
-            if (const auto removed = service_.dismissById(target.id))
-                showUndoFor(*removed);
+        auto *card = new AlertCard(rec, theme_, service_, [this](const alerts::AlertRecord &target, QWidget *widget) {
+            dismissAlertWithAnimation(target, widget);
         }, listHost_);
         listLayout_->insertWidget(listLayout_->count() - 1, card);
+        card->show();
         const bool isNew = initialLoaded_ && !seenAlertIds_.contains(rec.id);
         seenAlertIds_.insert(rec.id);
-        if (animateNew && isNew && animIndex < 4 && animated_
-            && MotionController::instance().shouldAnimateWidget(card, MotionController::Scope::CardEntrance)) {
-            AnimationEngine::instance().fade(card, 0.0, 1.0, MotionController::Scope::CardEntrance, 180,
-                                             QStringLiteral("alertCardIn"));
-            ++animIndex;
+        created.push_back({card, isNew});
+    }
+    listLayout_->activate();
+
+    if (animMode == CardAnimMode::None || !animated_)
+        return;
+
+    int animIndex = 0;
+    for (const auto &entry : created) {
+        QWidget *card = entry.first;
+        const bool isNew = entry.second;
+        if (animMode == CardAnimMode::StaggerVisible) {
+            if (animIndex >= 6)
+                break;
+            if (MotionController::instance().shouldAnimateWidget(card, MotionController::Scope::CardEntrance)) {
+                const int dur = 160 + animIndex * 32;
+                AnimationEngine::instance().slide(card, QPoint(0, 12), true, MotionController::Scope::CardEntrance,
+                                                  dur, QStringLiteral("alertCardSlide"));
+                AnimationEngine::instance().fade(card, 0.0, 1.0, MotionController::Scope::CardEntrance,
+                                                 dur, QStringLiteral("alertCardIn"));
+                ++animIndex;
+            }
+        } else if (animMode == CardAnimMode::NewOnly && isNew) {
+            if (animIndex >= 4)
+                break;
+            if (MotionController::instance().shouldAnimateWidget(card, MotionController::Scope::CardEntrance)) {
+                AnimationEngine::instance().slide(card, QPoint(0, -10), true, MotionController::Scope::CardEntrance,
+                                                  180, QStringLiteral("alertCardSlide"));
+                AnimationEngine::instance().fade(card, 0.0, 1.0, MotionController::Scope::CardEntrance,
+                                                 180, QStringLiteral("alertCardIn"));
+                ++animIndex;
+            }
         }
     }
 }
@@ -699,7 +846,9 @@ void NotificationCenter::keyPressEvent(QKeyEvent *event)
 void NotificationCenter::hideEvent(QHideEvent *event)
 {
     AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterOpen"));
+    AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterOpenFade"));
     AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterClose"));
+    AnimationEngine::instance().cancel(this, QStringLiteral("notifCenterCloseFade"));
     setAttribute(Qt::WA_TransparentForMouseEvents, false);
     if (qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect()))
         setGraphicsEffect(nullptr);
