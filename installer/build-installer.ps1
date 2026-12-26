@@ -39,7 +39,17 @@ $expected = (Get-FileHash -LiteralPath $fixture).Hash
 $env:QT_QPA_PLATFORM = 'offscreen'
 $env:QT_PLUGIN_PATH = ''
 $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
-if ($version -eq '1.9.1') {
+if ($version -eq '1.9.2') {
+    $previous = Join-Path $sandbox 'EndstoneManager-1.9.1-Windows-x64-Setup.exe'
+    Invoke-WebRequest -UseBasicParsing 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.9.1/EndstoneManager-1.9.1-Windows-x64-Setup.exe' -OutFile $previous
+    if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '2aa6c05f35fd09baacdb6930b7a84e08bf78e0f5f562e1998d2e5daba4c15b53') {
+        throw 'The v1.9.1 installer failed the pinned SHA-256 check.'
+    }
+    $installations = @(
+        @{ Path = $previous; Version = '1.9.1' }
+        @{ Path = $setup; Version = $version }
+    )
+} elseif ($version -eq '1.9.1') {
     $previous = Join-Path $sandbox 'EndstoneManager-1.9.0-Windows-x64-Setup.exe'
     Invoke-WebRequest -UseBasicParsing 'https://github.com/BuilderH7X/endstone-manager/releases/download/v1.9.0/EndstoneManager-1.9.0-Windows-x64-Setup.exe' -OutFile $previous
     if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '1bbc1cad8a9cbd61007fd0cfe518f1807bdb36d481ff96015036cee7fb002c10') {

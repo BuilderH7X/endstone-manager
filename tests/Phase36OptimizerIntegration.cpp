@@ -6,6 +6,7 @@
 #include "ui/pages/OptimizationPage.hpp"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -16,6 +17,7 @@
 #include <QLocalSocket>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <cstdio>
@@ -253,6 +255,20 @@ int runPhase36OptimizerIntegration(const QStringList &)
         ok &= check(page.findChild<QWidget *>("optimizerOverviewDetails") != nullptr, "Overview collapsible JSON section present");
         ok &= check(page.findChild<QWidget *>("worldPrepAdvancedDetails") != nullptr, "World Prep collapsible advanced section present");
         ok &= check(page.findChild<QWidget *>("worldPrepProgressBar") != nullptr, "World Prep progress bar present");
+        auto *wpPreset = page.findChild<QComboBox *>("worldPrepSpeedPreset");
+        auto *wpCell = page.findChild<QSpinBox *>("worldPrepCellChunks");
+        auto *wpMargin = page.findChild<QSpinBox *>("worldPrepEdgeMargin");
+        auto *wpSlots = page.findChild<QSpinBox *>("worldPrepMaxAreas");
+        auto *wpSettle = page.findChild<QSpinBox *>("worldPrepSettle");
+        ok &= check(wpPreset && wpCell && wpMargin && wpSlots && wpSettle, "World Prep speed preset controls present");
+        if (wpPreset && wpCell && wpMargin && wpSlots && wpSettle) {
+            wpPreset->setCurrentIndex(1); // Fast / Maintenance (Max Speed)
+            ok &= check(wpCell->value() == 10 && wpMargin->value() == 0 && wpSlots->value() == 10 && wpSettle->value() == 0,
+                        "Fast / Maintenance preset sets Cell=10, Margin=0, Slots=10, Settle=0");
+            wpPreset->setCurrentIndex(0); // restore Balanced
+            ok &= check(wpCell->value() == 8 && wpMargin->value() == 0 && wpSlots->value() == 8 && wpSettle->value() == 0,
+                        "Balanced preset sets Cell=8, Margin=0, Slots=8, Settle=0");
+        }
         auto *capsTable = page.findChild<QTableWidget *>("optimizerCapsTable");
         ok &= check(capsTable != nullptr && capsTable->columnCount() == 7, "Capabilities table includes Why / Notes column");
 

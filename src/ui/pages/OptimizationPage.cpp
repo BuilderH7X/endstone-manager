@@ -721,6 +721,15 @@ QWidget *OptimizationPage::buildWorldPrepTab()
     row1->addWidget(label(tr("Radius (chunks):"), "caption")); row1->addWidget(wpRadius_);
     row1->addStretch();
     commonForm->addRow(tr("Area"), row1);
+    wpSpeedPreset_ = new QComboBox;
+    wpSpeedPreset_->setObjectName(QStringLiteral("worldPrepSpeedPreset"));
+    wpSpeedPreset_->addItems({
+        tr("Balanced (Recommended — 8×8 cells, 8 slots)"),
+        tr("Fast / Maintenance (Max Speed — 10×10 cells, 10 slots)"),
+        tr("Gentle (Low Impact — 6×6 cells, 4 slots)"),
+        tr("Custom"),
+    });
+    commonForm->addRow(tr("Speed"), wpSpeedPreset_);
     wpPausePlayers_ = new QCheckBox(tr("Automatically pause when players are online"));
     wpPausePlayers_->setChecked(true);
     commonForm->addRow(tr("Player safety"), wpPausePlayers_);
@@ -768,12 +777,12 @@ QWidget *OptimizationPage::buildWorldPrepTab()
     advForm->addRow(tr("World seed"), wpSeedEdit_);
 
     auto *row2 = new QHBoxLayout;
-    wpCellChunks_ = new QSpinBox; wpCellChunks_->setRange(1, 10); wpCellChunks_->setValue(4);
-    wpEdgeMargin_ = new QSpinBox; wpEdgeMargin_->setRange(0, 4); wpEdgeMargin_->setValue(2);
-    wpMaxAreas_ = new QSpinBox; wpMaxAreas_->setRange(1, 10); wpMaxAreas_->setValue(2);
-    wpSettle_ = new QSpinBox; wpSettle_->setRange(0, 30); wpSettle_->setValue(2);
-    wpDiskBudget_ = new QSpinBox; wpDiskBudget_->setRange(16, 65536); wpDiskBudget_->setValue(128);
-    wpTargetMspt_ = new QDoubleSpinBox; wpTargetMspt_->setRange(10.0, 48.0); wpTargetMspt_->setValue(35.0);
+    wpCellChunks_ = new QSpinBox; wpCellChunks_->setObjectName("worldPrepCellChunks"); wpCellChunks_->setRange(1, 10); wpCellChunks_->setValue(8);
+    wpEdgeMargin_ = new QSpinBox; wpEdgeMargin_->setObjectName("worldPrepEdgeMargin"); wpEdgeMargin_->setRange(0, 4); wpEdgeMargin_->setValue(0);
+    wpMaxAreas_ = new QSpinBox; wpMaxAreas_->setObjectName("worldPrepMaxAreas"); wpMaxAreas_->setRange(1, 10); wpMaxAreas_->setValue(8);
+    wpSettle_ = new QSpinBox; wpSettle_->setObjectName("worldPrepSettle"); wpSettle_->setRange(0, 30); wpSettle_->setValue(0);
+    wpDiskBudget_ = new QSpinBox; wpDiskBudget_->setObjectName("worldPrepDiskBudget"); wpDiskBudget_->setRange(16, 65536); wpDiskBudget_->setValue(4096);
+    wpTargetMspt_ = new QDoubleSpinBox; wpTargetMspt_->setObjectName("worldPrepTargetMspt"); wpTargetMspt_->setRange(10.0, 48.0); wpTargetMspt_->setValue(40.0);
     row2->addWidget(label(tr("Cell:"), "caption")); row2->addWidget(wpCellChunks_);
     row2->addWidget(label(tr("Margin:"), "caption")); row2->addWidget(wpEdgeMargin_);
     row2->addWidget(label(tr("Slots:"), "caption")); row2->addWidget(wpMaxAreas_);
@@ -783,6 +792,43 @@ QWidget *OptimizationPage::buildWorldPrepTab()
     row2->addStretch();
     advForm->addRow(tr("Governor & layout"), row2);
     advLay->addLayout(advForm);
+
+    connect(wpSpeedPreset_, &QComboBox::currentIndexChanged, this, [this](int idx) {
+        if (idx == 3 || wpApplyingPreset_) return;
+        wpApplyingPreset_ = true;
+        if (idx == 0) { // Balanced (Recommended)
+            wpCellChunks_->setValue(8);
+            wpEdgeMargin_->setValue(0);
+            wpMaxAreas_->setValue(8);
+            wpSettle_->setValue(0);
+            wpTargetMspt_->setValue(40.0);
+        } else if (idx == 1) { // Fast / Maintenance (Max Speed)
+            wpCellChunks_->setValue(10);
+            wpEdgeMargin_->setValue(0);
+            wpMaxAreas_->setValue(10);
+            wpSettle_->setValue(0);
+            wpTargetMspt_->setValue(46.0);
+        } else if (idx == 2) { // Gentle (Low Impact)
+            wpCellChunks_->setValue(6);
+            wpEdgeMargin_->setValue(1);
+            wpMaxAreas_->setValue(4);
+            wpSettle_->setValue(1);
+            wpTargetMspt_->setValue(30.0);
+        }
+        wpApplyingPreset_ = false;
+    });
+    const auto markCustomPreset = [this] {
+        if (!wpApplyingPreset_ && wpSpeedPreset_ && wpSpeedPreset_->currentIndex() != 3) {
+            wpApplyingPreset_ = true;
+            wpSpeedPreset_->setCurrentIndex(3);
+            wpApplyingPreset_ = false;
+        }
+    };
+    connect(wpCellChunks_, &QSpinBox::valueChanged, this, markCustomPreset);
+    connect(wpEdgeMargin_, &QSpinBox::valueChanged, this, markCustomPreset);
+    connect(wpMaxAreas_, &QSpinBox::valueChanged, this, markCustomPreset);
+    connect(wpSettle_, &QSpinBox::valueChanged, this, markCustomPreset);
+    connect(wpTargetMspt_, &QDoubleSpinBox::valueChanged, this, markCustomPreset);
 
     auto *advBtns = new QHBoxLayout;
     wpRecoveryBtn_ = new ActionButton(tr("Recovery"), "refresh");
@@ -805,7 +851,7 @@ QWidget *OptimizationPage::buildWorldPrepTab()
     wpDetailText_ = makeReadOnlyLog("worldPrepDetailText");
     advLay->addWidget(wpDetailText_);
 
-    lay->addWidget(new CollapsibleSection(tr("Advanced details, active ticking areas & recovery"),
+    lay->addWidget(new CollapsibleSection(tr("Advanced details, active ticking areas && recovery"),
                                           QStringLiteral("worldPrepAdvancedDetails"),
                                           advBody, false));
 
@@ -1331,15 +1377,30 @@ void OptimizationPage::updateFromIpc()
     syncDetailPane(diagText_, diagObj);
     workersText_->setPlainText(cachePrefix + QJsonDocument(workersObj).toJson(QJsonDocument::Indented));
 
-    // World Preparation live status + animated progress bar + completion sound cue
+    // World Preparation live status + speed/ETA + animated progress bar + completion sound cue
+    const double wpCpm = wp.value("chunks_per_minute").toDouble(0.0);
+    const double wpCps = wpCpm > 0.0 ? (wpCpm / 60.0) : 0.0;
+    QString wpSpeedEta;
+    if (wpCps > 0.05)
+        wpSpeedEta += tr(" · %1 chunks/s").arg(QString::number(wpCps, 'f', wpCps >= 10.0 ? 0 : 1));
+    if (wp.value("eta_seconds").isDouble()) {
+        const qint64 etaSec = qMax<qint64>(0, qRound64(wp.value("eta_seconds").toDouble()));
+        const qint64 h = etaSec / 3600;
+        const qint64 m = (etaSec % 3600) / 60;
+        const qint64 s = etaSec % 60;
+        const QString etaStr = h > 0 ? tr("%1h %2m").arg(h).arg(m)
+                             : m > 0 ? tr("%1m %2s").arg(m).arg(s)
+                                     : tr("%1s").arg(s);
+        wpSpeedEta += tr(" · ETA %1").arg(etaStr);
+    }
     const QString wpAsyncErr = wp.value("last_async_error").isString()
         ? tr(" · async error: %1").arg(wp.value("last_async_error").toString()) : QString{};
-    wpStatusLabel_->setText(tr("%1State: %2 · Pause: %3 (manual=%4) · Observed: %5/%6 (%7/%8 cells) · Slots: %9 · Retries: %10 · Stage: %11%12")
+    wpStatusLabel_->setText(tr("%1State: %2 · Pause: %3 (manual=%4) · Observed: %5/%6 (%7/%8 cells) · Slots: %9 · Retries: %10 · Stage: %11%12%13")
         .arg(ok ? QString{} : tr("[Cached] "), wpState, wpPause)
         .arg(wp.value("user_paused").toBool() ? tr("yes") : tr("no"))
         .arg(wpObs).arg(wpTargets).arg(wpDone).arg(wpTotal)
         .arg(wp.value("active_slots").toInteger()).arg(wp.value("retry_queue").toInteger())
-        .arg(wp.value("persistence_stage").toString("planned"), wpAsyncErr));
+        .arg(wp.value("persistence_stage").toString("planned"), wpSpeedEta, wpAsyncErr));
 
     if (wpProgressBar_) {
         const double pct = wpTotal > 0 ? std::clamp(100.0 * static_cast<double>(wpDone) / static_cast<double>(wpTotal), 0.0, 100.0) : 0.0;
@@ -1348,8 +1409,8 @@ void OptimizationPage::updateFromIpc()
             wpProgressBar_->setFormat(tr("No active preparation job"));
             lastWpProgressPct_ = 0.0;
         } else {
-            wpProgressBar_->setFormat(tr("%1% (%2/%3 cells · %4)")
-                .arg(qRound(pct)).arg(wpDone).arg(wpTotal).arg(wpState));
+            wpProgressBar_->setFormat(tr("%1% (%2/%3 cells · %4%5)")
+                .arg(qRound(pct)).arg(wpDone).arg(wpTotal).arg(wpState, wpSpeedEta));
             if (isVisible() && MotionController::instance().shouldAnimateWidget(wpProgressBar_, MotionController::Scope::MicroInteraction)) {
                 AnimationEngine::instance().animateScalar(
                     wpProgressBar_, QStringLiteral("wpProgressAnim"), lastWpProgressPct_, pct,

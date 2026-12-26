@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.2 — Faster World Preparation & Endstone Optimizer v1.2.1
+
+- **World Preparation Speed Presets & Faster Defaults:** Replaced the slow legacy defaults (`4×4` cells, `margin 2`, `2` slots, `2 s` settle, `128 MiB` budget) with a **Speed** preset selector defaulting to **Balanced (Recommended — 8×8 cells, 8 slots, 0 s settle, 4,096 MiB budget)** plus **Fast / Maintenance (Max Speed — 10×10 cells, 10 slots, 0 s settle)**, **Gentle (Low Impact)**, and **Custom**. Eliminates the ~10–15 chunks/s artificial ceiling for **~10×–30× faster** real-world pregeneration.
+- **Live Throughput & ETA:** Added live **`chunks/s`** and human-readable **`ETA`** formatting to the World Preparation progress bar and status line.
+- **Pinned Endstone Optimizer v1.2.1:** Updated Windows and Linux pinned release archives to **Endstone Optimizer v1.2.1** (4× faster 250 ms WorldPrep scheduler tick, cached 1 s heavy telemetry, and preserved 1 s governor hysteresis).
+- **UI Polish:** Fixed the `&` mnemonic rendering bug in the World Preparation collapsible section (`active ticking areas _recovery` → `active ticking areas & recovery`).
+
+[v1.9.2 Release Notes](docs/release-notes.md)
+
 ## 1.9.1 — Smooth Notification & Toast Animations
 
 - **Notification Center Open & Close Animations:** Fixed `NotificationCenter::setOpen(true)` checking visibility before `show()`, so the panel now glides in smoothly with a 28 px horizontal slide and opacity fade. Added a crisp 85 ms slide+fade close animation that clears its opacity effect and hides cleanly without blocking clicks underneath.

@@ -18,18 +18,18 @@
 #include <QTemporaryDir>
 
 namespace {
-const auto version = QStringLiteral("1.2.0");
+const auto version = QStringLiteral("1.2.1");
 const auto releaseBase = QStringLiteral("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v%1/").arg(version);
 #ifdef Q_OS_WIN
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-windows-x64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.dll");
 const auto toolkitName = QStringLiteral("optimizer-tools.exe");
-constexpr auto archiveDigest = "2c272885022a27a5409cdcf03fe941475428588a35029fb2d25680b2821683a9";
+constexpr auto archiveDigest = "6a5713656c6e1c6c6059368b309e16fa015101f4d3c2e3c6ffad9c01ae3a44b5";
 #else
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-linux-x86-64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.so");
 const auto toolkitName = QStringLiteral("optimizer-tools");
-constexpr auto archiveDigest = "30d455c5a8e380ab0d3b8748549de973d6e8c27165e3fef34bd7de1ca135bb34";
+constexpr auto archiveDigest = "fb16758dd7660a77b3518cafeebe122900faec60afaa1f265bf95eac7f8dfe7d";
 #endif
 constexpr qint64 archiveLimit = 16 * 1024 * 1024;
 
@@ -344,8 +344,8 @@ QString optimizerSummary(ServerProcess &server)
     const auto &definition = server.definition();
     const bool installed = optimizerBinaryPresent(definition);
     QStringList lines{installed ? QStringLiteral("Native Optimizer file present") : QStringLiteral("Optimizer file absent"),
-                      compatible(definition) ? QStringLiteral("Configured runtime matches Optimizer v1.2.0 / v%1").arg(version)
-                                             : QStringLiteral("Configured runtime differs from Optimizer v1.2.0 / v%1 requirements").arg(version)};
+                      compatible(definition) ? QStringLiteral("Configured runtime matches Optimizer v%1").arg(version)
+                                             : QStringLiteral("Configured runtime differs from Optimizer v%1 requirements").arg(version)};
     if (server.optimizer().isConnected()) {
         lines << QStringLiteral("IPC connected · Optimizer v%1 (protocol v%2)")
                      .arg(server.optimizer().optimizerVersion())

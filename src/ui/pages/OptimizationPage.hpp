@@ -112,7 +112,8 @@ private:
     QPlainTextEdit *tuneText_ = nullptr;
 
     // World Preparation (Chunkize-derived)
-    QComboBox *wpDimCombo_ = nullptr, *wpShapeCombo_ = nullptr;
+    QComboBox *wpDimCombo_ = nullptr, *wpShapeCombo_ = nullptr, *wpSpeedPreset_ = nullptr;
+    bool wpApplyingPreset_ = false;
     QSpinBox *wpCenterX_ = nullptr, *wpCenterZ_ = nullptr, *wpRadius_ = nullptr;
     QSpinBox *wpCellChunks_ = nullptr, *wpEdgeMargin_ = nullptr, *wpMaxAreas_ = nullptr, *wpSettle_ = nullptr;
     QSpinBox *wpDiskBudget_ = nullptr;
