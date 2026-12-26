@@ -97,6 +97,28 @@ void SoundSettingsPage::buildUi()
         tr("Scales all enabled sound categories uniformly."),
         volWrap, masterCard));
 
+    // Simple grouped toggles for ordinary users (synced with per-category switches below)
+    uiGroupToggle_ = new ToggleSwitch(true, masterCard);
+    uiGroupToggle_->setObjectName(QStringLiteral("audioQuickUiToggle"));
+    masterLayout->addWidget(new SettingsRow(
+        tr("UI interaction sounds"),
+        tr("Clicks, switches, tabs, navigation, and dialog cues."),
+        uiGroupToggle_, masterCard));
+
+    notifGroupToggle_ = new ToggleSwitch(true, masterCard);
+    notifGroupToggle_->setObjectName(QStringLiteral("audioQuickNotifToggle"));
+    masterLayout->addWidget(new SettingsRow(
+        tr("Notification sounds"),
+        tr("Alerts, warnings, errors, and update chimes."),
+        notifGroupToggle_, masterCard));
+
+    serverGroupToggle_ = new ToggleSwitch(true, masterCard);
+    serverGroupToggle_->setObjectName(QStringLiteral("audioQuickServerToggle"));
+    masterLayout->addWidget(new SettingsRow(
+        tr("Server & operation sounds"),
+        tr("Server start/stop, backups, world preparation, and completion cues."),
+        serverGroupToggle_, masterCard));
+
     packCombo_ = new QComboBox(masterCard);
     packCombo_->setObjectName(QStringLiteral("audioPackCombo"));
     packCombo_->addItem(tr("Endstone (Default)"), QStringLiteral("endstone"));
@@ -216,7 +238,7 @@ void SoundSettingsPage::buildUi()
     clipRow->addWidget(clipPlayBtn_);
     utilLayout->addWidget(new SettingsRow(
         tr("Bundled sound preview"),
-        tr("Original 24 kHz synthesized PCM assets bundled with Endstone Manager."),
+        tr("Original 48 kHz synthesized PCM assets bundled with Endstone Manager."),
         clipWrap, utilCard));
 
     auto *resetRow = new QHBoxLayout;
@@ -231,6 +253,20 @@ void SoundSettingsPage::buildUi()
 
     connect(masterEnabled_, &QPushButton::toggled, this, [this] { applyFromUi(); });
     connect(mutedToggle_, &QPushButton::toggled, this, [this] { applyFromUi(); });
+    auto wireGroup = [this](ToggleSwitch *toggle, std::initializer_list<SoundCategory> cats) {
+        connect(toggle, &QPushButton::toggled, this, [this, cats](bool on) {
+            if (loading_) return;
+            loading_ = true;
+            for (SoundCategory c : cats)
+                catEnabled_[static_cast<size_t>(c)]->setChecked(on);
+            loading_ = false;
+            applyFromUi();
+        });
+    };
+    wireGroup(uiGroupToggle_, {SoundCategory::Interface, SoundCategory::Navigation, SoundCategory::Dialogs});
+    wireGroup(notifGroupToggle_, {SoundCategory::Alerts, SoundCategory::WarningsErrors});
+    wireGroup(serverGroupToggle_, {SoundCategory::ServerLifecycle, SoundCategory::BackgroundOps,
+                                   SoundCategory::Compatibility, SoundCategory::Success});
     connect(quietModeToggle_, &QPushButton::toggled, this, [this] { applyFromUi(); });
     connect(quietHoursToggle_, &QPushButton::toggled, this, [this] { applyFromUi(); });
     connect(quietFrom_, &QTimeEdit::timeChanged, this, [this] { applyFromUi(); });
@@ -289,6 +325,24 @@ void SoundSettingsPage::loadFromManager()
         catEnabled_[i]->setChecked(s.categoryEnabled[i]);
         catVolume_[i]->setValue(s.categoryVolume[i]);
         catVolLabel_[i]->setText(QStringLiteral("%1%").arg(s.categoryVolume[i]));
+    }
+    if (uiGroupToggle_) {
+        uiGroupToggle_->setChecked(
+            s.categoryEnabled[static_cast<size_t>(SoundCategory::Interface)]
+            || s.categoryEnabled[static_cast<size_t>(SoundCategory::Navigation)]
+            || s.categoryEnabled[static_cast<size_t>(SoundCategory::Dialogs)]);
+    }
+    if (notifGroupToggle_) {
+        notifGroupToggle_->setChecked(
+            s.categoryEnabled[static_cast<size_t>(SoundCategory::Alerts)]
+            || s.categoryEnabled[static_cast<size_t>(SoundCategory::WarningsErrors)]);
+    }
+    if (serverGroupToggle_) {
+        serverGroupToggle_->setChecked(
+            s.categoryEnabled[static_cast<size_t>(SoundCategory::ServerLifecycle)]
+            || s.categoryEnabled[static_cast<size_t>(SoundCategory::BackgroundOps)]
+            || s.categoryEnabled[static_cast<size_t>(SoundCategory::Compatibility)]
+            || s.categoryEnabled[static_cast<size_t>(SoundCategory::Success)]);
     }
     refreshBackendStatus();
     loading_ = false;

@@ -299,6 +299,46 @@ int runPhase28ModernizationStage5(const QStringList &arguments)
             return failModStage5(QStringLiteral("Bounded history exceeded maxHistory limit."));
         if (svc.activeCount() < 1)
             return failModStage5(QStringLiteral("History pruning evicted active alerts."));
+
+        // Remove recent notification & Undo (never deletes unrelated history)
+        const int beforeRemoveCount = svc.history().size();
+        const QString expectedNewestId = svc.history().first().id;
+        const auto removed = svc.removeMostRecent();
+        if (!removed || removed->id != expectedNewestId)
+            return failModStage5(QStringLiteral("removeMostRecent() did not remove the newest notification."));
+        if (svc.history().size() != beforeRemoveCount - 1)
+            return failModStage5(QStringLiteral("removeMostRecent() removed more than one notification."));
+        if (!svc.restoreRecord(*removed) || svc.history().size() != beforeRemoveCount)
+            return failModStage5(QStringLiteral("restoreRecord() failed to undo removeMostRecent()."));
+
+        // NotificationCenter UI: Remove recent button & inline Undo
+        {
+            alerts::NotificationService uiSvc(mgr, mon, maint, QDir(tempDir.path()).filePath(QStringLiteral("ui-hist.json")), &mock);
+            NotificationCenter center(uiSvc);
+            center.resize(460, 520);
+            center.setOpen(true, false);
+            auto *rmBtn = center.findChild<QPushButton *>(QStringLiteral("removeRecentNotificationBtn"));
+            auto *undoBtn = center.findChild<QPushButton *>(QStringLiteral("notificationUndoBtn"));
+            auto *undoBar = center.findChild<QFrame *>(QStringLiteral("notificationUndoBar"));
+            if (!rmBtn || !undoBtn || !undoBar)
+                return failModStage5(QStringLiteral("NotificationCenter missing Remove recent / Undo controls."));
+            if (rmBtn->isEnabled())
+                return failModStage5(QStringLiteral("Remove recent button must be disabled when list is empty."));
+            uiSvc.ingestEvent({QStringLiteral("ui:1"), alerts::AlertCategory::ServerLifecycle, alerts::AlertSeverity::Info,
+                               QStringLiteral("Test"), QStringLiteral("First"), QStringLiteral("One"),
+                               QStringLiteral("s1"), QStringLiteral("Srv"), {}, alerts::AlertTarget::Dashboard, {}, {}, false, false, 0}, 500000);
+            uiSvc.ingestEvent({QStringLiteral("ui:2"), alerts::AlertCategory::ServerLifecycle, alerts::AlertSeverity::Info,
+                               QStringLiteral("Test"), QStringLiteral("Second"), QStringLiteral("Two"),
+                               QStringLiteral("s1"), QStringLiteral("Srv"), {}, alerts::AlertTarget::Dashboard, {}, {}, false, false, 0}, 501000);
+            if (!rmBtn->isEnabled() || center.renderedCardCount() != 2)
+                return failModStage5(QStringLiteral("Remove recent button did not enable with 2 notifications."));
+            rmBtn->click();
+            if (uiSvc.history().size() != 1 || !undoBar->isVisible())
+                return failModStage5(QStringLiteral("Remove recent did not remove only newest item or show Undo bar."));
+            undoBtn->click();
+            if (uiSvc.history().size() != 2)
+                return failModStage5(QStringLiteral("Undo button did not restore the removed notification."));
+        }
         svc.flushHistory();
 
         // Reload persistence check (including corrupted JSON safety)

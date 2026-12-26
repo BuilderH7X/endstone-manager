@@ -18,18 +18,18 @@
 #include <QTemporaryDir>
 
 namespace {
-const auto version = QStringLiteral("1.1.0");
+const auto version = QStringLiteral("1.2.0");
 const auto releaseBase = QStringLiteral("https://github.com/BuilderH7X/endstone-optimizer/releases/download/v%1/").arg(version);
 #ifdef Q_OS_WIN
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-windows-x64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.dll");
 const auto toolkitName = QStringLiteral("optimizer-tools.exe");
-constexpr auto archiveDigest = "4df0bac198f593de7fcf0a45dec9473d67c869adfd1ee223db0368beef383e7b";
+constexpr auto archiveDigest = "2c272885022a27a5409cdcf03fe941475428588a35029fb2d25680b2821683a9";
 #else
 const auto packageName = QStringLiteral("endstone-optimizer-v%1-linux-x86-64.zip").arg(version);
 const auto pluginName = QStringLiteral("endstone_optimizer.so");
 const auto toolkitName = QStringLiteral("optimizer-tools");
-constexpr auto archiveDigest = "a7c73d44152843580a21a56271aa319b154a0cd7e6040c5d31d603f1cbbd7c2d";
+constexpr auto archiveDigest = "30d455c5a8e380ab0d3b8748549de973d6e8c27165e3fef34bd7de1ca135bb34";
 #endif
 constexpr qint64 archiveLimit = 16 * 1024 * 1024;
 
@@ -61,7 +61,7 @@ OptimizerAdvisorExport lastAdvisor(const QString &root)
         const auto data = QJsonDocument::fromJson(content::boundedRead(file.absoluteFilePath(), 1024 * 1024)).object();
         const auto reportVersion = data.value("plugin").toString();
         if (data.value("schema_version").toInt() != 1 || data.value("kind").toString() != "advisor"
-            || (reportVersion != "1.2.0" && reportVersion != version && reportVersion != "1.0.0" && reportVersion != "0.9.0")
+            || (reportVersion != version && reportVersion != "1.1.0" && reportVersion != "1.0.0" && reportVersion != "0.9.0")
             || (data.value("endstone").toString() != "0.11.17" && data.value("endstone").toString() != "0.11.18")
             || !data.value("advisor").isObject()) continue;
         report = {file.absoluteFilePath(), file.lastModified(), data};
@@ -263,11 +263,11 @@ QString applyOptimizerTuning(const ServerDefinition &server, const OptimizerAdvi
     const QString reportBedrock = report.data.value("bedrock").toString();
     if (!compatible(server) || report.data.value("schema_version").toInt() != 1
         || report.data.value("kind").toString() != "advisor"
-        || (reportVer != "1.2.0" && reportVer != version && reportVer != "1.0.0")
+        || (reportVer != version && reportVer != "1.1.0" && reportVer != "1.0.0")
         || (reportEndstone != "0.11.17" && reportEndstone != "0.11.18")
         || (reportBedrock != "26.70" && reportBedrock != "1.26.70.3"
             && reportBedrock != "26.71" && reportBedrock != "1.26.71.1"))
-        return QStringLiteral("Use an advisor export from Optimizer v%1 (or v1.0.0) on the matching Bedrock runtime.").arg(version);
+        return QStringLiteral("Use an advisor export from Optimizer v%1 (or v1.1.0 / v1.0.0) on the matching Bedrock runtime.").arg(version);
     const auto tuning = report.data.value("tuning").toObject();
     const auto list = tuning.value("recommendations").toArray();
     if (tuning.value("schema_version").toInt() != 1 || list.isEmpty() || list.size() > 3)

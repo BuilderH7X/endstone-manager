@@ -237,11 +237,24 @@ int runPhase36OptimizerIntegration(const QStringList &)
         ok &= check(reconnectBtn != nullptr && reconnectBtn->isEnabled(), "Reconnect IPC button enabled when server selected");
         auto *addonTable = page.findChild<QTableWidget *>("optimizerAddonTable");
         ok &= check(addonTable != nullptr && addonTable->columnCount() == 6, "Add-on table includes Mean/Median/p95 columns");
-        for (const auto &sec : {"overview", "addons", "workload", "autotune", "diagnostics",
-                                "workers", "worldprep", "reports", "capabilities", "config"}) {
+        for (const auto &sec : {"overview", "addons", "workload", "autotune",
+                                "worldprep", "diagnostics", "advanced"}) {
             page.openSection(QString::fromLatin1(sec));
             ok &= check(page.currentSection() == QString::fromLatin1(sec), "Section tab navigation works");
         }
+        // Legacy section aliases must route cleanly to the simplified 7-tab structure
+        page.openSection(QStringLiteral("reports"));
+        ok &= check(page.currentSection() == QStringLiteral("diagnostics"), "Legacy 'reports' alias routes to 'diagnostics'");
+        for (const auto &alias : {"workers", "capabilities", "config"}) {
+            page.openSection(QString::fromLatin1(alias));
+            ok &= check(page.currentSection() == QStringLiteral("advanced"), "Legacy advanced alias routes to 'advanced'");
+        }
+        ok &= check(page.findChild<QLabel *>("optimizerHealthBadge") != nullptr, "Overview health badge present");
+        ok &= check(page.findChild<QWidget *>("optimizerOverviewDetails") != nullptr, "Overview collapsible JSON section present");
+        ok &= check(page.findChild<QWidget *>("worldPrepAdvancedDetails") != nullptr, "World Prep collapsible advanced section present");
+        ok &= check(page.findChild<QWidget *>("worldPrepProgressBar") != nullptr, "World Prep progress bar present");
+        auto *capsTable = page.findChild<QTableWidget *>("optimizerCapsTable");
+        ok &= check(capsTable != nullptr && capsTable->columnCount() == 7, "Capabilities table includes Why / Notes column");
 
         // Connect real mock IPC to active server and verify wpAreasTable populates
         auto *proc = manager.active();

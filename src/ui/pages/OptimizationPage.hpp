@@ -8,18 +8,19 @@
 #include <QWidget>
 
 class ActionButton;
+class MonitoringService;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
+class QProgressBar;
 class QSpinBox;
 class QStackedWidget;
 class QTableWidget;
 class SectionTabs;
 class ServerManager;
-class MonitoringService;
 class StatusBadge;
 
 class OptimizationPage final : public QWidget {
@@ -54,12 +55,9 @@ private:
     QWidget *buildAddonsTab();
     QWidget *buildWorkloadTab();
     QWidget *buildAutotuneTab();
-    QWidget *buildDiagnosticsTab();
-    QWidget *buildWorkersTab();
     QWidget *buildWorldPrepTab();
-    QWidget *buildReportsTab();
-    QWidget *buildCapabilitiesTab();
-    QWidget *buildConfigTab();
+    QWidget *buildDiagnosticsAndReportsTab();
+    QWidget *buildAdvancedSettingsTab();
 
     ServerManager &manager_;
     MonitoringService &monitor_;
@@ -74,6 +72,8 @@ private:
     QElapsedTimer exportWait_;
     QElapsedTimer wpAreasTimer_;
     QString wpBoundServerId_;
+    QString lastWpState_;
+    double lastWpProgressPct_ = 0.0;
     bool refreshing_ = false, applying_ = false, binaryPresent_ = false;
     QList<ActionButton *> ipcButtons_;
     ActionButton *reconnectIpcBtn_ = nullptr;
@@ -83,29 +83,33 @@ private:
     StatusBadge *connBadge_ = nullptr, *gateABadge_ = nullptr, *gateBBadge_ = nullptr;
     QLabel *status_ = nullptr, *live_ = nullptr, *ipcStatus_ = nullptr;
 
-    // Overview
+    // Overview — beginner-friendly health summary
+    StatusBadge *healthBadge_ = nullptr;
+    QLabel *ovTpsMspt_ = nullptr;
+    QLabel *ovRuntime_ = nullptr;
+    QLabel *ovAddons_ = nullptr;
+    QLabel *ovWorkload_ = nullptr;
+    QLabel *ovWorkers_ = nullptr;
+    QLabel *ovWorldPrep_ = nullptr;
+    QLabel *ovIncidents_ = nullptr;
+    QLabel *ovCompat_ = nullptr;
     QPlainTextEdit *overviewText_ = nullptr;
 
     // Add-on Performance
     QComboBox *addonModeCombo_ = nullptr;
+    QLabel *addonSummary_ = nullptr;
     QPlainTextEdit *addonText_ = nullptr;
     QTableWidget *addonTable_ = nullptr;
 
-    // Workload & Entities
+    // Server Workload
     QComboBox *workloadModeCombo_ = nullptr;
+    QLabel *workloadSummary_ = nullptr;
     QPlainTextEdit *workloadText_ = nullptr;
 
-    // Autotuning
+    // Optimization (Hardware-aware Autotuning)
     QComboBox *tuneProfileCombo_ = nullptr, *tuneModeCombo_ = nullptr;
+    QLabel *tuneSummary_ = nullptr;
     QPlainTextEdit *tuneText_ = nullptr;
-
-    // Native Diagnostics
-    QPlainTextEdit *diagText_ = nullptr;
-
-    // Multicore & Workers
-    QLabel *workersNotice_ = nullptr;
-    QPlainTextEdit *workersText_ = nullptr;
-    ActionButton *workersToggleBtn_ = nullptr;
 
     // World Preparation (Chunkize-derived)
     QComboBox *wpDimCombo_ = nullptr, *wpShapeCombo_ = nullptr;
@@ -115,22 +119,27 @@ private:
     QDoubleSpinBox *wpTargetMspt_ = nullptr;
     QLineEdit *wpSeedEdit_ = nullptr;
     QCheckBox *wpPausePlayers_ = nullptr;
+    QProgressBar *wpProgressBar_ = nullptr;
     QLabel *wpStatusLabel_ = nullptr, *wpPersistenceBadge_ = nullptr, *wpAttributionLabel_ = nullptr;
     QTableWidget *wpAreasTable_ = nullptr;
     QPlainTextEdit *wpDetailText_ = nullptr;
     ActionButton *wpStartBtn_ = nullptr, *wpPauseBtn_ = nullptr, *wpResumeBtn_ = nullptr, *wpCancelBtn_ = nullptr;
     ActionButton *wpRecoveryBtn_ = nullptr, *wpRecoveryClearBtn_ = nullptr;
 
-    // Reports & legacy controls (preserved for compatibility)
+    // Diagnostics & Reports
+    QLabel *diagSummary_ = nullptr;
+    QPlainTextEdit *diagText_ = nullptr;
     QComboBox *profile_ = nullptr;
     QPlainTextEdit *report_ = nullptr;
     ActionButton *refresh_ = nullptr, *export_ = nullptr, *apply_ = nullptr, *profileApply_ = nullptr, *worldPreparation_ = nullptr;
 
-    // Capabilities & Compatibility
+    // Advanced Settings (Workers, Capabilities, Config)
+    QLabel *workersNotice_ = nullptr;
+    QLabel *workersSummary_ = nullptr;
+    QPlainTextEdit *workersText_ = nullptr;
+    ActionButton *workersToggleBtn_ = nullptr;
     QTableWidget *capsTable_ = nullptr;
     QLabel *evidenceLabel_ = nullptr;
-
-    // Optimizer Configuration
     QPlainTextEdit *configEditor_ = nullptr;
     QLabel *configStatus_ = nullptr;
 };

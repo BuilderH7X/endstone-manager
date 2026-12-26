@@ -33,16 +33,17 @@
 
 #ifdef ENDSTONE_HAS_MULTIMEDIA
 #include <QAudioDevice>
-#include <QFutureWatcher>
 #include <QMediaDevices>
 #include <QSoundEffect>
-#include <QtConcurrentRun>
+#include <QThread>
 #endif
 
 namespace {
 
-constexpr int kMaxCachedVoices = 20;
+constexpr int kMaxCachedVoices = 48;
+constexpr int kPoolSizePerAsset = 2;
 constexpr int kMaxSimultaneousVoices = 4;
+constexpr qint64 kPendingPlayMaxAgeMs = 2000;
 constexpr auto kMediaCode = "AUDIO-001";
 constexpr auto kLoadFailCode = "AUDIO-002";
 
@@ -56,16 +57,16 @@ struct CategoryMeta {
 };
 
 constexpr std::array<CategoryMeta, static_cast<size_t>(SoundCategory::Count)> kCategoryMeta{{
-    {SoundCategory::Interface,       "ui",            "Interface",                        "ui/click",             45, false},
-    {SoundCategory::Navigation,      "navigation",    "Navigation & tabs",                "ui/navigation",        50, false},
-    {SoundCategory::Dialogs,         "dialogs",       "Dialogs & prompts",                "ui/dialog_open",       45, false},
-    {SoundCategory::Success,         "success",       "Save & completion feedback",       "notifications/success",65, true},
+    {SoundCategory::Interface,       "ui",            "Interface",                        "ui/click",             60, true},
+    {SoundCategory::Navigation,      "navigation",    "Navigation & tabs",                "ui/navigation",        60, true},
+    {SoundCategory::Dialogs,         "dialogs",       "Dialogs & prompts",                "ui/dialog_open",       55, true},
+    {SoundCategory::Success,         "success",       "Save & completion feedback",       "notifications/success",75, true},
     {SoundCategory::WarningsErrors,  "warnings",      "Warnings & errors",                "notifications/warning",85, true},
     {SoundCategory::ServerLifecycle, "server",        "Server lifecycle",                 "server/online",        90, true},
-    {SoundCategory::Alerts,          "alerts",        "Notifications & alerts",           "notifications/notice", 70, true},
+    {SoundCategory::Alerts,          "alerts",        "Notifications & alerts",           "notifications/notice", 75, true},
     {SoundCategory::BackgroundOps,   "backups",       "Backups, updates & tasks",         "backups/completed",    75, true},
-    {SoundCategory::Compatibility,   "compatibility", "Compatibility & content checks",   "content/scan",         65, true},
-    {SoundCategory::Players,         "players",       "Players",                          "players/join",         40, false},
+    {SoundCategory::Compatibility,   "compatibility", "Compatibility & content checks",   "content/scan",         70, true},
+    {SoundCategory::Players,         "players",       "Players",                          "players/join",         45, false},
 }};
 
 int cooldownForPriorityMs(SoundPriority priority)
@@ -121,10 +122,12 @@ SoundCategory legacyPrefixCategory(const QString &path)
         if (path == QLatin1String("files/saved")) return SoundCategory::Success;
         return SoundCategory::BackgroundOps;
     }
-    if (prefix == QLatin1String("backups")) {
+    if (prefix == QLatin1String("backups") || prefix == QLatin1String("worldprep")) {
         if (path == QLatin1String("backups/failed")) return SoundCategory::WarningsErrors;
         return SoundCategory::BackgroundOps;
     }
+    if (prefix == QLatin1String("updates"))
+        return SoundCategory::Alerts;
     if (prefix == QLatin1String("notifications")) {
         if (path == QLatin1String("notifications/warning") || path == QLatin1String("notifications/error")
             || path == QLatin1String("notifications/critical") || path == QLatin1String("notifications/performance"))
@@ -167,27 +170,24 @@ public:
     {
         if (Diagnostics::safeMode() || QApplication::platformName() == QLatin1String("offscreen"))
             return;
-        connect(&discovery_, &QFutureWatcher<QAudioDevice>::finished, this, [this] {
-            devices_ = std::make_unique<QMediaDevices>();
-            connect(devices_.get(), &QMediaDevices::audioOutputsChanged, this, [this] {
-                applyDevice(QMediaDevices::defaultAudioOutput());
-            });
-            applyDevice(discovery_.result());
-        });
-        QTimer::singleShot(0, this, [this] {
-            discovery_.setFuture(QtConcurrent::run(&QMediaDevices::defaultAudioOutput));
-        });
+        clock_.start();
+        QTimer::singleShot(0, this, [this] { ensureDeviceInitialized(); });
     }
 
     ~QtMultimediaSoundBackend() override
     {
         stopAll();
-        if (discovery_.isRunning())
-            discovery_.waitForFinished();
     }
 
     QString backendName() const override { return QStringLiteral("QtMultimedia"); }
-    bool isAvailable() const override { return hasDevice_; }
+    bool isAvailable() const override
+    {
+        if (!deviceInitialized_ && !Diagnostics::safeMode()
+            && QApplication::platformName() != QLatin1String("offscreen")) {
+            return !QMediaDevices::defaultAudioOutput().isNull();
+        }
+        return hasDevice_;
+    }
 
     int activeVoiceCount() const override
     {
@@ -200,13 +200,24 @@ public:
     void preload(const QStringList &assetPaths) override
     {
         preloadQueue_ = assetPaths;
+        if (Diagnostics::safeMode() || QApplication::platformName() == QLatin1String("offscreen"))
+            return;
+        if (QThread::currentThread() != thread()) {
+            QMetaObject::invokeMethod(this, [this, assetPaths] { preload(assetPaths); }, Qt::QueuedConnection);
+            return;
+        }
+        ensureDeviceInitialized();
         if (!hasDevice_) return;
         for (const QString &path : assetPaths)
-            ensureVoice(path);
+            acquireVoice(path, false);
     }
 
     void stopAll() override
     {
+        if (QThread::currentThread() != thread()) {
+            QMetaObject::invokeMethod(this, [this] { stopAll(); }, Qt::QueuedConnection);
+            return;
+        }
         for (auto &v : voices_) {
             v.pending = false;
             if (v.effect)
@@ -216,23 +227,50 @@ public:
 
     bool play(const SoundPlayRequest &request) override
     {
+        if (Diagnostics::safeMode() || QApplication::platformName() == QLatin1String("offscreen"))
+            return false;
+        if (QThread::currentThread() != thread()) {
+            QMetaObject::invokeMethod(this, [this, request] { (void)playOnMainThread(request); }, Qt::QueuedConnection);
+            return true;
+        }
+        return playOnMainThread(request);
+    }
+
+private:
+    struct CachedVoice {
+        QString path;
+        int slot = 0;
+        std::unique_ptr<QSoundEffect> effect;
+        qint64 lastUsedMs = -10000;
+        SoundPriority lastPriority = SoundPriority::Normal;
+        bool pending = false;
+    };
+
+    void ensureDeviceInitialized()
+    {
+        if (deviceInitialized_) return;
+        deviceInitialized_ = true;
+        // Initialize QMediaDevices safely on the main GUI thread (avoids worker-thread COM/WASAPI issues).
+        devices_ = std::make_unique<QMediaDevices>(this);
+        connect(devices_.get(), &QMediaDevices::audioOutputsChanged, this, [this] {
+            applyDevice(QMediaDevices::defaultAudioOutput());
+        });
+        applyDevice(QMediaDevices::defaultAudioOutput());
+    }
+
+    bool playOnMainThread(const SoundPlayRequest &request)
+    {
+        ensureDeviceInitialized();
+        if (!hasDevice_) {
+            // Re-probe once in case a device connected after initial probe.
+            applyDevice(QMediaDevices::defaultAudioOutput());
+        }
         if (!hasDevice_) {
             lastError_ = QStringLiteral("No audio output device is currently available.");
             return false;
         }
-        CachedVoice *voice = ensureVoice(request.assetPath);
-        if (!voice || !voice->effect) {
-            lastError_ = QStringLiteral("Could not allocate audio voice (cache limit reached).");
-            return false;
-        }
-        if (voice->effect->isPlaying()) {
-            if (request.priority != SoundPriority::Critical || voice->lastPriority == SoundPriority::Critical)
-                return false;
-            voice->effect->stop();
-        }
         if (activeVoiceCount() >= kMaxSimultaneousVoices) {
             if (request.priority == SoundPriority::Critical) {
-                // Preempt oldest low/normal voice for critical alert
                 auto victim = std::find_if(voices_.begin(), voices_.end(),
                     [](const CachedVoice &v) { return v.effect && v.effect->isPlaying() && v.lastPriority != SoundPriority::Critical; });
                 if (victim != voices_.end())
@@ -243,10 +281,24 @@ public:
                 return false;
             }
         }
+        CachedVoice *voice = acquireVoice(request.assetPath, true);
+        if (!voice || !voice->effect) {
+            lastError_ = QStringLiteral("Could not allocate audio voice (cache limit reached).");
+            return false;
+        }
+        if (voice->effect->isPlaying()) {
+            if (request.priority == SoundPriority::Critical && voice->lastPriority != SoundPriority::Critical)
+                voice->effect->stop();
+            else if (request.priority == SoundPriority::Low)
+                return false;
+            else
+                voice->effect->stop();
+        }
         voice->lastUsedMs = clock_.elapsed();
         voice->lastPriority = request.priority;
         voice->effect->setVolume(std::clamp(request.volume, 0.0, 1.0));
         if (voice->effect->status() == QSoundEffect::Ready) {
+            voice->pending = false;
             voice->effect->play();
             return true;
         }
@@ -260,19 +312,11 @@ public:
         return false;
     }
 
-private:
-    struct CachedVoice {
-        QString path;
-        std::unique_ptr<QSoundEffect> effect;
-        qint64 lastUsedMs = -10000;
-        SoundPriority lastPriority = SoundPriority::Normal;
-        bool pending = false;
-    };
-
     void applyDevice(const QAudioDevice &device)
     {
         voices_.clear();
         hasDevice_ = !device.isNull();
+        currentDevice_ = device;
         if (!hasDevice_) {
             lastError_ = QStringLiteral("No audio output is available.");
             Diagnostics::record(Diagnostics::Level::Notice, Diagnostics::Area::Audio, kMediaCode,
@@ -282,30 +326,39 @@ private:
         lastError_.clear();
         if (!clock_.isValid()) clock_.start();
         for (const QString &path : preloadQueue_)
-            ensureVoice(path);
+            acquireVoice(path, false);
     }
 
-    CachedVoice *ensureVoice(const QString &path)
+    CachedVoice *acquireVoice(const QString &path, bool allowPoolSecondSlot)
     {
-        auto found = std::find_if(voices_.begin(), voices_.end(),
-            [&path](const CachedVoice &v) { return v.path == path; });
-        if (found != voices_.end())
-            return &(*found);
+        // Prefer an idle voice already loaded for this asset.
+        CachedVoice *firstMatch = nullptr;
+        int existingCount = 0;
+        for (auto &v : voices_) {
+            if (v.path != path || !v.effect) continue;
+            ++existingCount;
+            if (!firstMatch) firstMatch = &v;
+            if (!v.effect->isPlaying() && !v.pending)
+                return &v;
+        }
+        // If existing slot(s) are busy, allocate a second pooled slot for smooth overlap.
+        if (firstMatch && (!allowPoolSecondSlot || existingCount >= kPoolSizePerAsset))
+            return firstMatch;
 
         if (static_cast<int>(voices_.size()) >= kMaxCachedVoices) {
             auto idle = voices_.end();
             for (auto it = voices_.begin(); it != voices_.end(); ++it) {
-                if (it->effect && !it->effect->isPlaying()
+                if (it->effect && !it->effect->isPlaying() && !it->pending
                     && (idle == voices_.end() || it->lastUsedMs < idle->lastUsedMs)) {
                     idle = it;
                 }
             }
             if (idle == voices_.end())
-                return nullptr;
+                return firstMatch;
             voices_.erase(idle);
         }
 
-        auto sound = std::make_unique<QSoundEffect>(QMediaDevices::defaultAudioOutput());
+        auto sound = std::make_unique<QSoundEffect>(currentDevice_.isNull() ? QMediaDevices::defaultAudioOutput() : currentDevice_);
         auto *raw = sound.get();
         connect(raw, &QSoundEffect::statusChanged, this, [this, raw] {
             if (raw->status() == QSoundEffect::Error) {
@@ -318,13 +371,15 @@ private:
                 if (entry.effect.get() != raw || !entry.pending || raw->status() != QSoundEffect::Ready)
                     continue;
                 entry.pending = false;
-                if (clock_.elapsed() - entry.lastUsedMs < 600 && activeVoiceCount() < kMaxSimultaneousVoices)
+                if (clock_.elapsed() - entry.lastUsedMs < kPendingPlayMaxAgeMs
+                    && activeVoiceCount() < kMaxSimultaneousVoices) {
                     raw->play();
+                }
                 break;
             }
         });
         raw->setSource(QUrl(QStringLiteral("qrc:/audio/%1.wav").arg(path)));
-        voices_.push_back({path, std::move(sound), -10000, SoundPriority::Normal, false});
+        voices_.push_back({path, existingCount, std::move(sound), -10000, SoundPriority::Normal, false});
         return &voices_.back();
     }
 
@@ -332,8 +387,9 @@ private:
     QStringList preloadQueue_;
     std::vector<CachedVoice> voices_;
     std::unique_ptr<QMediaDevices> devices_;
-    QFutureWatcher<QAudioDevice> discovery_;
+    QAudioDevice currentDevice_;
     QString lastError_;
+    bool deviceInitialized_ = false;
     bool hasDevice_ = false;
 };
 #endif
@@ -405,6 +461,9 @@ SoundCategory soundEventCategory(SoundEvent event)
     case SoundEvent::BackupVerified:
     case SoundEvent::BackupRestore:
     case SoundEvent::TaskStarted:
+    case SoundEvent::WorldPrepStart:
+    case SoundEvent::WorldPrepPause:
+    case SoundEvent::WorldPrepComplete:
         return SoundCategory::BackgroundOps;
     case SoundEvent::ServerStart:
     case SoundEvent::ServerProgress:
@@ -423,6 +482,7 @@ SoundCategory soundEventCategory(SoundEvent event)
     case SoundEvent::PlayerModeration:
         return SoundCategory::Players;
     case SoundEvent::AlertInfo:
+    case SoundEvent::UpdateAvailable:
         return SoundCategory::Alerts;
     case SoundEvent::Count:
         break;
@@ -507,6 +567,10 @@ const char *soundEventAssetPath(SoundEvent event)
     case SoundEvent::AlertCritical:         return "notifications/critical";
     case SoundEvent::AlertRecovery:         return "notifications/recovery";
     case SoundEvent::AlertPerformance:      return "notifications/performance";
+    case SoundEvent::WorldPrepStart:        return "worldprep/start";
+    case SoundEvent::WorldPrepPause:        return "worldprep/pause";
+    case SoundEvent::WorldPrepComplete:     return "worldprep/completed";
+    case SoundEvent::UpdateAvailable:       return "updates/available";
     case SoundEvent::Count:                 break;
     }
     return "ui/click";
@@ -564,16 +628,15 @@ SoundSettings SoundSettings::load()
         s.categoryVolume[i] = legacyVol;
         if (ver >= 2) {
             s.categoryEnabled[i] = store.value(QStringLiteral("catEnabled/%1").arg(key), s.categoryEnabled[i]).toBool();
-            if (ver < 3 && (kCategoryMeta[i].category == SoundCategory::Interface
+            if (ver < 4 && (kCategoryMeta[i].category == SoundCategory::Interface
                             || kCategoryMeta[i].category == SoundCategory::Navigation
                             || kCategoryMeta[i].category == SoundCategory::Dialogs)) {
-                s.categoryEnabled[i] = false;
+                // Schema v3 erroneously forced core UI/Nav/Dialog cues off; restore them on upgrade.
+                s.categoryEnabled[i] = true;
             }
         } else {
-            const bool isUiNoise = (kCategoryMeta[i].category == SoundCategory::Interface
-                                    || kCategoryMeta[i].category == SoundCategory::Navigation
-                                    || kCategoryMeta[i].category == SoundCategory::Dialogs);
-            s.categoryEnabled[i] = isUiNoise ? false : (legacyVol > 0);
+            const bool isUiNoise = (kCategoryMeta[i].category == SoundCategory::Players);
+            s.categoryEnabled[i] = isUiNoise ? false : (legacyVol > 0 || kCategoryMeta[i].defaultEnabled);
             if (legacyVol == 0)
                 s.categoryVolume[i] = kCategoryMeta[i].defaultVolume;
         }
@@ -685,7 +748,19 @@ SoundManager::SoundManager(QWidget *window, std::unique_ptr<ISoundBackend> custo
         impl_->backend->preload({
             QStringLiteral("ui/click"),
             QStringLiteral("ui/click_soft"),
+            QStringLiteral("ui/navigation"),
+            QStringLiteral("ui/tab"),
+            QStringLiteral("ui/toggle_on"),
+            QStringLiteral("ui/toggle_off"),
+            QStringLiteral("ui/dialog_open"),
+            QStringLiteral("ui/dialog_close"),
             QStringLiteral("notifications/notice"),
+            QStringLiteral("notifications/success"),
+            QStringLiteral("notifications/warning"),
+            QStringLiteral("notifications/error"),
+            QStringLiteral("server/start"),
+            QStringLiteral("server/online"),
+            QStringLiteral("server/shutdown"),
         });
     }
     if (qApp)
@@ -903,8 +978,42 @@ bool SoundManager::eventFilter(QObject *object, QEvent *event)
         stopAll();
     }
 
-    if (qobject_cast<const QDialog *>(object) || qobject_cast<const QAbstractButton *>(object))
-        return false; // Keep all button, toggle, tab, hover, and dialog interactions silent.
+    if (!impl_->window || !impl_->settings.enabled || impl_->settings.muted)
+        return false;
+
+    const auto type = event->type();
+    if (type == QEvent::MouseButtonRelease) {
+        auto *btn = qobject_cast<QAbstractButton *>(object);
+        auto *me = static_cast<QMouseEvent *>(event);
+        if (btn && me->button() == Qt::LeftButton && btn->isEnabled() && btn->isVisible()
+            && btn->rect().contains(me->pos()) && btn->window() == impl_->window
+            && !btn->objectName().startsWith(QLatin1String("audio"))
+            && !btn->property("silentSound").toBool()) {
+            if (btn->isCheckable()) {
+                // toggled state updates immediately after release for standard controls;
+                // reflect the upcoming toggle direction cleanly.
+                playEvent(!btn->isChecked() ? SoundEvent::ToggleOn : SoundEvent::ToggleOff);
+            } else {
+                const QString cls = QString::fromLatin1(btn->metaObject()->className());
+                playEvent(cls.contains(QLatin1String("Navigation")) ? SoundEvent::NavSwitch : SoundEvent::UiClickSoft);
+            }
+        }
+    } else if (type == QEvent::Enter && impl_->settings.hoverEnabled) {
+        auto *btn = qobject_cast<QAbstractButton *>(object);
+        if (btn && btn->isEnabled() && btn->isVisible() && btn->window() == impl_->window
+            && !btn->property("silentSound").toBool()) {
+            playEvent(SoundEvent::HoverSubtle);
+        }
+    } else if (type == QEvent::Show || type == QEvent::Hide) {
+        auto *dlg = qobject_cast<QDialog *>(object);
+        if (dlg && !dlg->testAttribute(Qt::WA_DontShowOnScreen)
+            && dlg->windowFlags().testFlag(Qt::Dialog)) {
+            if (type == QEvent::Show && dlg->isVisible())
+                playEvent(SoundEvent::DialogOpen);
+            else if (type == QEvent::Hide)
+                playEvent(SoundEvent::DialogClose);
+        }
+    }
     return false;
 }
 

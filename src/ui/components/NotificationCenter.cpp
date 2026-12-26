@@ -21,16 +21,7 @@
 
 namespace {
 
-NoticeTone toneForSeverity(alerts::AlertSeverity s)
-{
-    switch (s) {
-    case alerts::AlertSeverity::Critical: return NoticeTone::Error;
-    case alerts::AlertSeverity::Warning:  return NoticeTone::Warning;
-    case alerts::AlertSeverity::Success:  return NoticeTone::Accent;
-    case alerts::AlertSeverity::Info:     return NoticeTone::Info;
-    }
-    return NoticeTone::Info;
-}
+constexpr int kFilterImportant = 100;
 
 QColor colorForSeverity(alerts::AlertSeverity s, const Theme &theme)
 {
@@ -46,12 +37,12 @@ QColor colorForSeverity(alerts::AlertSeverity s, const Theme &theme)
 QString actionLabelFor(alerts::AlertTarget target)
 {
     switch (target) {
-    case alerts::AlertTarget::Dashboard:     return QStringLiteral("Open Dashboard");
-    case alerts::AlertTarget::Console:       return QStringLiteral("Open Console");
-    case alerts::AlertTarget::Performance:   return QStringLiteral("View Performance");
-    case alerts::AlertTarget::Players:       return QStringLiteral("Open Players");
-    case alerts::AlertTarget::Backups:       return QStringLiteral("Open Backups");
-    case alerts::AlertTarget::Configuration: return QStringLiteral("Open Config");
+    case alerts::AlertTarget::Dashboard:     return QStringLiteral("Open");
+    case alerts::AlertTarget::Console:       return QStringLiteral("Console");
+    case alerts::AlertTarget::Performance:   return QStringLiteral("Performance");
+    case alerts::AlertTarget::Players:       return QStringLiteral("Players");
+    case alerts::AlertTarget::Backups:       return QStringLiteral("Backups");
+    case alerts::AlertTarget::Configuration: return QStringLiteral("Config");
     case alerts::AlertTarget::Diagnostics:   return QStringLiteral("Diagnostics");
     case alerts::AlertTarget::Settings:      return QStringLiteral("Settings");
     case alerts::AlertTarget::None:          break;
@@ -64,41 +55,57 @@ public:
     AlertCard(const alerts::AlertRecord &rec,
               const Theme &theme,
               alerts::NotificationService &service,
+              std::function<void(const alerts::AlertRecord &)> onDismiss,
               QWidget *parent = nullptr)
-        : QFrame(parent), theme_(theme), severity_(rec.severity), active_(rec.state == alerts::AlertState::Active), read_(rec.read)
+        : QFrame(parent),
+          theme_(theme),
+          severity_(rec.severity),
+          active_(rec.state == alerts::AlertState::Active),
+          read_(rec.read),
+          id_(rec.id),
+          service_(service)
     {
         setObjectName(QStringLiteral("notificationCard"));
         setAttribute(Qt::WA_StyledBackground, false);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+        setCursor(Qt::PointingHandCursor);
+        setToolTip(rec.read ? QString{} : QStringLiteral("Click to mark as read"));
 
         auto *root = new QVBoxLayout(this);
-        root->setContentsMargins(14, 10, 12, 10);
-        root->setSpacing(6);
+        root->setContentsMargins(14, 10, 10, 10);
+        root->setSpacing(4);
 
-        // Top row: Severity badge + Category + Server + State + Timestamp
+        // Top meta row: subtle severity dot/label + category/server + timestamp + compact × dismiss
         auto *meta = new QHBoxLayout;
         meta->setSpacing(6);
-        auto *sevBadge = new StatusBadge(alerts::severityLabel(rec.severity), toneForSeverity(rec.severity), this);
-        sevBadge->setAppearance(theme_);
-        meta->addWidget(sevBadge);
 
-        auto *catLbl = label(alerts::categoryLabel(rec.category), "caption", this);
-        meta->addWidget(catLbl);
+        QString metaText = alerts::categoryLabel(rec.category);
+        if (!rec.serverName.isEmpty())
+            metaText += QStringLiteral(" · ") + rec.serverName;
+        if (rec.occurrenceCount > 1)
+            metaText += QStringLiteral(" · ×%1").arg(rec.occurrenceCount);
+        if (rec.state == alerts::AlertState::Resolved)
+            metaText += QStringLiteral(" · Resolved");
+        auto *metaLbl = label(metaText, "caption", this);
+        meta->addWidget(metaLbl, 1);
 
-        if (!rec.serverName.isEmpty()) {
-            meta->addWidget(label(QStringLiteral("· %1").arg(rec.serverName), "caption", this));
-        }
-        if (rec.occurrenceCount > 1) {
-            meta->addWidget(label(QStringLiteral("×%1").arg(rec.occurrenceCount), "caption", this));
-        }
-        meta->addStretch(1);
+        const QString ts = rec.lastSeenUtc.toLocalTime().toString(QStringLiteral("HH:mm"));
+        auto *tsLbl = label(rec.read ? ts : (QStringLiteral("● ") + ts), "caption", this);
+        tsLbl->setToolTip(rec.lastSeenUtc.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
+                          + (rec.desktopDelivered ? QStringLiteral(" · OS notified") : QStringLiteral(" · In-app")));
+        meta->addWidget(tsLbl);
 
-        QString stateText = rec.state == alerts::AlertState::Active
-            ? (rec.acknowledged ? QStringLiteral("Ack") : QStringLiteral("Active"))
-            : QStringLiteral("Resolved");
-        if (!rec.read)
-            stateText = QStringLiteral("• ") + stateText;
-        meta->addWidget(label(stateText, "caption", this));
+        auto *dismissBtn = new ActionButton(QStringLiteral("×"));
+        dismissBtn->setObjectName(QStringLiteral("dismissNotificationBtn"));
+        dismissBtn->setAccessibleName(QStringLiteral("Dismiss notification"));
+        dismissBtn->setToolTip(QStringLiteral("Dismiss this notification (Undo available)"));
+        dismissBtn->setVariant(ActionButton::Variant::Subtle);
+        dismissBtn->setAppearance(theme_, true);
+        dismissBtn->setFixedSize(24, 24);
+        QObject::connect(dismissBtn, &QPushButton::clicked, this, [rec, onDismiss = std::move(onDismiss)] {
+            if (onDismiss) onDismiss(rec);
+        });
+        meta->addWidget(dismissBtn);
         root->addLayout(meta);
 
         // Title + Description
@@ -112,91 +119,75 @@ public:
             root->addWidget(desc);
         }
 
-        // Timestamp line (keeps action row spacious with zero clipping)
-        const QString ts = rec.lastSeenUtc.toLocalTime().toString(QStringLiteral("MMM d, HH:mm:ss"));
-        QString deliveryNote = ts;
-        if (rec.desktopDelivered)
-            deliveryNote += QStringLiteral(" · OS notified");
-        else if (!rec.lastDeliveryError.isEmpty())
-            deliveryNote += QStringLiteral(" · In-app only");
-        auto *tsLbl = label(deliveryNote, "caption", this);
-        if (!rec.lastDeliveryError.isEmpty())
-            tsLbl->setToolTip(rec.lastDeliveryError);
-        root->addWidget(tsLbl);
-
-        // Actions row
-        auto *footer = new QHBoxLayout;
-        footer->setSpacing(4);
-        footer->addStretch(1);
-
-        const QString id = rec.id;
+        // At most one compact contextual action button (keeps cards calm & uncluttered)
         const QString navLabel = actionLabelFor(rec.target);
         if (!navLabel.isEmpty()) {
+            auto *footer = new QHBoxLayout;
+            footer->setContentsMargins(0, 2, 0, 0);
+            footer->addStretch(1);
             auto *go = new ActionButton(navLabel);
             go->setVariant(ActionButton::Variant::Subtle);
             go->setAppearance(theme_, true);
-            go->setFixedHeight(26);
-            QObject::connect(go, &QPushButton::clicked, &service, [&service, id, target = rec.target, sec = rec.targetSection] {
+            go->setFixedHeight(24);
+            const QString id = rec.id;
+            QObject::connect(go, &QPushButton::clicked, &service_, [&service = service_, id, target = rec.target, sec = rec.targetSection] {
                 service.markRead(id, true);
                 service.requestNavigation(target, sec);
             });
             footer->addWidget(go);
+            root->addLayout(footer);
         }
-
-        if (rec.state == alerts::AlertState::Active && !rec.acknowledged) {
-            auto *ack = new ActionButton(QStringLiteral("Ack"));
-            ack->setVariant(ActionButton::Variant::Secondary);
-            ack->setAppearance(theme_, true);
-            ack->setFixedHeight(26);
-            ack->setToolTip(QStringLiteral("Acknowledge alert (does not mark the condition resolved)"));
-            QObject::connect(ack, &QPushButton::clicked, &service, [&service, id] { service.acknowledge(id); });
-            footer->addWidget(ack);
-        }
-
-        auto *readBtn = new ActionButton(rec.read ? QStringLiteral("Unread") : QStringLiteral("Read"));
-        readBtn->setVariant(ActionButton::Variant::Subtle);
-        readBtn->setAppearance(theme_, true);
-        readBtn->setFixedHeight(26);
-        QObject::connect(readBtn, &QPushButton::clicked, &service, [&service, id, nextRead = !rec.read] {
-            service.markRead(id, nextRead);
-        });
-        footer->addWidget(readBtn);
-
-        if (rec.state == alerts::AlertState::Resolved) {
-            auto *rm = new ActionButton(QStringLiteral("Dismiss"));
-            rm->setVariant(ActionButton::Variant::Subtle);
-            rm->setAppearance(theme_, true);
-            rm->setFixedHeight(26);
-            QObject::connect(rm, &QPushButton::clicked, &service, [&service, id] { service.removeResolved(id); });
-            footer->addWidget(rm);
-        }
-
-        root->addLayout(footer);
     }
 
 protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && rect().contains(event->pos()) && !read_) {
+            read_ = true;
+            service_.markRead(id_, true);
+            update();
+        }
+        QFrame::mouseReleaseEvent(event);
+    }
+
+    void enterEvent(QEnterEvent *event) override
+    {
+        hovered_ = true;
+        update();
+        QFrame::enterEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        hovered_ = false;
+        update();
+        QFrame::leaveEvent(event);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         QColor bg = read_ ? theme_.card : theme_.elevatedSurface;
+        if (hovered_)
+            bg = AnimationEngine::lerpColor(bg, theme_.hover, 0.45);
         if (active_ && severity_ == alerts::AlertSeverity::Critical) {
             QColor tint = theme_.error;
-            tint.setAlpha(theme_.light ? 22 : 30);
+            tint.setAlpha(theme_.light ? 18 : 26);
             bg = AnimationEngine::lerpColor(bg, tint, 0.55);
         }
         p.setBrush(bg);
-        p.setPen(QPen(read_ ? theme_.border : theme_.accent, read_ ? 1.0 : 1.1));
+        p.setPen(QPen(read_ ? theme_.border : AnimationEngine::lerpColor(theme_.border, theme_.accent, 0.55), 1.0));
         p.drawRoundedRect(r, design::radius::md, design::radius::md);
 
-        // Leading 3 px semantic severity stripe (shape + color cue, RTL-aware).
+        // Leading 3 px semantic severity stripe (quiet visual hierarchy, RTL-aware).
         const QColor stripe = active_ ? colorForSeverity(severity_, theme_) : theme_.muted;
         const bool rtl = layoutDirection() == Qt::RightToLeft;
         const qreal sx = rtl ? (r.right() - 4.0) : (r.left() + 1.5);
         p.setPen(Qt::NoPen);
         p.setBrush(stripe);
-        p.drawRoundedRect(QRectF(sx, r.top() + 8.0, 3.0, std::max(12.0, r.height() - 16.0)), 1.5, 1.5);
+        p.drawRoundedRect(QRectF(sx, r.top() + 9.0, 3.0, std::max(12.0, r.height() - 18.0)), 1.5, 1.5);
     }
 
 private:
@@ -204,6 +195,9 @@ private:
     alerts::AlertSeverity severity_;
     bool active_ = false;
     bool read_ = false;
+    bool hovered_ = false;
+    QString id_;
+    alerts::NotificationService &service_;
 };
 
 } // namespace
@@ -229,8 +223,7 @@ void NotificationBellButton::setAppearance(const Theme &theme)
 void NotificationBellButton::setUnreadCount(int count, bool hasCritical)
 {
     const int clamped = std::max(0, count);
-    const bool changed = (clamped != unreadCount_ || hasCritical != hasCritical_);
-    if (!changed)
+    if (clamped == unreadCount_ && hasCritical == hasCritical_)
         return;
     const bool grew = clamped > unreadCount_;
     unreadCount_ = clamped;
@@ -241,7 +234,7 @@ void NotificationBellButton::setUnreadCount(int count, bool hasCritical)
     setToolTip(accessibleName());
     if (grew && isVisible() && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::MicroInteraction)) {
         AnimationEngine::instance().animateScalar(
-            this, QStringLiteral("bellPulse"), 1.25, 1.0,
+            this, QStringLiteral("bellPulse"), 1.24, 1.0,
             MotionController::Scope::MicroInteraction, 220,
             [this](double v) { badgeScale_ = v; update(); });
     }
@@ -314,7 +307,6 @@ void NotificationBellButton::paintEvent(QPaintEvent *)
         p.drawRoundedRect(bounds, design::radius::sm, design::radius::sm);
     }
 
-    // Crisp native vector bell glyph (no missing-icon risk).
     const QColor bellCol = hasCritical_ ? theme_.error : (unreadCount_ > 0 ? theme_.accent : theme_.muted);
     p.save();
     p.translate(width() / 2.0 - 1.0, height() / 2.0);
@@ -358,10 +350,10 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     hide();
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(14, 12, 14, 12);
+    root->setContentsMargins(16, 14, 16, 14);
     root->setSpacing(10);
 
-    // Header
+    // Header: Title + Unread count + Settings icon + Close icon
     auto *header = new QHBoxLayout;
     header->setSpacing(8);
     header->addWidget(label(tr("Notifications"), "section", this));
@@ -369,10 +361,10 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     header->addWidget(unreadBadge_);
     header->addStretch(1);
 
-    auto *settingsBtn = new ActionButton(tr("Settings"), QStringLiteral("settings"));
-    settingsBtn->setVariant(ActionButton::Variant::Subtle);
-    settingsBtn->setFixedHeight(28);
-    connect(settingsBtn, &QPushButton::clicked, this, [this] {
+    auto *settingsBtn = iconButton(QStringLiteral("settings"), tr("Notification settings"), theme_.muted);
+    settingsBtn->setParent(this);
+    settingsBtn->setFixedSize(28, 28);
+    connect(settingsBtn, &QToolButton::clicked, this, [this] {
         setOpen(false, animated_);
         if (openSettingsRequested) openSettingsRequested();
     });
@@ -385,29 +377,37 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     header->addWidget(closeBtn);
     root->addLayout(header);
 
-    // Filter row
+    // Simplified 5-pill filter row
     auto *filterRow = new QHBoxLayout;
     filterRow->setSpacing(4);
-    const QList<QPair<alerts::AlertFilter::Scope, QString>> defs = {
-        {alerts::AlertFilter::Scope::All, tr("All")},
-        {alerts::AlertFilter::Scope::Unread, tr("Unread")},
-        {alerts::AlertFilter::Scope::Active, tr("Active")},
-        {alerts::AlertFilter::Scope::Critical, tr("Critical")},
-        {alerts::AlertFilter::Scope::Warnings, tr("Warnings")},
-        {alerts::AlertFilter::Scope::Resolved, tr("Resolved")},
+    const QList<QPair<int, QString>> defs = {
+        {static_cast<int>(alerts::AlertFilter::Scope::All), tr("All")},
+        {static_cast<int>(alerts::AlertFilter::Scope::Unread), tr("Unread")},
+        {static_cast<int>(alerts::AlertFilter::Scope::Active), tr("Active")},
+        {kFilterImportant, tr("Important")},
+        {static_cast<int>(alerts::AlertFilter::Scope::Resolved), tr("Resolved")},
     };
     for (const auto &d : defs) {
         auto *btn = new ActionButton(d.second);
         btn->setFixedHeight(26);
-        btn->setVariant(d.first == filter_.scope ? ActionButton::Variant::Primary : ActionButton::Variant::Subtle);
-        connect(btn, &QPushButton::clicked, this, [this, scope = d.first] { setFilterScope(scope); });
+        btn->setVariant(d.first == static_cast<int>(filter_.scope) ? ActionButton::Variant::Primary : ActionButton::Variant::Subtle);
+        connect(btn, &QPushButton::clicked, this, [this, code = d.first] {
+            if (code == kFilterImportant) {
+                importantFilter_ = true;
+                updateFilterButtons();
+                rebuildList(false);
+            } else {
+                importantFilter_ = false;
+                setFilterScope(static_cast<alerts::AlertFilter::Scope>(code));
+            }
+        });
         filterButtons_.push_back({d.first, btn});
         filterRow->addWidget(btn);
     }
     filterRow->addStretch(1);
     root->addLayout(filterRow);
 
-    // Category + Bulk actions row
+    // Compact tools row: Category + Remove recent + Mark all read + Clear resolved
     auto *toolsRow = new QHBoxLayout;
     toolsRow->setSpacing(6);
     categoryCombo_ = new QComboBox(this);
@@ -423,18 +423,62 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     });
     toolsRow->addWidget(categoryCombo_, 1);
 
-    markAllBtn_ = new ActionButton(tr("Mark all read"));
-    markAllBtn_->setVariant(ActionButton::Variant::Secondary);
-    markAllBtn_->setFixedHeight(28);
+    removeRecentBtn_ = new ActionButton(tr("Remove recent"));
+    removeRecentBtn_->setObjectName(QStringLiteral("removeRecentNotificationBtn"));
+    removeRecentBtn_->setAccessibleName(tr("Remove recent notification"));
+    removeRecentBtn_->setToolTip(tr("Remove the newest visible notification (Undo available)"));
+    removeRecentBtn_->setVariant(ActionButton::Variant::Secondary);
+    removeRecentBtn_->setFixedHeight(26);
+    connect(removeRecentBtn_, &QPushButton::clicked, this, [this] { removeMostRecentVisible(); });
+    toolsRow->addWidget(removeRecentBtn_);
+
+    markAllBtn_ = new ActionButton(tr("Mark read"));
+    markAllBtn_->setToolTip(tr("Mark all notifications as read"));
+    markAllBtn_->setVariant(ActionButton::Variant::Subtle);
+    markAllBtn_->setFixedHeight(26);
     connect(markAllBtn_, &QPushButton::clicked, this, [this] { service_.markAllRead(); });
     toolsRow->addWidget(markAllBtn_);
 
     clearBtn_ = new ActionButton(tr("Clear resolved"));
-    clearBtn_->setVariant(ActionButton::Variant::Secondary);
-    clearBtn_->setFixedHeight(28);
+    clearBtn_->setToolTip(tr("Remove resolved notification history"));
+    clearBtn_->setVariant(ActionButton::Variant::Subtle);
+    clearBtn_->setFixedHeight(26);
     connect(clearBtn_, &QPushButton::clicked, this, [this] { service_.clearResolved(); });
     toolsRow->addWidget(clearBtn_);
     root->addLayout(toolsRow);
+
+    // Inline Undo bar (hidden until a notification is dismissed / removed)
+    undoBar_ = new QFrame(this);
+    undoBar_->setObjectName(QStringLiteral("notificationUndoBar"));
+    undoBar_->hide();
+    auto *undoLay = new QHBoxLayout(undoBar_);
+    undoLay->setContentsMargins(10, 6, 8, 6);
+    undoLay->setSpacing(8);
+    undoLabel_ = label({}, "smallStrong", undoBar_);
+    undoLabel_->setWordWrap(false);
+    undoLay->addWidget(undoLabel_, 1);
+    undoBtn_ = new ActionButton(tr("Undo"));
+    undoBtn_->setObjectName(QStringLiteral("notificationUndoBtn"));
+    undoBtn_->setAccessibleName(tr("Undo removing notification"));
+    undoBtn_->setVariant(ActionButton::Variant::Primary);
+    undoBtn_->setFixedHeight(24);
+    connect(undoBtn_, &QPushButton::clicked, this, [this] {
+        if (lastRemoved_) {
+            const auto rec = *lastRemoved_;
+            lastRemoved_.reset();
+            hideUndoBar(animated_);
+            service_.restoreRecord(rec);
+        }
+    });
+    undoLay->addWidget(undoBtn_);
+    root->addWidget(undoBar_);
+
+    undoTimer_.setSingleShot(true);
+    undoTimer_.setInterval(7000);
+    connect(&undoTimer_, &QTimer::timeout, this, [this] {
+        lastRemoved_.reset();
+        hideUndoBar(animated_);
+    });
 
     // Scrollable alert list
     scroll_ = new QScrollArea(this);
@@ -450,7 +494,7 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     root->addWidget(scroll_, 1);
 
     emptyState_ = new EmptyState(QStringLiteral("clock"), tr("All clear"),
-                                 tr("No notifications match this filter. Critical server alerts, performance issues, and backups will appear here."), this);
+                                 tr("No notifications match this filter. Server events, warnings, and updates will appear here."), this);
     root->addWidget(emptyState_);
 
     connect(&service_, &alerts::NotificationService::changed, this, [this] {
@@ -468,8 +512,10 @@ void NotificationCenter::setAppearance(const Theme &theme, bool animated)
     animated_ = animated;
     updateFilterButtons();
     if (unreadBadge_) unreadBadge_->setAppearance(theme_);
+    if (removeRecentBtn_) removeRecentBtn_->setAppearance(theme_, animated_);
     if (markAllBtn_) markAllBtn_->setAppearance(theme_, animated_);
     if (clearBtn_) clearBtn_->setAppearance(theme_, animated_);
+    if (undoBtn_) undoBtn_->setAppearance(theme_, animated_);
     if (emptyState_) emptyState_->setAppearance(theme_, animated_);
     for (auto *rawBtn : findChildren<QPushButton *>()) {
         if (auto *btn = dynamic_cast<ActionButton *>(rawBtn))
@@ -482,7 +528,7 @@ void NotificationCenter::setAppearance(const Theme &theme, bool animated)
 
 void NotificationCenter::repositionIn(const QRect &parentRect)
 {
-    const int panelW = std::clamp(490, 340, std::max(340, parentRect.width() - 32));
+    const int panelW = std::clamp(460, 340, std::max(340, parentRect.width() - 32));
     const int panelH = std::max(320, parentRect.height() - 102);
     const int x = layoutDirection() == Qt::RightToLeft ? 16 : (parentRect.width() - panelW - 16);
     setGeometry(x, 54, panelW, panelH);
@@ -523,8 +569,9 @@ void NotificationCenter::setOpen(bool open, bool animated)
 
 void NotificationCenter::setFilterScope(alerts::AlertFilter::Scope scope)
 {
-    if (filter_.scope == scope)
+    if (!importantFilter_ && filter_.scope == scope)
         return;
+    importantFilter_ = false;
     filter_.scope = scope;
     updateFilterButtons();
     rebuildList(false);
@@ -532,9 +579,67 @@ void NotificationCenter::setFilterScope(alerts::AlertFilter::Scope scope)
 
 void NotificationCenter::updateFilterButtons()
 {
+    const int activeCode = importantFilter_ ? kFilterImportant : static_cast<int>(filter_.scope);
     for (const auto &pair : filterButtons_) {
-        pair.second->setVariant(pair.first == filter_.scope ? ActionButton::Variant::Primary : ActionButton::Variant::Subtle);
+        pair.second->setVariant(pair.first == activeCode ? ActionButton::Variant::Primary : ActionButton::Variant::Subtle);
         pair.second->setAppearance(theme_, animated_);
+    }
+}
+
+QList<alerts::AlertRecord> NotificationCenter::visibleItems() const
+{
+    if (!importantFilter_)
+        return service_.filteredHistory(filter_);
+    alerts::AlertFilter f = filter_;
+    f.scope = alerts::AlertFilter::Scope::All;
+    QList<alerts::AlertRecord> out;
+    for (const auto &rec : service_.filteredHistory(f)) {
+        if (rec.severity == alerts::AlertSeverity::Critical || rec.severity == alerts::AlertSeverity::Warning)
+            out.push_back(rec);
+    }
+    return out;
+}
+
+void NotificationCenter::removeMostRecentVisible()
+{
+    const auto items = visibleItems();
+    if (items.isEmpty())
+        return;
+    if (const auto removed = service_.dismissById(items.first().id))
+        showUndoFor(*removed);
+}
+
+void NotificationCenter::showUndoFor(const alerts::AlertRecord &removed)
+{
+    lastRemoved_ = removed;
+    const QString shortTitle = removed.title.size() > 36 ? (removed.title.left(35) + QStringLiteral("…")) : removed.title;
+    undoLabel_->setText(tr("Removed “%1”").arg(shortTitle));
+    undoTimer_.start();
+    if (!undoBar_->isVisible()) {
+        undoBar_->show();
+        if (animated_ && MotionController::instance().shouldAnimateWidget(undoBar_, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().fade(undoBar_, 0.0, 1.0, MotionController::Scope::MicroInteraction, 160,
+                                             QStringLiteral("notifUndoIn"));
+        }
+    }
+}
+
+void NotificationCenter::hideUndoBar(bool animated)
+{
+    undoTimer_.stop();
+    if (!undoBar_->isVisible())
+        return;
+    if (animated && MotionController::instance().shouldAnimateWidget(undoBar_, MotionController::Scope::MicroInteraction)) {
+        AnimationEngine::instance().fade(undoBar_, 1.0, 0.0, MotionController::Scope::MicroInteraction, 140,
+                                         QStringLiteral("notifUndoOut"), [this] {
+            undoBar_->hide();
+            if (qobject_cast<QGraphicsOpacityEffect *>(undoBar_->graphicsEffect()))
+                undoBar_->setGraphicsEffect(nullptr);
+        });
+    } else {
+        undoBar_->hide();
+        if (qobject_cast<QGraphicsOpacityEffect *>(undoBar_->graphicsEffect()))
+            undoBar_->setGraphicsEffect(nullptr);
     }
 }
 
@@ -547,7 +652,6 @@ void NotificationCenter::rebuildList(bool animateNew)
     markAllBtn_->setEnabled(unread > 0);
     clearBtn_->setEnabled(service_.history().size() > service_.activeCount());
 
-    // Clear existing cards (leave trailing stretch at count-1).
     while (listLayout_->count() > 1) {
         auto *item = listLayout_->takeAt(0);
         if (item->widget()) {
@@ -557,15 +661,19 @@ void NotificationCenter::rebuildList(bool animateNew)
         delete item;
     }
 
-    const auto items = service_.filteredHistory(filter_);
+    const auto items = visibleItems();
     renderedCount_ = items.size();
+    removeRecentBtn_->setEnabled(!items.isEmpty());
     const bool empty = items.isEmpty();
     scroll_->setVisible(!empty);
     emptyState_->setVisible(empty);
 
     int animIndex = 0;
     for (const auto &rec : items) {
-        auto *card = new AlertCard(rec, theme_, service_, listHost_);
+        auto *card = new AlertCard(rec, theme_, service_, [this](const alerts::AlertRecord &target) {
+            if (const auto removed = service_.dismissById(target.id))
+                showUndoFor(*removed);
+        }, listHost_);
         listLayout_->insertWidget(listLayout_->count() - 1, card);
         const bool isNew = initialLoaded_ && !seenAlertIds_.contains(rec.id);
         seenAlertIds_.insert(rec.id);
@@ -604,6 +712,6 @@ void NotificationCenter::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     p.setBrush(theme_.secondaryBackground.isValid() ? theme_.secondaryBackground : theme_.card);
-    p.setPen(QPen(theme_.border, 1.2));
+    p.setPen(QPen(theme_.border, 1.1));
     p.drawRoundedRect(r, design::radius::lg, design::radius::lg);
 }

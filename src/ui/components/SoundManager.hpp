@@ -86,6 +86,10 @@ enum class SoundEvent {
     AlertCritical,
     AlertRecovery,
     AlertPerformance,
+    WorldPrepStart,
+    WorldPrepPause,
+    WorldPrepComplete,
+    UpdateAvailable,
     Count
 };
 
@@ -98,7 +102,7 @@ const char *soundEventAssetPath(SoundEvent event);
 QString soundEventId(SoundEvent event);
 
 struct SoundSettings {
-    static constexpr int kSchemaVersion = 3;
+    static constexpr int kSchemaVersion = 4;
 
     int schemaVersion = kSchemaVersion;
     bool enabled = true;
