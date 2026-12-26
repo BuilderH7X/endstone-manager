@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.1 — Smooth Notification & Toast Animations
+
+- **Notification Center Open & Close Animations:** Fixed `NotificationCenter::setOpen(true)` checking visibility before `show()`, so the panel now glides in smoothly with a 28 px horizontal slide and opacity fade. Added a crisp 85 ms slide+fade close animation that clears its opacity effect and hides cleanly without blocking clicks underneath.
+- **Card Entrances, Hover, Read & Dismiss Transitions:** Added staggered slide+fade entrances for visible cards when opening the panel or switching filters/categories, plus slide+fade arrival for live notifications. Replaced instant hover and unread→read snaps with smooth `AnimationEngine::animateScalar()` transitions, and added fade + height-collapse dismissal when clicking `×` or **Remove recent**.
+- **Animated Undo Bar:** Paired the inline Undo bar's fade-in/out with subtle vertical slide motion.
+- **Toast Animations & Diagnostic Toast Fix:** Paired toast slide motion with opacity fade on both show and auto-dismiss, cleared stale opacity effects on hide or reduced-motion mode, and fixed `showDiagnosticToast()` cancelling its own `toastPos` animation immediately after `showToast()`.
+
+[v1.9.1 Release Notes](docs/release-notes.md)
+
 ## 1.9.0 — Optimizer v1.2.0, Simplified Center, Notifications Redesign & 48 kHz Sound Overhaul
 
 - **Endstone Optimizer v1.2.0 Integration:** Pinned published `v1.2.0` Windows and Linux archives with verified SHA-256 digests and live mutual HMAC-SHA256 local IPC (`eo-manager-ipc/v1`). Fixed the post-reconnect stale offline banner race across `Add-ons`, `Workload`, `Autotuning`, and `Diagnostics` detail panes.
