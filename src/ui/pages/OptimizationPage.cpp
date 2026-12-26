@@ -188,7 +188,11 @@ void OptimizationPage::bindActiveServer()
     populateWorldPrepSeed(serverChanged);
     if (boundServer_) {
         connect(&boundServer_->optimizer(), &OptimizerConnection::stateChanged, this, [this] { updateFromIpc(); render(); });
-        connect(&boundServer_->optimizer(), &OptimizerConnection::snapshotUpdated, this, [this] { updateFromIpc(); });
+        connect(&boundServer_->optimizer(), &OptimizerConnection::snapshotUpdated, this, [this] {
+            setProperty("handlingFreshSnapshot", true);
+            updateFromIpc();
+            setProperty("handlingFreshSnapshot", false);
+        });
     }
     updateFromIpc();
 }
@@ -874,6 +878,9 @@ void OptimizationPage::updateFromIpc()
         if (!ok) {
             if (wpAreasTable_) wpAreasTable_->setRowCount(0);
             if (wpStatusLabel_) wpStatusLabel_->setText(tr("State: offline — %1").arg(ipc.statusText()));
+            for (QPlainTextEdit *edit : {addonText_, workloadText_, tuneText_, diagText_}) {
+                if (edit) edit->setProperty("awaitingFreshSnapshot", true);
+            }
         }
         return;
     }
@@ -911,14 +918,21 @@ void OptimizationPage::updateFromIpc()
         addonTable_->setItem(i, 4, new QTableWidgetItem(formatPct(s.value("median_us"))));
         addonTable_->setItem(i, 5, new QTableWidgetItem(formatPct(s.value("p95_us"))));
     }
-    if (addonText_->toPlainText().isEmpty() || !ok)
-        addonText_->setPlainText(cachePrefix + QJsonDocument(addonObj).toJson(QJsonDocument::Indented));
-    if (workloadText_->toPlainText().isEmpty() || !ok)
-        workloadText_->setPlainText(cachePrefix + QJsonDocument(snap.value("workload").toObject()).toJson(QJsonDocument::Indented));
-    if (tuneText_->toPlainText().isEmpty() || !ok)
-        tuneText_->setPlainText(cachePrefix + QJsonDocument(snap.value("autotuning").toObject()).toJson(QJsonDocument::Indented));
-    if (diagText_->toPlainText().isEmpty() || !ok)
-        diagText_->setPlainText(cachePrefix + QJsonDocument(snap.value("native_diagnostics").toObject()).toJson(QJsonDocument::Indented));
+    const bool isFreshSnapshot = property("handlingFreshSnapshot").toBool();
+    auto syncDetailPane = [&](QPlainTextEdit *edit, const QJsonObject &obj) {
+        if (!edit) return;
+        const bool wasCachedOffline = edit->property("showingCachedOffline").toBool();
+        const bool awaitingFresh = edit->property("awaitingFreshSnapshot").toBool();
+        if (edit->toPlainText().isEmpty() || !ok || wasCachedOffline || (isFreshSnapshot && awaitingFresh)) {
+            edit->setPlainText(cachePrefix + QJsonDocument(obj).toJson(QJsonDocument::Indented));
+            edit->setProperty("showingCachedOffline", !ok);
+            edit->setProperty("awaitingFreshSnapshot", !ok || !isFreshSnapshot);
+        }
+    };
+    syncDetailPane(addonText_, addonObj);
+    syncDetailPane(workloadText_, snap.value("workload").toObject());
+    syncDetailPane(tuneText_, snap.value("autotuning").toObject());
+    syncDetailPane(diagText_, snap.value("native_diagnostics").toObject());
     workersText_->setPlainText(cachePrefix + QJsonDocument(snap.value("workers").toObject()).toJson(QJsonDocument::Indented));
 
     // World Preparation live status
