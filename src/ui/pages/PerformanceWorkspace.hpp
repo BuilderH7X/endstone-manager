@@ -131,6 +131,7 @@ private:
     ContentCard *multicoreCard_ = nullptr, *multicoreControlsCard_ = nullptr;
     CompactMetricTile *mcHostTile_ = nullptr, *mcTopoTile_ = nullptr, *mcThreadsTile_ = nullptr, *mcAffinityTile_ = nullptr;
     CoreUtilizationGrid *coreGrid_ = nullptr;
+    CoreUtilizationGrid *overviewCoreGrid_ = nullptr;
     QLabel *multicoreApplyStatus_ = nullptr;
     QLineEdit *affinityCoresEdit_ = nullptr;
     QComboBox *priorityCombo_ = nullptr;

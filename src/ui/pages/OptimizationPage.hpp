@@ -3,6 +3,7 @@
 #include "services/OptimizerIntegration.hpp"
 
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
@@ -39,6 +40,7 @@ private:
     void bindActiveServer();
     void updateFromIpc();
     void updateIpcButtonStates();
+    void refreshAddonTable(const QJsonArray &summaries, const QString &profMode);
     void populateWorldPrepSeed(bool force = false);
     void refreshWorldPrepAreas();
     void sendIpc(const QString &action, const QJsonObject &params = {},
@@ -100,6 +102,9 @@ private:
     QLabel *addonSummary_ = nullptr;
     QPlainTextEdit *addonText_ = nullptr;
     QTableWidget *addonTable_ = nullptr;
+    QList<QPair<QString, QString>> installedPacks_;
+    QJsonArray lastAddonSummaries_;
+    QString lastAddonProfMode_ = QStringLiteral("off");
 
     // Server Workload
     QComboBox *workloadModeCombo_ = nullptr;

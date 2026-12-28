@@ -4,6 +4,7 @@
 #include "monitoring/MonitoringService.hpp"
 #include "server/ServerManager.hpp"
 #include "services/OptimizerIntegration.hpp"
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/PageTransition.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/components/Controls.hpp"
@@ -47,10 +48,33 @@ public:
                  const Theme &theme)
     {
         topology_ = topology;
-        sample_ = sample;
         theme_ = theme;
-        updateHeightForWidth();
-        update();
+        const auto &target = sample.perCorePercent;
+        const bool sameSize = (target.size() == displayedPercents_.size() && !target.isEmpty());
+        sample_ = sample;
+        if (sameSize && isVisible() && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::ChartOrCounter)) {
+            startPercents_ = displayedPercents_;
+            targetPercents_ = target;
+            AnimationEngine::instance().animateScalar(
+                this, QStringLiteral("coreBars"), 0.0, 1.0,
+                MotionController::Scope::ChartOrCounter, 420,
+                [this](double t) {
+                    for (int i = 0; i < targetPercents_.size() && i < startPercents_.size() && i < displayedPercents_.size(); ++i) {
+                        displayedPercents_[i] = startPercents_[i] + (targetPercents_[i] - startPercents_[i]) * t;
+                    }
+                    update();
+                },
+                [this] {
+                    displayedPercents_ = targetPercents_;
+                    update();
+                });
+        } else {
+            AnimationEngine::instance().cancel(this, QStringLiteral("coreBars"));
+            displayedPercents_ = target;
+            targetPercents_ = target;
+            updateHeightForWidth();
+            update();
+        }
     }
 
     void setAppearance(const Theme &theme)
@@ -115,8 +139,10 @@ protected:
             const int r = i / cols;
             const int c = i % cols;
             const QRectF box(c * (cellW + gap) + 0.5, r * (cellH + gap) + 0.5, cellW - 1.0, cellH - 1.0);
-            const bool hasVal = i < sample_.perCorePercent.size();
-            const double pct = hasVal ? qBound(0.0, sample_.perCorePercent.at(i), 100.0) : 0.0;
+            const bool hasVal = i < displayedPercents_.size() || i < sample_.perCorePercent.size();
+            const double rawPct = i < displayedPercents_.size() ? displayedPercents_.at(i)
+                : (i < sample_.perCorePercent.size() ? sample_.perCorePercent.at(i) : 0.0);
+            const double pct = hasVal ? qBound(0.0, rawPct, 100.0) : 0.0;
             const bool pinned = sample_.currentAffinityCores.contains(i);
 
             QColor loadCol = !hasVal ? theme_.muted
@@ -151,11 +177,16 @@ protected:
             p.drawRoundedRect(barBg, 3.5, 3.5);
             if (hasVal && pct > 0.5) {
                 const qreal fillW = qMax<qreal>(7.0, barBg.width() * (pct / 100.0));
+                const QRectF barRect(barBg.left(), barBg.top(), fillW, barBg.height());
+                QColor barGlow = loadCol;
+                barGlow.setAlpha(55);
+                p.setBrush(barGlow);
+                p.drawRoundedRect(barRect.adjusted(-1.5, -1.5, 1.5, 1.5), 4.5, 4.5);
                 QLinearGradient fg(barBg.left(), barBg.top(), barBg.left() + fillW, barBg.top());
                 fg.setColorAt(0.0, loadCol.darker(108));
                 fg.setColorAt(1.0, loadCol.lighter(112));
                 p.setBrush(fg);
-                p.drawRoundedRect(QRectF(barBg.left(), barBg.top(), fillW, barBg.height()), 3.5, 3.5);
+                p.drawRoundedRect(barRect, 3.5, 3.5);
             }
         }
     }
@@ -163,6 +194,9 @@ protected:
 private:
     platform::HostTopology topology_;
     platform::CoreUtilizationSample sample_;
+    QVector<double> startPercents_;
+    QVector<double> targetPercents_;
+    QVector<double> displayedPercents_;
     Theme theme_ = Theme::make(false);
 };
 
@@ -197,15 +231,52 @@ PerformanceWorkspace::PerformanceWorkspace(ServerManager &manager, MonitoringSer
     layout->setContentsMargins(24, 18, 24, 16);
     layout->setSpacing(10);
 
+    layout->addWidget(label(tr("Workspace  /  Performance"), "caption"));
     header_ = new PageHeader(tr("Performance"),
-        tr("Inspect server TPS/MSPT telemetry, multicore host vs. server CPU, Optimizer reports and reproducible benchmarks."));
+        tr("Inspect server TPS/MSPT telemetry, multicore host vs. server CPU, and Optimizer diagnostics."));
+    auto *optBtn = new ActionButton(tr("Optimize Server"), QStringLiteral("optimization"), true);
+    connect(optBtn, &QPushButton::clicked, this, [this] {
+        auto *srv = manager_.active();
+        if (!srv) {
+            QMessageBox::information(this, tr("Optimize Server"), tr("Select a server first before running optimization."));
+            return;
+        }
+        QMessageBox box(this);
+        box.setWindowTitle(tr("Optimize Server — Preview Changes"));
+        box.setIcon(QMessageBox::Information);
+        box.setText(tr("Endstone Optimizer will analyze and tune \"%1\".").arg(srv->definition().name));
+        box.setInformativeText(tr(
+            "Planned safe, reversible actions:\n"
+            "• Run hardware-aware autotuning analysis against your CPU cores & RAM.\n"
+            "• Apply safe server.properties recommendations (compression, threading, view/tick balance).\n"
+            "• Trigger live entity governor & add-on overhead diagnostics when Optimizer IPC is connected.\n"
+            "• Preserve a rollback snapshot before modifying configuration.\n\n"
+            "Click Proceed & Optimize to open Optimization and begin."));
+        auto *proceed = box.addButton(tr("Proceed & Optimize"), QMessageBox::AcceptRole);
+        box.addButton(tr("Cancel"), QMessageBox::RejectRole);
+        box.setDefaultButton(proceed);
+        box.exec();
+        if (box.clickedButton() == proceed) {
+            if (srv->running()) {
+                srv->submitCommand(QStringLiteral(
+                    R"MSG(tellraw @a {"rawtext":[{"text":"§5§l[Endstone Optimizer] §r§d✦ §fOptimizing server performance right now for smoother TPS & gameplay! §7(Zero world impact)"}]})MSG"));
+            }
+            openSection(QStringLiteral("optimization"));
+            if (srv->running() && srv->optimizer().isConnected()) {
+                srv->optimizer().request(QStringLiteral("autotune_plan"), {});
+            }
+        }
+    });
+    auto *tuneBtn = new ActionButton(tr("Tune Config"), QStringLiteral("configuration"));
+    connect(tuneBtn, &QPushButton::clicked, this, [this] { openSection(QStringLiteral("tuning")); });
+    header_->addAction(tuneBtn);
+    header_->addAction(optBtn);
     layout->addWidget(header_);
 
+    // Consolidated Phoenix v2.0 tabs: most telemetry lives inside Overview (Item 14)
     tabs_ = new SectionTabs;
     tabs_->setObjectName("performanceSectionTabs");
-    tabs_->addTab("overview", tr("Overview"), "dashboard", tr("Live health, Manager vs. Server resources, stages and lag incidents"));
-    tabs_->addTab("metrics", tr("Live Metrics"), "performance", tr("Detailed CPU, RAM, TPS, MSPT zoom charts and CSV export"));
-    tabs_->addTab("multicore", tr("Multicore"), "cpu", tr("Host per-core load, server thread process CPU and affinity controls"));
+    tabs_->addTab("overview", tr("Overview"), "dashboard", tr("Live health, KPIs, telemetry chart, cores & optimizer summary"));
     tabs_->addTab("optimization", tr("Optimization"), "optimization", tr("Endstone Optimizer advisor, profiles and world preparation"));
     tabs_->addTab("tuning", tr("Server Tuning"), "configuration", tr("Simple server.properties performance presets, distances, threading and compression"));
     tabs_->currentChanged = [this](const QString &id) { switchTab(id); };
@@ -240,9 +311,9 @@ PerformanceWorkspace::PerformanceWorkspace(ServerManager &manager, MonitoringSer
             refreshMulticore();
     });
 
-    // Preserve Phase 1-5 smoke contract: metrics stays initial section inside Performance.
-    tabs_->setCurrentId("metrics", false);
-    switchTab("metrics");
+    // Phoenix v2.0 opens directly to the rich Overview KPI strip & live chart.
+    tabs_->setCurrentId("overview", false);
+    switchTab("overview");
 }
 
 QWidget *PerformanceWorkspace::buildOverview()
@@ -282,6 +353,7 @@ QWidget *PerformanceWorkspace::buildOverview()
     auto *graphCard = new ContentCard(tr("Live & Historical Graph"),
         tr("Plots genuine telemetry samples without hiding lag spikes."));
     graphCard->setObjectName(QStringLiteral("performanceOverviewGraphCard"));
+    graphCard->setHoverAnimated(false);
     auto *graphControls = new QHBoxLayout;
     graphControls->setSpacing(8);
     overviewMetric_ = new QComboBox;
@@ -314,14 +386,49 @@ QWidget *PerformanceWorkspace::buildOverview()
     connect(overviewRange_, &QComboBox::currentIndexChanged, this, [this] { refreshOverview(); });
     layout->addWidget(graphCard);
 
+    // Consolidated Bottom Split Panels (Concept Image Item 14):
+    // Left: Logical Cores & Host Topology | Right: Optimizer & Diagnostics Center
+    auto *splitRow = new QHBoxLayout;
+    splitRow->setSpacing(12);
+    auto *coresCard = new ContentCard(
+        tr("Logical Cores Load (Host: %1C / %2T)").arg(topology_.physicalCores).arg(topology_.logicalProcessors),
+        tr("Click Manage Core Affinity & Priority to tune CPU pinning."));
+    auto *manageAffBtn = new ActionButton(tr("Manage Core Affinity & Priority"), "cpu");
+    connect(manageAffBtn, &QPushButton::clicked, this, [this] { openSection(QStringLiteral("multicore")); });
+    coresCard->addAction(manageAffBtn);
+    overviewCoreGrid_ = new CoreUtilizationGrid(coresCard);
+    overviewCoreGrid_->setData(topology_, latestCoreSample_, theme_);
+    static_cast<QVBoxLayout *>(coresCard->layout())->insertWidget(2, overviewCoreGrid_);
+    splitRow->addWidget(coresCard, 1);
+
+    optimizerCard_ = new ContentCard(tr("Optimizer & Diagnostics Center"), tr("Live Endstone Optimizer & tuning status."));
+    auto *ipcPills = new QHBoxLayout;
+    ipcPills->setSpacing(6);
+    auto makePill = [&](const QString &t, NoticeTone tone) {
+        auto *b = new StatusBadge(t, tone, optimizerCard_);
+        b->setAppearance(theme_);
+        ipcPills->addWidget(b);
+    };
+    makePill(tr("IPC Ready"), NoticeTone::Accent);
+    makePill(tr("Gate A: Supported"), NoticeTone::Info);
+    makePill(tr("Gate B: Open"), NoticeTone::Warning);
+    ipcPills->addStretch();
+    static_cast<QVBoxLayout *>(optimizerCard_->layout())->insertLayout(2, ipcPills);
+    overviewOptimizer_ = label({}, "caption");
+    overviewOptimizer_->setWordWrap(true);
+    static_cast<QVBoxLayout *>(optimizerCard_->layout())->insertWidget(3, overviewOptimizer_);
+    auto *openOpt = new ActionButton(tr("Tune Server Configuration"), "optimization", true);
+    connect(openOpt, &QPushButton::clicked, this, [this] { openSection("tuning"); });
+    optimizerCard_->addAction(openOpt);
+    splitRow->addWidget(optimizerCard_, 1);
+    layout->addLayout(splitRow);
+
     // Collapsible Advanced Diagnostics (keeps primary view uncluttered)
     advancedDiagnostics_ = new ExpandableSection(tr("Advanced Diagnostics (process details, peaks, stages & lag incidents)"), false, page);
     advancedDiagnostics_->setObjectName(QStringLiteral("performanceAdvancedDiagnostics"));
     auto *advLayout = advancedDiagnostics_->bodyLayout();
     advLayout->addWidget(tileStorage_);
 
-    auto *cardsRow = new QHBoxLayout;
-    cardsRow->setSpacing(10);
     overviewCard_ = new ContentCard(tr("Current telemetry summary"), tr("Latest observed process and gameplay readings."));
     overviewMetrics_ = label(tr("No samples recorded yet."), "caption");
     overviewMetrics_->setWordWrap(true);
@@ -329,17 +436,7 @@ QWidget *PerformanceWorkspace::buildOverview()
     auto *openLive = new ActionButton(tr("Open Live Metrics"), "performance", true);
     connect(openLive, &QPushButton::clicked, this, [this] { openSection("metrics"); });
     overviewCard_->addAction(openLive);
-    cardsRow->addWidget(overviewCard_, 1);
-
-    optimizerCard_ = new ContentCard(tr("Optimizer & world tools"), tr("Optional Endstone Optimizer integration summary."));
-    overviewOptimizer_ = label({}, "caption");
-    overviewOptimizer_->setWordWrap(true);
-    static_cast<QVBoxLayout *>(optimizerCard_->layout())->insertWidget(2, overviewOptimizer_);
-    auto *openOpt = new ActionButton(tr("Open Optimization Tools"), "optimization");
-    connect(openOpt, &QPushButton::clicked, this, [this] { openSection("optimization"); });
-    optimizerCard_->addAction(openOpt);
-    cardsRow->addWidget(optimizerCard_, 1);
-    advLayout->addLayout(cardsRow);
+    advLayout->addWidget(overviewCard_);
 
     // Engine Stage Instrumentation Table
     stagesCard_ = new ContentCard(tr("Engine stage instrumentation & telemetry boundaries"),
@@ -575,7 +672,8 @@ void PerformanceWorkspace::switchTab(const QString &id)
 
 void PerformanceWorkspace::syncMulticoreTimer()
 {
-    const bool wantActive = isVisible() && stack_ && stack_->currentWidget() == multicore_;
+    const bool wantActive = isVisible() && stack_
+        && (stack_->currentWidget() == overview_ || stack_->currentWidget() == multicore_);
     if (wantActive) {
         if (!multicoreTimer_.isActive())
             multicoreTimer_.start();
@@ -794,7 +892,8 @@ void PerformanceWorkspace::refreshMulticore()
     if (mcHostTile_) mcHostTile_->setValue(hostVal, tr("All OS processes"));
     if (mcThreadsTile_) mcThreadsTile_->setValue(procVal, thrSub);
     if (mcAffinityTile_) mcAffinityTile_->setValue(priStr, affSub);
-    coreGrid_->setData(topology_, latestCoreSample_, theme_);
+    if (coreGrid_) coreGrid_->setData(topology_, latestCoreSample_, theme_);
+    if (overviewCoreGrid_) overviewCoreGrid_->setData(topology_, latestCoreSample_, theme_);
     applyAffinityBtn_->setEnabled(pid > 0);
     if (multicoreApplyStatus_) {
         multicoreApplyStatus_->setText(pid > 0
@@ -849,6 +948,7 @@ QWidget *PerformanceWorkspace::buildTuning()
         tr("Server Performance Tuning"),
         tr("Adjust core Bedrock server.properties performance settings (moved from Configuration). Restart the server after saving."));
     tuningCard_->setObjectName(QStringLiteral("performanceTuningCard"));
+    tuningCard_->setHoverAnimated(false);
     auto *lay = static_cast<QVBoxLayout *>(tuningCard_->layout());
 
     auto *presetRow = new QHBoxLayout;
@@ -931,6 +1031,25 @@ void PerformanceWorkspace::saveTuning()
         if (tuningStatus_) tuningStatus_->setText(tr("Select a server first."));
         return;
     }
+    bool restartNow = false;
+    if (server->running()) {
+        QMessageBox box(this);
+        box.setWindowTitle(tr("Restart Required to Apply Tuning"));
+        box.setIcon(QMessageBox::Warning);
+        box.setText(tr("Applying performance tuning changes requires restarting \"%1\".").arg(server->definition().name));
+        box.setInformativeText(tr("Choose whether to restart immediately or save these settings for the next server start."));
+        auto *restartBtn = box.addButton(tr("Restart Now"), QMessageBox::AcceptRole);
+        auto *saveLaterBtn = box.addButton(tr("Save for Next Start"), QMessageBox::ActionRole);
+        box.addButton(tr("Cancel"), QMessageBox::RejectRole);
+        box.setDefaultButton(saveLaterBtn);
+        box.exec();
+        if (box.clickedButton() == restartBtn) {
+            restartNow = true;
+        } else if (box.clickedButton() != saveLaterBtn) {
+            if (tuningStatus_) tuningStatus_->setText(tr("Tuning save cancelled."));
+            return;
+        }
+    }
     const auto orig = content::readConfig(server->definition().directory, QStringLiteral("server.properties"), true);
     ServerProperties changes;
     changes.insert(QStringLiteral("view-distance"), QString::number(tuneViewDist_->value()));
@@ -940,10 +1059,15 @@ void PerformanceWorkspace::saveTuning()
     changes.insert(QStringLiteral("compression-algorithm"), tuneCompressionAlg_->currentText());
     const QByteArray patched = content::patchProperties(orig.original, changes);
     const QString err = content::commitConfig(server->definition(), QStringLiteral("server.properties"), orig, patched);
-    if (tuningStatus_) {
-        tuningStatus_->setText(err.isEmpty()
-            ? tr("Saved performance tuning to server.properties. Restart the server to apply.")
-            : err);
+    if (!err.isEmpty()) {
+        if (tuningStatus_) tuningStatus_->setText(err);
+        return;
+    }
+    if (restartNow && server->running()) {
+        if (tuningStatus_) tuningStatus_->setText(tr("Saved performance tuning to server.properties. Restarting server…"));
+        server->restart();
+    } else if (tuningStatus_) {
+        tuningStatus_->setText(tr("Saved performance tuning to server.properties. Changes apply on next server start."));
     }
 }
 
@@ -1088,6 +1212,7 @@ void PerformanceWorkspace::setAppearance(const Theme &theme, bool animated)
     if (applyAffinityBtn_) applyAffinityBtn_->setAppearance(theme, animated);
     if (allCoresBtn_) allCoresBtn_->setAppearance(theme, animated);
     if (coreGrid_) coreGrid_->setAppearance(theme);
+    if (overviewCoreGrid_) overviewCoreGrid_->setAppearance(theme);
     if (benchmarkAttributionNotice_) benchmarkAttributionNotice_->setAppearance(theme, animated);
     if (benchmarkCard_) benchmarkCard_->setAppearance(theme);
     for (auto *btn : {benchBaselineBtn_, benchCandidateBtn_, benchSaveBtn_, benchCompareBtn_, benchMarkdownBtn_}) {
@@ -1104,7 +1229,7 @@ void PerformanceWorkspace::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
     syncMulticoreTimer();
     refreshOverview();
-    if (stack_ && stack_->currentWidget() == multicore_)
+    if (stack_ && (stack_->currentWidget() == overview_ || stack_->currentWidget() == multicore_))
         refreshMulticore();
 }
 

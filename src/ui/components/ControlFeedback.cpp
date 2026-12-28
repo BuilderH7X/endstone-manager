@@ -5,6 +5,7 @@
 #include "ui/themes/DesignTokens.hpp"
 
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QCheckBox>
 #include <QEvent>
 #include <QListWidget>
@@ -650,10 +651,40 @@ void enhanceTree(QWidget *root, const Theme &theme)
         if (slider && slider->orientation() == Qt::Horizontal)
             attachLeviSlider(slider, theme);
     }
+    static bool globalCheckBoxHookInstalled = false;
+    if (!globalCheckBoxHookInstalled && qApp) {
+        globalCheckBoxHookInstalled = true;
+        class GlobalCheckBoxEnhancer final : public QObject {
+        public:
+            explicit GlobalCheckBoxEnhancer(Theme t, QObject *parent) : QObject(parent), theme_(t) {}
+            void setTheme(const Theme &t) { theme_ = t; }
+        protected:
+            bool eventFilter(QObject *watched, QEvent *event) override
+            {
+                if (event->type() == QEvent::Show) {
+                    if (auto *cb = qobject_cast<QCheckBox *>(watched)) {
+                        if (!cb->property("emCheckBoxEnhanced").toBool()
+                            && !cb->findChild<QObject *>(QStringLiteral("emAnimatedCheckBox"), Qt::FindDirectChildrenOnly)) {
+                            cb->setProperty("emCheckBoxEnhanced", true);
+                            auto *f = new AnimatedCheckBoxFilter(cb, theme_);
+                            f->setObjectName(QStringLiteral("emAnimatedCheckBox"));
+                        }
+                    }
+                }
+                return false;
+            }
+        private:
+            Theme theme_;
+        };
+        auto *enhancer = new GlobalCheckBoxEnhancer(theme, qApp);
+        enhancer->setObjectName(QStringLiteral("emGlobalCheckBoxEnhancer"));
+        qApp->installEventFilter(enhancer);
+    }
     const auto boxes = root->findChildren<QCheckBox *>();
     for (auto *box : boxes) {
         if (!box)
             continue;
+        box->setProperty("emCheckBoxEnhanced", true);
         if (auto *existing = static_cast<AnimatedCheckBoxFilter *>(
                 box->findChild<QObject *>(QStringLiteral("emAnimatedCheckBox"), Qt::FindDirectChildrenOnly))) {
             existing->setTheme(theme);

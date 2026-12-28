@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EndstoneManager VERSION 1.9.3 LANGUAGES C CXX)
+project(EndstoneManager VERSION 2.0.0 LANGUAGES C CXX)
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -257,6 +257,9 @@ qt_add_resources(EndstoneManager "translations" PREFIX "/translations" FILES res
 file(GLOB_RECURSE endstone_sound_files CONFIGURE_DEPENDS "resources/audio/*.wav")
 qt_add_resources(EndstoneManager "sound_effects" PREFIX "/" BASE resources
     FILES ${endstone_sound_files} resources/audio/manifest.json)
+file(GLOB endstone_player_faces CONFIGURE_DEPENDS "resources/artwork/player_faces/*.png")
+qt_add_resources(EndstoneManager "player_faces" PREFIX "/" BASE resources
+    FILES ${endstone_player_faces})
 qt_add_resources(EndstoneManager "fonts" PREFIX "/" BASE resources
     FILES
         resources/fonts/Poppins-Regular.ttf

@@ -95,7 +95,7 @@ int runPhase1SmokeTest(const QString &fixture)
 
         const int expanded = sidebar->width();
         toggle->click();
-        if (!waitFor([=] { return sidebar->width() == 62; }))
+        if (!waitFor([=] { return sidebar->width() == 68; }))
             return fail("animated collapse did not finish");
         if (!waitFor(highlightsDashboard))
             return fail("the sidebar highlight did not follow Dashboard after collapse");
@@ -113,7 +113,7 @@ int runPhase1SmokeTest(const QString &fixture)
 
         // Verify responsive collapse on narrow resize without clobbering persisted preference
         window.resize(980, 720);
-        if (!waitFor([=] { return sidebar->width() == 62; }))
+        if (!waitFor([=] { return sidebar->width() == 68; }))
             return fail("responsive narrow collapse did not trigger");
         window.resize(1320, 900);
         if (!waitFor([=] { return sidebar->width() == expanded; }))
@@ -274,11 +274,7 @@ int runPhase1SmokeTest(const QString &fixture)
             if (!window.grab().save(screenshots.filePath("v1.2.0-perf-tuning-dark.png")))
                 return fail("could not capture Performance Tuning dark screenshot");
         }
-        perfTabs->setCurrentId("metrics", true);
-        settleTransition();
-        auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
-        if (!optimization) return fail("Optimization Center entry is missing");
-        optimization->click();
+        perfTabs->setCurrentId("optimization", true);
         if (!waitFor([&] { return perfTabs->currentId() == "optimization"
             && stack->currentWidget()->findChild<QPlainTextEdit *>("optimizationAdvisorReport"); }))
             return fail("Optimization section inside Performance did not open");
@@ -348,7 +344,7 @@ int runPhase1SmokeTest(const QString &fixture)
         theme->setCurrentIndex(1);
         motion->setCurrentIndex(1);
         toggle->click();
-        if (sidebar->width() != 62)
+        if (sidebar->width() != 68)
             return fail("reduced motion still animates the sidebar");
         toggle->click();
 
@@ -466,7 +462,7 @@ int runPhase1SmokeTest(const QString &fixture)
     reopened.show();
     auto *sidebar = reopened.findChild<QWidget *>("sidebar");
     reopened.findChild<QToolButton *>("sidebarToggle")->click();
-    if (sidebar->width() != 62)
+    if (sidebar->width() != 68)
         return fail("reduced-motion preference was not persisted");
 
     // Verify Arabic RTL layout direction handling on MainWindow & Sidebar

@@ -38,6 +38,8 @@ private:
     QPointer<ServerWizard> dialog_;
     QLineEdit *search_;
     QComboBox *filter_, *sort_, *layoutChoice_;
+    QLabel *countBadge_ = nullptr;
+    QLabel *restrictionText_ = nullptr;
     QWidget *content_;
     QVBoxLayout *cardsLayout_;
     QLabel *empty_;

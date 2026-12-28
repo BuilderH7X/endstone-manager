@@ -544,36 +544,83 @@ MainWindow::~MainWindow()
 QWidget *MainWindow::makeTitleBar()
 {
     auto *bar = new QWidget;
+    titleBar_ = bar;
     bar->setObjectName("titleBar");
-    bar->setFixedHeight(49);
+    bar->setFixedHeight(50);
+    bar->installEventFilter(this);
     auto *layout = new QHBoxLayout(bar);
-    layout->setContentsMargins(0, 0, 5, 0);
-    layout->setSpacing(3);
+    layout->setContentsMargins(14, 0, 8, 0);
+    layout->setSpacing(10);
+
+    // Left drag area with restored crisp version badge (Item 24)
     dragArea_ = new QWidget;
     dragArea_->installEventFilter(this);
     auto *dragLayout = new QHBoxLayout(dragArea_);
-    dragLayout->setContentsMargins(13, 0, 0, 0);
-    dragLayout->setSpacing(9);
-    auto *mark = panel("iconTile");
-    mark->setFixedSize(29, 29);
-    auto *markLayout = new QHBoxLayout(mark);
-    markLayout->setContentsMargins(0, 0, 0, 0);
+    dragLayout->setContentsMargins(2, 0, 0, 0);
+    dragLayout->setSpacing(8);
     logo_ = label({});
-    markLayout->addWidget(logo_, 0, Qt::AlignCenter);
-    dragLayout->addWidget(mark);
-    dragLayout->addWidget(label(tr("Endstone Manager"), "brand"));
-    dragLayout->addWidget(label(QStringLiteral("v" ENDSTONE_VERSION), "version"), 0, Qt::AlignVCenter);
+    logo_->hide();
+    auto *verBadge = label(QStringLiteral("v2.0.0-ender-dragon"), "version", dragArea_);
+    verBadge->setStyleSheet(QStringLiteral(
+        "color: #C77DFF; background: rgba(157, 78, 221, 0.14);"
+        "border: 1px solid rgba(157, 78, 221, 0.45); border-radius: 6px;"
+        "padding: 2px 8px; font-size: 10px; font-weight: 700;"));
+    dragLayout->addWidget(verBadge, 0, Qt::AlignVCenter);
     dragLayout->addStretch();
     for (auto *child : dragArea_->findChildren<QWidget *>())
         child->setAttribute(Qt::WA_TransparentForMouseEvents);
     layout->addWidget(dragArea_, 1);
 
-    notificationBell_ = new NotificationBellButton(bar);
+    // Centered Phoenix v2.0 Global Search Bar pill -> zero overlap (Item 1)
+    globalSearchBtn_ = new QPushButton(QString{}, bar);
+    globalSearchBtn_->setObjectName(QStringLiteral("globalSearchBar"));
+    globalSearchBtn_->setAccessibleName(tr("Search logs, players, commands (Ctrl+K)"));
+    globalSearchBtn_->setCursor(Qt::PointingHandCursor);
+    globalSearchBtn_->setFixedHeight(34);
+    globalSearchBtn_->setMinimumWidth(360);
+    globalSearchBtn_->setMaximumWidth(520);
+    auto *searchLay = new QHBoxLayout(globalSearchBtn_);
+    searchLay->setContentsMargins(12, 0, 8, 0);
+    searchLay->setSpacing(8);
+    auto *searchIc = label({}, nullptr, globalSearchBtn_);
+    searchIc->setObjectName(QStringLiteral("globalSearchIcon"));
+    searchIc->setFixedSize(16, 16);
+    searchIc->setAttribute(Qt::WA_TransparentForMouseEvents);
+    auto *searchTxt = label(tr("Search logs, players, commands..."), "caption", globalSearchBtn_);
+    searchTxt->setAttribute(Qt::WA_TransparentForMouseEvents);
+    searchTxt->setStyleSheet(QStringLiteral("font-size: 12px; font-weight: 500;"));
+    auto *kbd = label(QStringLiteral("Ctrl+K"), "version", globalSearchBtn_);
+    kbd->setAttribute(Qt::WA_TransparentForMouseEvents);
+    kbd->setStyleSheet(QStringLiteral(
+        "font-size: 10px; padding: 2px 7px; border-radius: 5px;"
+        "background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);"));
+    searchLay->addWidget(searchIc);
+    searchLay->addWidget(searchTxt, 1);
+    searchLay->addWidget(kbd);
+    connect(globalSearchBtn_, &QPushButton::clicked, this, &MainWindow::openCommandPalette);
+    layout->addWidget(globalSearchBtn_, 2, Qt::AlignCenter);
+
+    auto *rightDrag = new QWidget(bar);
+    rightDrag_ = rightDrag;
+    rightDrag->installEventFilter(this);
+    auto *rightRow = new QHBoxLayout(rightDrag);
+    rightRow->setContentsMargins(0, 0, 0, 0);
+    rightRow->setSpacing(8);
+    rightRow->addStretch();
+
+    globalHealthPill_ = label(tr("● Global Health: Ready"), nullptr, rightDrag);
+    globalHealthPill_->setObjectName(QStringLiteral("globalHealthPill"));
+    globalHealthPill_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    rightRow->addWidget(globalHealthPill_, 0, Qt::AlignVCenter);
+
+    notificationBell_ = new NotificationBellButton(rightDrag);
     connect(notificationBell_, &QToolButton::clicked, this, &MainWindow::toggleNotificationCenter);
+    rightRow->addWidget(notificationBell_, 0, Qt::AlignVCenter);
+    layout->addWidget(rightDrag, 1);
+
     minimize_ = iconButton("minimize", tr("Minimize"), theme_.muted);
     maximize_ = iconButton("maximize", tr("Maximize"), theme_.muted);
     close_ = iconButton("close", tr("Close"), theme_.muted);
-    layout->addWidget(notificationBell_);
     layout->addWidget(minimize_);
     layout->addWidget(maximize_);
     layout->addWidget(close_);
@@ -1569,7 +1616,12 @@ void MainWindow::applyAppearance()
         notificationBell_->setUnreadCount(notifications_.unreadCount(), notifications_.activeCriticalCount() > 0);
     }
     if (notificationCenter_) notificationCenter_->setAppearance(theme_, anim);
-    logo_->setPixmap(QIcon(":/branding/logo.svg").pixmap(QSize(24, 24), devicePixelRatioF()));
+    if (logo_)
+        logo_->setPixmap(QIcon(":/branding/logo.svg").pixmap(QSize(24, 24), devicePixelRatioF()));
+    if (globalSearchBtn_) {
+        if (auto *ic = globalSearchBtn_->findChild<QLabel *>(QStringLiteral("globalSearchIcon")))
+            ic->setPixmap(interfaceIcon(QStringLiteral("search"), theme_.muted, 15).pixmap(QSize(15, 15), devicePixelRatioF()));
+    }
     minimize_->setIcon(interfaceIcon("minimize", theme_.muted));
     close_->setIcon(interfaceIcon("close", theme_.muted));
     updateMaximizeButton();
@@ -1633,7 +1685,7 @@ void MainWindow::toggleConsoleFullScreen()
 
 void MainWindow::updateStatus()
 {
-    const auto *server = manager_.active();
+    auto *server = manager_.active();
     if (dashboard_) dashboard_->setMaintenanceSummary(server ? maintenance_.summary(server->definition().id) : QString{});
     const auto state = server ? server->state() : ServerProcess::State::Offline;
     const auto id = server ? server->definition().id : QString{};
@@ -1647,9 +1699,30 @@ void MainWindow::updateStatus()
     statusName_->setText(server ? QStringLiteral("·  ") + server->definition().name : QString{});
     const auto *measurements = server ? monitoring_.data(server->definition().id) : nullptr;
     const auto *gameplay = measurements && !measurements->gameplayHistory.empty() ? measurements->gameplayHistory.back().gameplay.get() : nullptr;
-    const auto sidebarStatus = gameplay && gameplay->players && state == ServerProcess::State::Online
-        ? tr("%1 · %2 players").arg(status).arg(*gameplay->players, 0, 'f', 0) : status;
-    sidebar_->setServerStatus(server ? server->definition().name : tr("No server selected"), sidebarStatus);
+    const bool online = (state == ServerProcess::State::Online);
+    const auto &bq = server ? server->bedrockQuery().latest() : std::optional<BedrockQueryReading>{};
+    const int curPlayers = (gameplay && gameplay->players && online) ? qRound(*gameplay->players)
+        : (bq && online ? bq->online : 0);
+    const int maxPlayers = (gameplay && gameplay->capacity && *gameplay->capacity > 0) ? qRound(*gameplay->capacity)
+        : (bq && bq->capacity > 0 ? bq->capacity : 100);
+    const QString pingStr = online
+        ? (gameplay && gameplay->ping ? QStringLiteral("%1ms").arg(qRound(*gameplay->ping))
+            : (bq && bq->roundTripMs > 0 ? QStringLiteral("%1ms").arg(bq->roundTripMs) : QString{}))
+        : QString{};
+    sidebar_->setServerStatus(server ? server->definition().name : tr("No server selected"), status, online, pingStr);
+    sidebar_->setPlayerCountBadge(curPlayers, maxPlayers);
+    if (globalHealthPill_) {
+        if (online && gameplay && gameplay->tps) {
+            const double pct = std::clamp((*gameplay->tps / 20.0) * 100.0, 0.0, 100.0);
+            globalHealthPill_->setText(tr("● Global Health: %1%").arg(pct, 0, 'f', 1));
+        } else if (online) {
+            globalHealthPill_->setText(tr("● Global Health: Online"));
+        } else if (state == ServerProcess::State::Starting || state == ServerProcess::State::Restarting) {
+            globalHealthPill_->setText(tr("● Global Health: Starting…"));
+        } else {
+            globalHealthPill_->setText(tr("● Global Health: Ready"));
+        }
+    }
 }
 
 void MainWindow::lifecycleFeedback(ServerProcess::State state)
@@ -2007,15 +2080,33 @@ bool MainWindow::eventFilter(QObject *object, QEvent *event)
             }
         }
     }
-    if (object == dragArea_ && event->type() == QEvent::MouseButtonDblClick) {
+    if (manualDragging_) {
+        if (event->type() == QEvent::MouseMove) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            move(mouse->globalPosition().toPoint() - manualDragOffset_);
+            return true;
+        }
+        if (event->type() == QEvent::MouseButtonRelease) {
+            manualDragging_ = false;
+            return true;
+        }
+    }
+    const bool isTitleDrag = (object == dragArea_ || object == rightDrag_ || object == titleBar_);
+    if (isTitleDrag && event->type() == QEvent::MouseButtonDblClick) {
         if (static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
             maximize_->click();
             return true;
         }
     }
-    if (object == dragArea_ && event->type() == QEvent::MouseButtonPress && windowHandle()) {
-        if (static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton)
-            return windowHandle()->startSystemMove();
+    if (isTitleDrag && event->type() == QEvent::MouseButtonPress) {
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            if (windowHandle() && windowHandle()->startSystemMove())
+                return true;
+            manualDragging_ = true;
+            manualDragOffset_ = mouse->globalPosition().toPoint() - frameGeometry().topLeft();
+            return true;
+        }
     }
     if (object == shell_ && (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonPress)) {
         const auto *mouse = static_cast<QMouseEvent *>(event);

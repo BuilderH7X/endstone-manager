@@ -239,22 +239,27 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        QColor fill = theme_.light ? theme_.card : AnimationEngine::lerpColor(theme_.card, theme_.accent, 0.14);
+        // Phoenix v2.0 solid Endstone Purple gradient active tab pill with soft outer bloom.
         if (theme_.gradients) {
-            QLinearGradient grad(bounds.topLeft(), bounds.bottomLeft());
-            grad.setColorAt(0.0, fill.lighter(theme_.light ? 102 : 112));
-            grad.setColorAt(1.0, fill);
+            QColor glow = theme_.accent;
+            glow.setAlpha(theme_.light ? 40 : 64);
+            p.setPen(Qt::NoPen);
+            p.setBrush(glow);
+            p.drawRoundedRect(bounds.adjusted(-1.5, -1.0, 1.5, 1.5), design::radius::md + 1, design::radius::md + 1);
+            QLinearGradient grad(bounds.topLeft(), bounds.bottomRight());
+            grad.setColorAt(0.0, AnimationEngine::lerpColor(theme_.accent, QColor("#B56BF0"), 0.25));
+            grad.setColorAt(1.0, AnimationEngine::lerpColor(theme_.accent, QColor("#5A189A"), 0.35));
             p.setBrush(grad);
         } else {
-            p.setBrush(fill);
+            p.setBrush(theme_.accent);
         }
-        QColor border = AnimationEngine::lerpColor(theme_.border, theme_.accent, theme_.light ? 0.35 : 0.48);
-        border.setAlpha(theme_.light ? 190 : 210);
+        QColor border = AnimationEngine::lerpColor(theme_.accent, QColor("#FFFFFF"), 0.24);
+        border.setAlpha(155);
         p.setPen(QPen(border, 1.0));
         p.drawRoundedRect(bounds, design::radius::md, design::radius::md);
 
-        // Subtle top-edge inner sheen (Impeccable / Fluent elevation cue).
-        QColor sheen(255, 255, 255, theme_.light ? 140 : 24);
+        // Crisp specular top sheen
+        QColor sheen(255, 255, 255, theme_.light ? 90 : 48);
         p.setPen(QPen(sheen, 1.0));
         p.drawLine(QPointF(bounds.left() + 8.0, bounds.top() + 1.0),
                    QPointF(bounds.right() - 8.0, bounds.top() + 1.0));
@@ -356,7 +361,7 @@ void SectionTabs::setCurrentId(const QString &id, bool notify)
         const bool active = tab.id == currentId_;
         tab.button->setProperty("activeTab", active);
         if (!tab.iconName.isEmpty())
-            tab.button->setIcon(interfaceIcon(tab.iconName, active ? theme_.accent : theme_.muted));
+            tab.button->setIcon(interfaceIcon(tab.iconName, active ? QColor("#FFFFFF") : theme_.muted));
         repolish(tab.button);
     }
     if (notify && changed && currentChanged)
@@ -502,7 +507,7 @@ void SectionTabs::setAppearance(const Theme &theme)
     for (const auto &tab : tabs_) {
         const bool active = tab.id == currentId_;
         if (!tab.iconName.isEmpty())
-            tab.button->setIcon(interfaceIcon(tab.iconName, active ? theme.accent : theme.muted));
+            tab.button->setIcon(interfaceIcon(tab.iconName, active ? QColor("#FFFFFF") : theme.muted));
         repolish(tab.button);
     }
     updateIndicator(false);
@@ -598,13 +603,25 @@ void ContentCard::addAction(QWidget *widget)
     if (widget) actions_->insertWidget(qMax(0, actions_->count() - 1), widget);
 }
 
+void ContentCard::setHoverAnimated(bool enabled)
+{
+    hoverAnimated_ = enabled;
+    if (!enabled) {
+        AnimationEngine::instance().cancel(this, QStringLiteral("hoverBg"));
+        AnimationEngine::instance().cancel(this, QStringLiteral("hoverBorder"));
+        currentBg_ = theme_.card;
+        currentBorder_ = theme_.border;
+        update();
+    }
+}
+
 void ContentCard::setAppearance(const Theme &theme)
 {
     theme_ = theme;
     AnimationEngine::instance().cancel(this, QStringLiteral("hoverBg"));
     AnimationEngine::instance().cancel(this, QStringLiteral("hoverBorder"));
-    currentBg_ = underMouse() ? theme_.hover : theme_.card;
-    currentBorder_ = underMouse() ? AnimationEngine::lerpColor(theme_.border, theme_.accent, 0.55) : theme_.border;
+    currentBg_ = theme_.card;
+    currentBorder_ = (hoverAnimated_ && underMouse()) ? AnimationEngine::lerpColor(theme_.border, theme_.accent, 0.55) : theme_.border;
     badge_->setAppearance(theme);
     update();
 }
@@ -620,17 +637,15 @@ void ContentCard::playEntrance(int staggerIndex)
 
 void ContentCard::animateHover(bool hovered)
 {
-    const QColor targetBg = hovered ? theme_.hover : theme_.card;
+    if (!hoverAnimated_)
+        return;
+    // Keep card surface stable (never flash/flicker whole form cards when moving between child controls).
+    AnimationEngine::instance().cancel(this, QStringLiteral("hoverBg"));
+    currentBg_ = theme_.card;
     const QColor targetBorder = hovered
         ? AnimationEngine::lerpColor(theme_.border, theme_.accent, 0.55)
         : theme_.border;
     auto &engine = AnimationEngine::instance();
-    engine.animateColor(this, QStringLiteral("hoverBg"), currentBg_, targetBg,
-                        MotionController::Scope::MicroInteraction, design::motion::hoverMs,
-                        [this](const QColor &c) {
-                            currentBg_ = c;
-                            update();
-                        });
     engine.animateColor(this, QStringLiteral("hoverBorder"), currentBorder_, targetBorder,
                         MotionController::Scope::MicroInteraction, design::motion::hoverMs,
                         [this](const QColor &c) {

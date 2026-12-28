@@ -279,10 +279,7 @@ int runPhase7Workspace()
     window.findChild<QToolButton *>("performanceNav")->click();
     auto *perfTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("performanceSectionTabs"));
     if (!perfTabs) return fail("Performance section tabs missing.");
-    perfTabs->setCurrentId("metrics", true);
-    auto *optimization = window.findChild<QPushButton *>("openOptimizationCenter");
-    if (!optimization) return fail("Optimization Center entry point is missing.");
-    optimization->click();
+    perfTabs->setCurrentId("optimization", true);
     if (!window.findChild<QPlainTextEdit *>("optimizationAdvisorReport")) return fail("Optimization Center did not open.");
     window.findChild<QToolButton *>("contentNav")->click();
     auto *contentTabs = dynamic_cast<SectionTabs *>(window.findChild<QWidget *>("contentSectionTabs"));

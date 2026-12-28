@@ -36,7 +36,8 @@ public:
     bool isExpanded() const { return expanded_; }
     void setPageAvailable(Page page, bool available);
     void setAppearance(const Theme &theme, bool animated);
-    void setServerStatus(const QString &name, const QString &status);
+    void setServerStatus(const QString &name, const QString &status, bool online = false, const QString &pingText = {});
+    void setPlayerCountBadge(int online, int maxPlayers);
     std::function<void(Page)> pageRequested;
     std::function<void(const QPoint &)> serverRequested;
     std::function<void(const QPoint &)> settingsRequested;
@@ -52,13 +53,19 @@ private:
     void syncCollapseControls(bool expanded);
 
     bool expanded_ = true, animated_ = true, indicatorPlaced_ = false;
+    int lastMiniOnline_ = -1;
+    QString lastPingStr_;
     Page selected_ = Page::Dashboard;
     Theme theme_ = Theme::make(false);
     QWidget *contents_ = nullptr;
     QWidget *indicator_ = nullptr;
+    QWidget *brandWrap_ = nullptr;
+    QLabel *brandLogo_ = nullptr, *brandTitle_ = nullptr, *brandVersion_ = nullptr;
     QFrame *serverCard_ = nullptr;
     QWidget *serverTextGroup_ = nullptr;
-    QLabel *workspaceLabel_ = nullptr, *quickSwitchLabel_ = nullptr;
+    QPushButton *workspacePill_ = nullptr;
+    QLabel *quickSwitchLabel_ = nullptr, *serverPing_ = nullptr;
+    QWidget *serverDot_ = nullptr;
     ArtworkBackdrop *artwork_ = nullptr;
     QToolButton *toggle_ = nullptr, *switcher_ = nullptr;
     QLabel *serverIcon_ = nullptr, *serverName_ = nullptr, *serverStatus_ = nullptr;

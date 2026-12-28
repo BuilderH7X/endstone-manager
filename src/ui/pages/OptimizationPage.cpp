@@ -1,5 +1,6 @@
 #include "ui/pages/OptimizationPage.hpp"
 #include "ui/pages/WorldPreparation.hpp"
+#include "content/BedrockPacks.hpp"
 #include "content/Configuration.hpp"
 #include "ipc/OptimizerConnection.hpp"
 #include "monitoring/MonitoringService.hpp"
@@ -33,6 +34,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSet>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QTableWidget>
@@ -260,6 +262,8 @@ OptimizationPage::OptimizationPage(ServerManager &manager, MonitoringService &mo
         advisor_ = {};
         binaryPresent_ = false;
         lastWpState_.clear();
+        installedPacks_.clear();
+        lastAddonSummaries_ = {};
         if (report_) report_->clear();
         if (status_) status_->clear();
         bindActiveServer();
@@ -1239,12 +1243,16 @@ void OptimizationPage::updateFromIpc()
                 ipc.state() == OptimizerConnection::State::AuthenticationFailed ? NoticeTone::Error : NoticeTone::Muted);
             if (ovTpsMspt_) ovTpsMspt_->setText(tr("Unavailable"));
             if (ovRuntime_) ovRuntime_->setText(tr("Optimizer IPC offline"));
-            if (ovAddons_) ovAddons_->setText(tr("Unavailable"));
+            if (ovAddons_) ovAddons_->setText(installedPacks_.isEmpty()
+                ? tr("Unavailable") : tr("%1 installed Bedrock pack(s)").arg(installedPacks_.size()));
             if (ovWorkload_) ovWorkload_->setText(tr("Unavailable"));
             if (ovWorkers_) ovWorkers_->setText(tr("Unavailable"));
             if (ovWorldPrep_) ovWorldPrep_->setText(tr("Unavailable"));
             if (ovIncidents_) ovIncidents_->setText(tr("Unavailable"));
             if (ovCompat_) ovCompat_->setText(tr("Gate A: Unsupported · Gate B: Open"));
+            lastAddonSummaries_ = {};
+            lastAddonProfMode_ = QStringLiteral("off");
+            refreshAddonTable(lastAddonSummaries_, lastAddonProfMode_);
             for (QPlainTextEdit *edit : {addonText_, workloadText_, tuneText_, diagText_}) {
                 if (edit) edit->setProperty("awaitingFreshSnapshot", true);
             }
@@ -1364,22 +1372,9 @@ void OptimizationPage::updateFromIpc()
             addonModeCombo_->blockSignals(prevBlock);
         }
     }
-    addonTable_->setRowCount(summaries.size());
-    auto formatPct = [&](const QJsonValue &v) -> QString {
-        if (v.isDouble()) return QString::number(v.toDouble(), 'f', 2);
-        if (profMode == "off") return tr("Profiling off");
-        if (profMode == "basic") return tr("Detailed/Adaptive mode");
-        return tr("Waiting for samples");
-    };
-    for (int i = 0; i < summaries.size(); ++i) {
-        const auto s = summaries[i].toObject();
-        addonTable_->setItem(i, 0, new QTableWidgetItem(s.value("addon_id").toString()));
-        addonTable_->setItem(i, 1, new QTableWidgetItem(s.value("category").toString()));
-        addonTable_->setItem(i, 2, new QTableWidgetItem(QString::number(s.value("executions").toInteger())));
-        addonTable_->setItem(i, 3, new QTableWidgetItem(reportValue(s.value("mean_us"), 2)));
-        addonTable_->setItem(i, 4, new QTableWidgetItem(formatPct(s.value("median_us"))));
-        addonTable_->setItem(i, 5, new QTableWidgetItem(formatPct(s.value("p95_us"))));
-    }
+    lastAddonSummaries_ = summaries;
+    lastAddonProfMode_ = profMode;
+    refreshAddonTable(summaries, profMode);
 
     const bool isFreshSnapshot = property("handlingFreshSnapshot").toBool();
     auto syncDetailPane = [&](QPlainTextEdit *edit, const QJsonObject &obj) {
@@ -1552,7 +1547,13 @@ void OptimizationPage::refresh()
     refreshing_ = true;
     populateWorldPrepSeed();
     render();
-    struct Result { OptimizerAdvisorExport report; bool installed; QString profile; QStringList leviInventory; };
+    struct Result {
+        OptimizerAdvisorExport report;
+        bool installed;
+        QString profile;
+        QStringList leviInventory;
+        QList<QPair<QString, QString>> packs;
+    };
     auto *worker = new QFutureWatcher<Result>(this);
     connect(worker, &QFutureWatcher<Result>::finished, this, [this, worker, server] {
         const auto result = worker->result();
@@ -1563,7 +1564,13 @@ void OptimizationPage::refresh()
         if (now) {
             advisor_ = result.report;
             binaryPresent_ = result.installed;
+            installedPacks_ = result.packs;
             if (const int index = profile_->findData(result.profile); index >= 0) profile_->setCurrentIndex(index);
+            refreshAddonTable(lastAddonSummaries_, lastAddonProfMode_);
+            if (addonSummary_ && !installedPacks_.isEmpty() && lastAddonSummaries_.isEmpty()) {
+                addonSummary_->setText(tr("Showing %1 installed Bedrock add-on pack(s). Enable profiling (basic, detailed, or adaptive) to measure live execution time.")
+                    .arg(installedPacks_.size()));
+            }
         }
         if (!exportTimer_.isActive())
             status_->setText(advisor_.file.isEmpty() ? tr("No verified local advisor export is available.")
@@ -1583,9 +1590,111 @@ void OptimizationPage::refresh()
         const bool installed = optimizerBinaryPresent(server);
         const auto config = installed ? content::readConfig(server.directory, "plugins/optimizer/config.json") : content::ConfigFile{};
         const auto root = QJsonDocument::fromJson(config.original).object();
+        QList<QPair<QString, QString>> packRows;
+        const auto packs = content::installedPacks(server);
+        auto isStockPack = [](const content::Pack &p) {
+            const QString name = p.name.trimmed().toLower();
+            const QString path = QDir::fromNativeSeparators(p.path).toLower();
+            const QString leaf = path.section(QLatin1Char('/'), -1);
+            auto matchesStock = [](const QString &s) {
+                return s == QLatin1String("vanilla") || s.startsWith(QLatin1String("vanilla_"))
+                    || s.startsWith(QLatin1String("vanilla-")) || s.startsWith(QLatin1String("vanilla "))
+                    || s == QLatin1String("chemistry") || s.startsWith(QLatin1String("chemistry_"))
+                    || s.startsWith(QLatin1String("chemistry-")) || s.startsWith(QLatin1String("chemistry "))
+                    || s == QLatin1String("editor") || s.startsWith(QLatin1String("editor_"))
+                    || s.startsWith(QLatin1String("editor-")) || s.startsWith(QLatin1String("experimental_"))
+                    || s.startsWith(QLatin1String("experimental-"))
+                    || s.contains(QLatin1String("minecraft vanilla"))
+                    || s.contains(QLatin1String("resourcepack.vanilla"))
+                    || s.contains(QLatin1String("behaviorpack.vanilla"));
+            };
+            return matchesStock(leaf) || matchesStock(name)
+                || path.contains(QLatin1String("/behavior_packs/vanilla"))
+                || path.contains(QLatin1String("/behavior_packs/chemistry"))
+                || path.contains(QLatin1String("/behavior_packs/experimental"))
+                || path.contains(QLatin1String("/resource_packs/vanilla"))
+                || path.contains(QLatin1String("/resource_packs/chemistry"))
+                || path.contains(QLatin1String("/resource_packs/editor"));
+        };
+        for (const auto &p : packs) {
+            if (isStockPack(p))
+                continue;
+            const QString displayName = p.name.isEmpty() ? p.uuid : (p.version.isEmpty() ? p.name : QStringLiteral("%1 (%2)").arg(p.name, p.version));
+            QString kindLabel = tr("Add-on");
+            if (p.kind == content::PackKind::Behavior) kindLabel = tr("Behavior Pack");
+            else if (p.kind == content::PackKind::Resource) kindLabel = tr("Resource Pack");
+            if (!p.world.isEmpty()) kindLabel += tr(" · %1").arg(p.world);
+            packRows.append({displayName, kindLabel});
+        }
         return Result{latestOptimizerAdvisor(server), installed, root.value("general").toObject().value("profile").toString(),
-            leviOptimizerInventory(server)};
+            leviOptimizerInventory(server), std::move(packRows)};
     }));
+}
+
+void OptimizationPage::refreshAddonTable(const QJsonArray &summaries, const QString &profMode)
+{
+    if (!addonTable_) return;
+    auto formatPct = [&](const QJsonValue &v) -> QString {
+        if (v.isDouble()) return QString::number(v.toDouble(), 'f', 2);
+        if (profMode == "off") return tr("Profiling off");
+        if (profMode == "basic") return tr("Detailed/Adaptive mode");
+        return tr("Waiting for samples");
+    };
+    QJsonArray customSummaries;
+    auto isInternalPlugin = [](const QJsonObject &s) {
+        const QString id = s.value("addon_id").toString().trimmed().toLower();
+        const QString cat = s.value("category").toString().trimmed().toLower();
+        if (id.contains(QLatin1String("endstone_optimizer"))
+            || id.contains(QLatin1String("endstone-optimizer"))
+            || id.contains(QLatin1String("endstone_manager_bridge"))
+            || id.contains(QLatin1String("endstone-manager-bridge"))
+            || id == QLatin1String("optimizer") || id == QLatin1String("companion"))
+            return true;
+        return cat == QLatin1String("plugin") || cat == QLatin1String("mod")
+            || cat == QLatin1String("internal") || cat == QLatin1String("optimizer")
+            || cat == QLatin1String("engine");
+    };
+    for (const auto &sVal : summaries) {
+        const auto obj = sVal.toObject();
+        if (!isInternalPlugin(obj))
+            customSummaries.append(obj);
+    }
+    QSet<QString> seenNames;
+    QList<QPair<QString, QString>> extraPacks;
+    for (const auto &sVal : customSummaries) {
+        const QString id = sVal.toObject().value("addon_id").toString().trimmed();
+        if (!id.isEmpty()) seenNames.insert(id.toLower());
+    }
+    for (const auto &p : std::as_const(installedPacks_)) {
+        const QString baseLower = p.first.section(QStringLiteral(" ("), 0, 0).trimmed().toLower();
+        if (!seenNames.contains(p.first.toLower()) && !seenNames.contains(baseLower))
+            extraPacks.append(p);
+    }
+    const int totalRows = customSummaries.size() + extraPacks.size();
+    addonTable_->setRowCount(totalRows);
+    int row = 0;
+    for (int i = 0; i < customSummaries.size(); ++i, ++row) {
+        const auto s = customSummaries[i].toObject();
+        addonTable_->setItem(row, 0, new QTableWidgetItem(s.value("addon_id").toString()));
+        addonTable_->setItem(row, 1, new QTableWidgetItem(s.value("category").toString()));
+        addonTable_->setItem(row, 2, new QTableWidgetItem(QString::number(s.value("executions").toInteger())));
+        addonTable_->setItem(row, 3, new QTableWidgetItem(reportValue(s.value("mean_us"), 2)));
+        addonTable_->setItem(row, 4, new QTableWidgetItem(formatPct(s.value("median_us"))));
+        addonTable_->setItem(row, 5, new QTableWidgetItem(formatPct(s.value("p95_us"))));
+    }
+    const QString statusNote = (profMode == QLatin1String("off")) ? tr("Installed (off)") : tr("No live samples");
+    for (const auto &p : std::as_const(extraPacks)) {
+        addonTable_->setItem(row, 0, new QTableWidgetItem(p.first));
+        addonTable_->setItem(row, 1, new QTableWidgetItem(p.second));
+        addonTable_->setItem(row, 2, new QTableWidgetItem(QStringLiteral("—")));
+        addonTable_->setItem(row, 3, new QTableWidgetItem(statusNote));
+        addonTable_->setItem(row, 4, new QTableWidgetItem(QStringLiteral("—")));
+        addonTable_->setItem(row, 5, new QTableWidgetItem(QStringLiteral("—")));
+        ++row;
+    }
+    if (addonSummary_ && totalRows == 0) {
+        addonSummary_->setText(tr("No custom Bedrock add-ons detected in this server's packs folders."));
+    }
 }
 
 void OptimizationPage::render()

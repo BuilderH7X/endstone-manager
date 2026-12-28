@@ -11,6 +11,7 @@
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPropertyAnimation;
 
 struct PaletteCommand {
     QString id;
@@ -34,6 +35,7 @@ public:
     void setAppearance(const Theme &theme, bool animated);
     void setCommands(QVector<PaletteCommand> commands);
     void openCentered();
+    void reject() override;
 
     void filterForTesting(const QString &query);
     int visibleCountForTesting() const;
@@ -42,16 +44,21 @@ public:
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     void rebuildList(const QString &query);
     void activateRow(int row);
+    void closeAnimated(std::function<void()> after = {});
 
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
+    bool closing_ = false;
+    bool outsideFilterInstalled_ = false;
     QVector<PaletteCommand> allCommands_;
     QVector<int> filteredIndices_;
     QLineEdit *search_ = nullptr;
     QListWidget *list_ = nullptr;
     QLabel *hint_ = nullptr;
+    QPropertyAnimation *opacityAnim_ = nullptr;
 };

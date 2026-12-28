@@ -1,37 +1,37 @@
-# Endstone Manager v1.9.3 — More Simpler, More Better!
+# Endstone Manager v2.0.0 — Ender Dragon Redesign
 
-**Endstone Manager v1.9.3** focuses on making every workspace calmer, simpler, cleaner, and more reliable.
+**Endstone Manager v2.0.0** introduces the **Ender Dragon Redesign**: a refreshed **Endstone Purple** visual identity, responsive high-density server workspaces, persistent Minecraft player avatars, glowing live telemetry, and smoother everyday workflows across Windows and Linux.
 
 For full version history, see [CHANGELOG.md](https://github.com/BuilderH7X/endstone-manager/blob/main/CHANGELOG.md).
 
-## Visual & Design Refresh
-- **Poppins Default Font:** Bundled **Poppins Regular & Bold** (SIL OFL 1.1) as the new default application font (all previous bundled fonts remain selectable under *Settings → Typography*).
-- **Animated Checkmark Boxes:** Checkboxes now smoothly animate a crisp checkmark stroke instead of only showing a solid filled square.
-- **Slider Glow Fix:** Clamped the slider thumb glow cleanly inside its track bounds so it never overlaps nearby controls.
-- **Dashboard CPU Card Fix:** Removed the stray green line above healthy KPI cards and matched the CPU progress bar color to its green/amber/red status tone.
-- **Notification Center Close Animation:** Tuned the panel's slide+fade closing animation so it glides smoothly out.
+## Visual Identity & Branding
+- **Endstone Purple Core Emblem:** Refreshed the 3D C-cube app icon across all desktop, tray, and web assets with the new **Endstone Purple (`#9D4EDD`)** core.
+- **Amethyst Voxel Cave Sidebar:** Added custom voxel cave sidebar artwork with crisp `v2.0.0 - Ender Dragon Redesign` branding and no cluttered user-account footer.
+- **Revamped README & Live Screenshots:** Updated the repository homepage with live in-app screenshots captured against a running Bedrock server and recolored all 8 repository badges to match the Endstone Purple theme.
 
-## Simpler Workspaces & Fewer Buttons
-- **Dashboard:** Removed the duplicate small **Online Players** KPI card (players already have their dedicated card on the right).
-- **Worlds:** Simplified the action bar to 5 clean buttons: **World Options**, **Manage World Pack**, **Use Backup**, **Export World**, and **More Actions…**.
-- **Backups & Recovery:** Streamlined Backups actions into **Restore / Verify…** + **More ▾**, showed actual stored backups directly inside the **Recovery** tab, and detected/labeled **EndKeep** backups (`Made with EndKeep`).
-- **Scheduler:** Replaced the crowded button row with **Create task**, **Edit**, **Run now**, and **More ▾**.
-- **Performance & Configuration:** Removed the **Benchmarks** tab and merged Configuration's performance settings into a simplified **Server Tuning** tab inside **Performance**.
-- **Optimizer Center & Settings:** Tucked secondary actions into compact **More ▾** menus and removed redundant shortcut buttons inside **Settings → General**.
+## Redesigned Workspaces & Live Telemetry
+- **Responsive Dashboard:** Uniform KPI cards with multi-layer inset neon glow halos, fixed `TPS & MSPT` label rendering, live recent activity badges, responsive multi-resolution layout breakpoints, and clean **White / Light Theme** rendering without stray dark spots.
+- **17 Persistent Random Player Face Avatars:** Every player is assigned one of 17 bundled Minecraft face icons stored persistently in settings, displayed cleanly inside smooth rounded purple-outlined frames across both **Players** and **Dashboard**.
+- **Overhauled Players & Live Servers:** Updated the **Players** table columns (`Player`, `Role`, `XUID`, `Ping`, `Coordinates`) with a live `Dimensions` KPI, and connected **Servers** cards directly to live Companion and Bedrock query player counts.
+- **Glowing, Flicker-Free Performance:** Upgraded live graphs with multi-layer neon glow strokes and flicker-free tooltips, added animated logical core utilization bars, and eliminated card hover flicker across **Server Config** and **Server Tuning**.
+- **Optimize Server & Server Tuning Workflows:** Clicking **Optimize Server** shows a preview dialog and broadcasts a styled in-game `tellraw @a` notice when proceeding. Saving **Server Tuning** presents a 3-option prompt (**Restart Now**, **Save for Next Start**, or **Cancel**).
+- **Custom Add-ons Filtering:** **Add-on Performance** now filters strictly to custom installed Bedrock add-ons, excluding built-in vanilla/chemistry packs and internal plugins/mods.
 
-## Content, Companion, Updates & Network Doctor
-- **Network Doctor:** Replaced DuckDNS and removed DuckDNS auth tokens in favor of a simple **Domain Name** field.
-- **Companion Card in Content:** Added **Turn On/Off**, **Settings…**, and **Retry** directly on the Manager Companion card in **Content → Plugins & Mods**.
-- **GitHub Mod Icons:** Plugin and mod cards now load smooth rounded GitHub avatars when a repository source is known (falling back cleanly offline).
-- **Updates Tab Fixes:** Fixed **Endstone Optimizer** showing twice, stopped checking add-ons for updates, and added GitHub release update checks for installed mods/plugins including **EndWeave** and **EndKeep**.
-- **IPC & Telemetry Stability:** Increased Companion & Optimizer IPC timeouts (`30 s`) and reconnect tolerance (`30` retries) so busy BDS saves, backups, or pregeneration no longer drop healthy connections.
+## Shell, Notifications & Quality of Life
+- **Notification Center Layout & Undo:** Widened and reorganized the panel to eliminate overlapping controls and updated **Remove recent (15m)** to clear notifications from the last 15 minutes with batch **Undo**.
+- **Command Palette (`Ctrl+K`) Transitions:** Switched to native window-opacity fade-in and fade-out animations on Windows.
+- **Full Title-Bar Dragging:** Dragging anywhere across the top title bar now moves the frameless window smoothly across monitors, with double-click maximize support.
+
+## Separate Plugin Note — Endstone Optimizer v1.2.1
+- **Endstone Optimizer v1.2.1** Linux x86-64 was separately recompiled on Ubuntu 20.04 for **`GLIBC 2.31` compatibility** (`GLIBC_2.30` max symbol requirement) and verified with standalone `/eo` commands outside Manager. See the [Endstone Optimizer releases](https://github.com/BuilderH7X/endstone-optimizer/releases) page for details.
 
 ## Downloads & Upgrade Instructions
-- **Windows x64:** Run `EndstoneManager-1.9.3-Windows-x64-Setup.exe` (upgrades cleanly from `v1.9.2` while preserving servers and worlds) or extract `EndstoneManager-1.9.3-Windows-x64-Portable.zip`.
-- **Linux x86-64:** Extract `EndstoneManager-1.9.3-Linux-x86_64.tar.gz` and launch with `./launch.sh`.
+- **Windows x64:** Run `EndstoneManager-2.0.0-Windows-x64-Setup.exe` (upgrades cleanly from `v1.9.3` while preserving servers and worlds) or extract `EndstoneManager-2.0.0-Windows-x64-Portable.zip`.
+- **Linux x86-64:** Extract `EndstoneManager-2.0.0-Linux-x86_64.tar.gz` and launch with `./launch.sh`.
 - Verify downloads using the attached `SHA256SUMS` file.
 
-## Attribution & License
+## Attribution, Thank-You & License
 - **Endstone Manager** is licensed under the **Apache License 2.0** (`LICENSE`).
-- Bundled fonts (including **Poppins**) are licensed under the **SIL Open Font License 1.1** (`resources/fonts/ATTRIBUTION.md`).
-- World Preparation in Endstone Optimizer includes portions derived from **Chunkize v2.0.0** (MIT License, Copyright (c) 2026 ozz). Special thanks to **ozz (`ozorical`)** for providing Chunkize free for everyone!
+- Special thank-you to **ReallocAll** for creating and maintaining **EndKeep v0.7.0** (MIT License) — optional opt-in backup plugin integration supported in **World & Backups**.
+- World Preparation in **Endstone Optimizer** includes portions derived from **Chunkize** (MIT License, Copyright (c) 2026 ozz). Special thanks to **ozz (`ozorical`)** for providing Chunkize free for everyone!
+- Bundled fonts (including **Poppins** and **JetBrains Mono**) are licensed under the **SIL Open Font License 1.1** (`resources/fonts/ATTRIBUTION.md`).

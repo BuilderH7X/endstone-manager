@@ -2,6 +2,7 @@
 
 #include "ui/animations/AnimationEngine.hpp"
 #include "ui/animations/MotionController.hpp"
+#include "ui/components/Artwork.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/themes/DesignTokens.hpp"
 
@@ -13,6 +14,8 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QLinearGradient>
 #include <QPushButton>
 #include <QSet>
 #include <QVBoxLayout>
@@ -83,9 +86,15 @@ protected:
         p.setBrush(track_.isValid() ? track_ : QColor(80, 80, 96, 80));
         p.drawRoundedRect(bounds, 2.0, 2.0);
         if (value_ > 0.0) {
-            const qreal w = std::max(4.0, bounds.width() * value_);
-            p.setBrush(fill_.isValid() ? fill_ : QColor(139, 92, 246));
-            p.drawRoundedRect(QRectF(bounds.left(), bounds.top(), std::min(w, bounds.width()), bounds.height()), 2.0, 2.0);
+            const qreal w = std::min(std::max(4.0, bounds.width() * value_), bounds.width());
+            const QRectF barRect(bounds.left(), bounds.top(), w, bounds.height());
+            QColor baseCol = fill_.isValid() ? fill_ : QColor(157, 78, 221);
+            QColor glow = baseCol;
+            glow.setAlpha(72);
+            p.setBrush(glow);
+            p.drawRoundedRect(barRect.adjusted(-1.0, -1.5, 1.0, 1.5), 3.0, 3.0);
+            p.setBrush(baseCol);
+            p.drawRoundedRect(barRect, 2.0, 2.0);
         }
     }
 
@@ -108,11 +117,11 @@ DashboardKpiCard::DashboardKpiCard(const QString &iconName, const QString &title
     setObjectName(QStringLiteral("dashboardKpiCard"));
     setAttribute(Qt::WA_Hover, true);
     setMinimumWidth(116);
-    setMinimumHeight(90);
+    setFixedHeight(126);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     auto *col = new QVBoxLayout(this);
-    col->setContentsMargins(14, 11, 14, 11);
+    col->setContentsMargins(14, 10, 14, 10);
     col->setSpacing(4);
 
     auto *header = new QHBoxLayout;
@@ -123,10 +132,14 @@ DashboardKpiCard::DashboardKpiCard(const QString &iconName, const QString &title
     title_ = label(title, "caption", this);
     title_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     header->addWidget(title_, 1);
+    pill_ = new StatusBadge({}, NoticeTone::Muted, this);
+    pill_->hide();
+    header->addWidget(pill_);
     col->addLayout(header);
 
     value_ = label(QStringLiteral("—"), "metric", this);
     value_->setTextFormat(Qt::PlainText);
+    value_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     col->addWidget(value_);
 
     auto *bar = new MiniProgressBar(this);
@@ -134,11 +147,19 @@ DashboardKpiCard::DashboardKpiCard(const QString &iconName, const QString &title
     progressTrack_ = bar;
     col->addWidget(bar);
 
+    sparkSpacer_ = new QWidget(this);
+    sparkSpacer_->setFixedHeight(20);
+    sparkSpacer_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    sparkSpacer_->hide();
+    col->addWidget(sparkSpacer_);
+
+    col->addStretch(1);
+
     detail_ = label(defaultDetail, "caption", this);
     detail_->setTextFormat(Qt::PlainText);
+    detail_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     detail_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     col->addWidget(detail_);
-    col->addStretch();
 
     setAppearance(theme_, true);
 }
@@ -164,6 +185,8 @@ void DashboardKpiCard::setAppearance(const Theme &theme, bool animated)
     if (auto *bar = static_cast<MiniProgressBar *>(progressTrack_)) {
         bar->setStyle(theme_.border, progressColor_.isValid() ? progressColor_ : theme_.accent);
     }
+    if (pill_)
+        pill_->setAppearance(theme_);
     update();
 }
 
@@ -206,15 +229,53 @@ void DashboardKpiCard::setDetail(const QString &detail)
     }
 }
 
+void DashboardKpiCard::setStatusPill(const QString &text, NoticeTone tone)
+{
+    if (!pill_) return;
+    if (text.isEmpty()) {
+        pill_->hide();
+        return;
+    }
+    pill_->setBadge(text, tone);
+    pill_->show();
+}
+
+void DashboardKpiCard::setVisualMode(VisualMode mode)
+{
+    if (visualMode_ == mode) return;
+    visualMode_ = mode;
+    const bool isSpark = (mode == VisualMode::LineSparkline || mode == VisualMode::BarSparkline);
+    if (progressTrack_ && mode != VisualMode::ProgressBar)
+        progressTrack_->hide();
+    if (sparkSpacer_)
+        sparkSpacer_->setVisible(isSpark);
+    setFixedHeight(126);
+    update();
+}
+
+void DashboardKpiCard::setSparklineSamples(const QVector<double> &samples, double maxHint)
+{
+    sparkSamples_ = samples;
+    sparkMax_ = maxHint;
+    update();
+}
+
 void DashboardKpiCard::setProgress(std::optional<double> ratio01, const QColor &fillColor)
 {
     auto *bar = static_cast<MiniProgressBar *>(progressTrack_);
     if (!bar) return;
-    if (!ratio01) {
-        if (!hasProgress_) return;
-        hasProgress_ = false;
+    if (!ratio01 || visualMode_ != VisualMode::ProgressBar) {
+        if (!ratio01) {
+            hasProgress_ = false;
+            AnimationEngine::instance().cancel(this, QStringLiteral("kpiProgress"));
+        } else {
+            // Keep progress_ updated for Ring mode without ever showing the flat bar!
+            hasProgress_ = true;
+            progress_ = std::clamp(*ratio01, 0.0, 1.0);
+            progressColor_ = fillColor.isValid() ? fillColor : accentForTone();
+            update();
+        }
         bar->hide();
-        AnimationEngine::instance().cancel(this, QStringLiteral("kpiProgress"));
         return;
     }
     const double target = std::clamp(*ratio01, 0.0, 1.0);
@@ -374,19 +435,166 @@ void DashboardKpiCard::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    painter.setBrush(currentBg_.isValid() ? currentBg_ : theme_.card);
-    const qreal penWidth = hasFocus() ? design::components::focusRingWidth : 1.0;
-    painter.setPen(QPen(currentBorder_.isValid() ? currentBorder_ : theme_.border, penWidth));
+    const bool hovered = underMouse() && interactive_;
+    const QRectF bounds = QRectF(rect()).adjusted(2.5, 2.5, -2.5, -2.5);
+    const QColor glowBase = (tone_ == NoticeTone::Warning) ? theme_.warning
+        : (tone_ == NoticeTone::Error ? theme_.error
+            : (tone_ == NoticeTone::Info ? theme_.info : accentForTone()));
+
+    // Multi-layer inset neon glow halo (drawn inside widget rect so Qt never clips it)
+    const int baseGlowAlpha = hovered ? (theme_.light ? 65 : 120) : (theme_.light ? 22 : 42);
+    const QColor glowCol = hovered ? glowBase : (tone_ == NoticeTone::Muted ? theme_.accent : glowBase);
+    for (int layer = 3; layer >= 1; --layer) {
+        QColor ring = glowCol;
+        ring.setAlpha(baseGlowAlpha / (layer + 1));
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(ring, layer * 2.1));
+        painter.drawRoundedRect(bounds.adjusted(-layer * 0.5, -layer * 0.5, layer * 0.5, layer * 0.5),
+                                design::radius::lg + layer * 0.5, design::radius::lg + layer * 0.5);
+    }
+
+    const QColor bgTop = currentBg_.isValid() ? currentBg_.lighter(theme_.light ? 100 : 112) : theme_.card;
+    const QColor bgBot = currentBg_.isValid() ? currentBg_ : theme_.card;
+
+    if (theme_.gradients) {
+        QLinearGradient grad(bounds.topLeft(), bounds.bottomLeft());
+        grad.setColorAt(0.0, bgTop);
+        grad.setColorAt(1.0, bgBot);
+        painter.setBrush(grad);
+    } else {
+        painter.setBrush(bgBot);
+    }
+    const qreal penWidth = hasFocus() ? design::components::focusRingWidth : (hovered ? 1.5 : 1.0);
+    QColor borderCol = currentBorder_.isValid() ? currentBorder_ : theme_.border;
+    if (hovered && !hasFocus())
+        borderCol = AnimationEngine::lerpColor(borderCol, glowCol, 0.72);
+    painter.setPen(QPen(borderCol, penWidth));
     painter.drawRoundedRect(bounds, design::radius::lg, design::radius::lg);
+
+    // Subtle soft inner neon corner bloom at top-left
+    if (!theme_.light || hovered) {
+        QLinearGradient innerBloom(bounds.topLeft(), QPointF(bounds.left() + bounds.width() * 0.65, bounds.top() + 36.0));
+        QColor ib0 = glowCol;
+        ib0.setAlpha(hovered ? (theme_.light ? 24 : 42) : (theme_.light ? 0 : 18));
+        QColor ib1 = glowCol;
+        ib1.setAlpha(0);
+        innerBloom.setColorAt(0.0, ib0);
+        innerBloom.setColorAt(1.0, ib1);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(innerBloom);
+        painter.drawRoundedRect(bounds.adjusted(1.0, 1.0, -1.0, -1.0), design::radius::lg - 1.0, design::radius::lg - 1.0);
+    }
+
+    // Subtle glassmorphic top highlight line
+    if (!theme_.light) {
+        painter.setPen(QPen(QColor(255, 255, 255, hovered ? 40 : 22), 1.0));
+        painter.drawLine(QPointF(bounds.left() + 14.0, bounds.top() + 1.0),
+                         QPointF(bounds.right() - 14.0, bounds.top() + 1.0));
+    }
 
     // Subtle status accent strip along the top-left only for Warning/Error alerts.
     if (tone_ == NoticeTone::Warning || tone_ == NoticeTone::Error) {
         QColor bar = accentForTone();
-        bar.setAlpha(215);
+        bar.setAlpha(225);
         painter.setPen(Qt::NoPen);
         painter.setBrush(bar);
-        painter.drawRoundedRect(QRectF(bounds.left() + 14.0, bounds.top() + 1.0, 26.0, 2.5), 1.25, 1.25);
+        painter.drawRoundedRect(QRectF(bounds.left() + 14.0, bounds.top() + 1.0, 28.0, 2.5), 1.25, 1.25);
+    }
+
+    // Phoenix v2.0 embedded KPI visualizations (Ring / LineSparkline / BarSparkline)
+    const QColor vizCol = (tone_ == NoticeTone::Warning) ? theme_.warning
+        : (tone_ == NoticeTone::Error ? theme_.error : theme_.accent);
+    if (visualMode_ == VisualMode::Ring) {
+        const qreal dia = 36.0;
+        const QRectF ringRect(bounds.right() - dia - 14.0, bounds.center().y() - dia * 0.5 + 4.0, dia, dia);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(theme_.border, 3.5));
+        painter.drawEllipse(ringRect);
+        const double ratio = hasProgress_ ? std::clamp(progress_, 0.02, 1.0) : 0.0;
+        if (ratio > 0.0) {
+            QColor glow = vizCol;
+            glow.setAlpha(70);
+            painter.setPen(QPen(glow, 7.5, Qt::SolidLine, Qt::RoundCap));
+            painter.drawArc(ringRect, 90 * 16, static_cast<int>(-ratio * 360.0 * 16));
+            painter.setPen(QPen(vizCol, 3.5, Qt::SolidLine, Qt::RoundCap));
+            painter.drawArc(ringRect, 90 * 16, static_cast<int>(-ratio * 360.0 * 16));
+        }
+    } else if (visualMode_ == VisualMode::LineSparkline) {
+        // Draw ONLY real telemetry samples (no fake sine wave when TPS is unavailable).
+        if (sparkSamples_.size() >= 2) {
+            const QRectF area = (sparkSpacer_ && sparkSpacer_->isVisible() && sparkSpacer_->height() >= 12)
+                ? QRectF(sparkSpacer_->geometry()).adjusted(0.0, 2.0, 0.0, -2.0)
+                : QRectF(bounds.left() + 14.0, bounds.bottom() - 42.0, bounds.width() - 28.0, 18.0);
+            QPainterPath path;
+            const int n = sparkSamples_.size();
+            double maxV = sparkMax_ > 0.0 ? sparkMax_ : 20.0;
+            for (double v : sparkSamples_) maxV = std::max(maxV, v);
+            QPointF lastPt;
+            for (int i = 0; i < n; ++i) {
+                const qreal x = area.left() + area.width() * (double(i) / std::max(1, n - 1));
+                const double norm = std::clamp(sparkSamples_[i] / maxV, 0.08, 1.0);
+                const qreal y = area.bottom() - area.height() * norm;
+                lastPt = QPointF(x, y);
+                if (i == 0) path.moveTo(x, y);
+                else path.lineTo(x, y);
+            }
+            QPainterPath fillPath = path;
+            fillPath.lineTo(area.right(), area.bottom());
+            fillPath.lineTo(area.left(), area.bottom());
+            fillPath.closeSubpath();
+            QLinearGradient areaGrad(0.0, area.top(), 0.0, area.bottom());
+            QColor cTop = vizCol; cTop.setAlpha(105);
+            QColor cBot = vizCol; cBot.setAlpha(8);
+            areaGrad.setColorAt(0.0, cTop);
+            areaGrad.setColorAt(1.0, cBot);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(areaGrad);
+            painter.drawPath(fillPath);
+            painter.setBrush(Qt::NoBrush);
+            QColor g1 = vizCol; g1.setAlpha(42);
+            QColor g2 = vizCol; g2.setAlpha(95);
+            painter.setPen(QPen(g1, 6.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawPath(path);
+            painter.setPen(QPen(g2, 3.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawPath(path);
+            painter.setPen(QPen(vizCol.lighter(126), 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawPath(path);
+            // Glowing endpoint dot
+            QColor dotGlow = vizCol; dotGlow.setAlpha(90);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(dotGlow);
+            painter.drawEllipse(lastPt, 4.5, 4.5);
+            painter.setBrush(vizCol.lighter(135));
+            painter.drawEllipse(lastPt, 2.2, 2.2);
+        }
+    } else if (visualMode_ == VisualMode::BarSparkline) {
+        if (!sparkSamples_.isEmpty()) {
+            const QRectF area = (sparkSpacer_ && sparkSpacer_->isVisible() && sparkSpacer_->height() >= 12)
+                ? QRectF(sparkSpacer_->geometry()).adjusted(0.0, 2.0, 0.0, -2.0)
+                : QRectF(bounds.left() + 14.0, bounds.bottom() - 42.0, bounds.width() - 28.0, 18.0);
+            const int bars = 18;
+            const qreal gap = 2.5;
+            const qreal bw = std::max<qreal>(2.0, (area.width() - gap * (bars - 1)) / bars);
+            double peak = 0.0;
+            for (double v : sparkSamples_) peak = std::max(peak, v);
+            // Auto-scale so low real CPU usage (0.3%-5%) visibly moves and animates!
+            const double maxV = std::max(5.0, peak * 1.35);
+            painter.setPen(Qt::NoPen);
+            for (int i = 0; i < bars; ++i) {
+                const int idx = std::clamp(int((double(i) / bars) * sparkSamples_.size()), 0, int(sparkSamples_.size()) - 1);
+                const double norm = std::clamp(sparkSamples_[idx] / maxV, 0.12, 1.0);
+                const qreal bh = area.height() * norm;
+                const QRectF br(area.left() + i * (bw + gap), area.bottom() - bh, bw, bh);
+                QColor bGlow = vizCol;
+                bGlow.setAlpha(static_cast<int>(58 * norm + 20));
+                painter.setBrush(bGlow);
+                painter.drawRoundedRect(br.adjusted(-1.2, -1.2, 1.2, 1.0), 2.5, 2.5);
+                QColor bc = vizCol;
+                bc.setAlpha(static_cast<int>(125 + 130 * norm));
+                painter.setBrush(bc);
+                painter.drawRoundedRect(br, 1.5, 1.5);
+            }
+        }
     }
 }
 
@@ -659,7 +867,7 @@ void DashboardPlayerRoster::setRoster(const QString &badgeText, NoticeTone badge
     QString sig = QString::number(totalOnline) + QLatin1Char('|') + badgeText;
     const int limit = qMin(players.size(), qsizetype(8));
     for (int i = 0; i < limit; ++i) {
-        sig += QLatin1Char('#') + players[i].name + QLatin1Char(':')
+        sig += QLatin1Char('#') + players[i].name + QLatin1Char(':') + players[i].uptimeText + QLatin1Char(':')
             + (players[i].pingMs ? QString::number(qRound(*players[i].pingMs)) : QStringLiteral("-"))
             + QLatin1Char(':') + (players[i].isOperator ? '1' : '0');
     }
@@ -685,18 +893,32 @@ void DashboardPlayerRoster::setRoster(const QString &badgeText, NoticeTone badge
             "QFrame { background: %1; border: 1px solid %2; border-radius: 7px; }")
             .arg(theme_.inset.name(), theme_.border.name()));
         auto *lay = new QHBoxLayout(chip);
-        lay->setContentsMargins(8, 4, 8, 4);
-        lay->setSpacing(6);
+        lay->setContentsMargins(9, 5, 9, 5);
+        lay->setSpacing(8);
+        auto *avatar = new QLabel(chip);
+        avatar->setFixedSize(28, 28);
+        avatar->setPixmap(playerAvatarIcon(p.name, 28, devicePixelRatioF(), theme_.accent).pixmap(QSize(28, 28)));
+        avatar->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+        lay->addWidget(avatar, 0, Qt::AlignVCenter);
+        auto *infoCol = new QVBoxLayout;
+        infoCol->setContentsMargins(0, 0, 0, 0);
+        infoCol->setSpacing(1);
         auto *nameLbl = label(p.name, "smallStrong", chip);
         nameLbl->setStyleSheet(QStringLiteral("background: transparent; border: none; color: %1;").arg(theme_.text.name()));
         nameLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        lay->addWidget(nameLbl, 1);
+        infoCol->addWidget(nameLbl);
+        if (!p.uptimeText.isEmpty()) {
+            auto *upLbl = label(p.uptimeText, "caption", chip);
+            upLbl->setStyleSheet(QStringLiteral("background: transparent; border: none; color: %1; font-size: 10px;").arg(theme_.muted.name()));
+            infoCol->addWidget(upLbl);
+        }
+        lay->addLayout(infoCol, 1);
         if (p.pingMs) {
             const int ms = qRound(*p.pingMs);
-            const QColor pingCol = ms >= 150 ? theme_.warning : theme_.muted;
+            const QColor pingCol = ms >= 150 ? theme_.warning : theme_.success;
             auto *pingLbl = label(tr("%1 ms").arg(ms), "caption", chip);
-            pingLbl->setStyleSheet(QStringLiteral("background: transparent; border: none; color: %1;").arg(pingCol.name()));
-            lay->addWidget(pingLbl);
+            pingLbl->setStyleSheet(QStringLiteral("background: transparent; border: none; color: %1; font-weight: 700;").arg(pingCol.name()));
+            lay->addWidget(pingLbl, 0, Qt::AlignVCenter);
         }
         grid->addWidget(chip, i / cols, i % cols);
         ++renderedChips_;
@@ -809,10 +1031,25 @@ void DashboardActivityFeed::setEntries(const QVector<DashboardActivityEntry> &en
         lay->addWidget(dot, 0, Qt::AlignVCenter);
 
         if (!e.timestamp.isEmpty()) {
-            auto *ts = label(e.timestamp, "caption", row);
-            ts->setStyleSheet(QStringLiteral("background: transparent; border: none; color: %1;").arg(theme_.muted.name()));
+            auto *ts = label(QStringLiteral("[%1]").arg(e.timestamp), "caption", row);
+            ts->setStyleSheet(QStringLiteral("background: transparent; border: none; color: %1; font-size: 10px;").arg(theme_.muted.name()));
             lay->addWidget(ts, 0, Qt::AlignVCenter);
         }
+
+        const QString catTag = e.category.trimmed().isEmpty() ? QStringLiteral("INFO") : e.category.trimmed().toUpper();
+        QColor catCol = theme_.success;
+        if (catTag.contains(QLatin1String("CONFIG"))) catCol = theme_.info;
+        else if (catTag.contains(QLatin1String("WORLD"))) catCol = QColor("#60A5FA");
+        else if (catTag.contains(QLatin1String("BACKUP"))) catCol = theme_.warning;
+        else if (catTag.contains(QLatin1String("WARN"))) catCol = theme_.warning;
+        else if (catTag.contains(QLatin1String("ERR")) || catTag.contains(QLatin1String("CRASH"))) catCol = theme_.error;
+        else if (catTag.contains(QLatin1String("SERVER")) || catTag.contains(QLatin1String("INFO"))) catCol = theme_.success;
+        auto *catBadge = label(QStringLiteral("[%1]").arg(catTag.left(8)), nullptr, row);
+        catBadge->setStyleSheet(QStringLiteral(
+            "background: rgba(%1, %2, %3, 0.16); color: %4; border: 1px solid rgba(%1, %2, %3, 0.42);"
+            "border-radius: 4px; padding: 1px 5px; font-size: 9px; font-weight: 800;")
+            .arg(catCol.red()).arg(catCol.green()).arg(catCol.blue()).arg(catCol.name()));
+        lay->addWidget(catBadge, 0, Qt::AlignVCenter);
 
         auto *msg = label(e.text, "caption", row);
         msg->setTextFormat(Qt::PlainText);
@@ -822,11 +1059,9 @@ void DashboardActivityFeed::setEntries(const QVector<DashboardActivityEntry> &en
 
         if (e.onClick) {
             auto *go = new QPushButton(tr("View"), row);
+            go->setObjectName(QStringLiteral("activityViewBtn"));
             go->setCursor(Qt::PointingHandCursor);
-            go->setStyleSheet(QStringLiteral(
-                "QPushButton { background: transparent; border: none; color: %1; font-size: 11px; font-weight: 600; padding: 0 2px; }"
-                "QPushButton:hover { text-decoration: underline; }")
-                .arg(theme_.accent.name()));
+            go->setFixedHeight(22);
             connect(go, &QPushButton::clicked, row, e.onClick);
             lay->addWidget(go, 0, Qt::AlignVCenter);
         }

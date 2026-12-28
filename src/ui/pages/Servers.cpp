@@ -86,18 +86,47 @@ public:
         metadata_ = label({}, "caption");
         metadata_->setWordWrap(true);
         layout->addWidget(metadata_);
+        // Phoenix v2.0 4-Card Inset Metrics Row (CPU, RAM, Players, Performance)
+        auto *insetRow = new QHBoxLayout;
+        insetRow->setSpacing(8);
+        auto makeInset = [&](const QString &title, QLabel *&valOut) {
+            auto *box = panel("phoenixMetricInset", this);
+            box->setObjectName(QStringLiteral("phoenixMetricInset"));
+            auto *bl = new QVBoxLayout(box);
+            bl->setContentsMargins(10, 7, 10, 7);
+            bl->setSpacing(2);
+            bl->addWidget(label(title, "caption", box));
+            valOut = label(QStringLiteral("—"), "smallStrong", box);
+            valOut->setStyleSheet(QStringLiteral("font-size: 13px; font-weight: 700;"));
+            bl->addWidget(valOut);
+            insetRow->addWidget(box, 1);
+        };
+        makeInset(tr("CPU"), metricCpu_);
+        makeInset(tr("RAM"), metricRam_);
+        makeInset(tr("Players"), metricPlayers_);
+        makeInset(tr("Performance"), metricPerf_);
+        layout->addLayout(insetRow);
         resources_ = label({}, "caption");
         resources_->setWordWrap(true);
+        resources_->hide();
         layout->addWidget(resources_);
         details_ = label({}, "muted");
         details_->setWordWrap(true);
         details_->hide();
         layout->addWidget(details_);
+        lockNotice_ = label(tr("⚠  Cannot start while another server is running"), "caption", this);
+        lockNotice_->setStyleSheet(QStringLiteral(
+            "color: #F59E0B; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.38);"
+            "border-radius: 7px; padding: 5px 10px; font-weight: 600;"));
+        lockNotice_->hide();
+        layout->addWidget(lockNotice_);
         auto *actions = new QHBoxLayout;
         actions->setSpacing(7);
-        start_ = new ActionButton(tr("Start"), "start", true);
-        stop_ = new ActionButton(tr("Stop"), "stop");
+        start_ = new ActionButton(tr("Start Server"), "start", true);
+        stop_ = new ActionButton(tr("Stop Server"), "stop");
+        stop_->setVariant(ActionButton::Variant::Destructive);
         restart_ = new ActionButton(tr("Restart"), "restart");
+        restart_->setVariant(ActionButton::Variant::Warning);
         auto *folder = new ActionButton(tr("Folder"), "files");
         auto *console = new ActionButton(tr("Console"), "console");
         edit_ = new ActionButton(tr("Edit"), "configuration");
@@ -176,6 +205,18 @@ public:
             if (!removing_)
                 updateResources();
         });
+        connect(&server_.companion(), &CompanionConnection::playerCountChanged, this, [this] {
+            if (!removing_ && isVisible())
+                updateResources();
+        });
+        connect(&server_.companion(), &CompanionConnection::snapshotChanged, this, [this] {
+            if (!removing_ && isVisible())
+                updateResources();
+        });
+        connect(&server_.bedrockQuery(), &BedrockQuery::changed, this, [this] {
+            if (!removing_ && isVisible())
+                updateResources();
+        });
     }
 
     void setAppearance(const Theme &theme, bool animated)
@@ -216,6 +257,8 @@ public:
         removing_ = true;
         setEnabled(false);
         disconnect(&server_, nullptr, this, nullptr);
+        disconnect(&server_.companion(), nullptr, this, nullptr);
+        disconnect(&server_.bedrockQuery(), nullptr, this, nullptr);
         if (!animated_) {
             hide();
             deleteLater();
@@ -224,6 +267,27 @@ public:
         AnimationEngine::instance().animateHeight(
             this, qMax(1, height()), 0, false, MotionController::Scope::CardEntrance,
             design::motion::expandableMs, QStringLiteral("serverCardRetire"), [this] { deleteLater(); });
+    }
+
+    void setLockedByOtherRunning(bool locked)
+    {
+        lockedByOther_ = locked;
+        if (lockNotice_)
+            lockNotice_->setVisible(locked);
+        if (locked) {
+            start_->setEnabled(false);
+            start_->setToolTip(tr("Stop the active server to run this profile."));
+        } else {
+            start_->setEnabled(server_.canStart());
+            start_->setToolTip({});
+        }
+        const bool isActive = server_.running() || server_.state() == ServerProcess::State::Online;
+        const QString obj = isActive ? QStringLiteral("phoenixActiveServerCard") : QStringLiteral("phoenixInactiveServerCard");
+        if (objectName() != obj) {
+            setObjectName(obj);
+            style()->unpolish(this);
+            style()->polish(this);
+        }
     }
 
     void refresh()
@@ -242,7 +306,7 @@ public:
         description.removeAll({});
         details_->setText(description.join('\n'));
         const bool idle = !server_.busy();
-        start_->setEnabled(server_.canStart());
+        start_->setEnabled(!lockedByOther_ && server_.canStart());
         stop_->setEnabled(server_.canStop() || (server_.state() == ServerProcess::State::Error && server_.running()));
         restart_->setEnabled(server_.canRestart());
         edit_->setEnabled(idle);
@@ -252,6 +316,13 @@ public:
         cancelRetry_->setEnabled(server_.retryPending());
         remove_->setEnabled(idle);
         erase_->setEnabled(idle);
+        const bool isActive = server_.running() || server_.state() == ServerProcess::State::Online;
+        const QString obj = isActive ? QStringLiteral("phoenixActiveServerCard") : QStringLiteral("phoenixInactiveServerCard");
+        if (objectName() != obj) {
+            setObjectName(obj);
+            style()->unpolish(this);
+            style()->polish(this);
+        }
         updateStatus();
         updateResources();
     }
@@ -273,20 +344,35 @@ public:
         const auto *data = monitor_.data(server_.definition().id);
         const auto *sample = data && !data->stopped && data->session == server_.session() && server_.running()
             ? data->latest() : nullptr;
-        resources_->setVisible(prefs.enabled);
-        if (!prefs.enabled)
-            return;
-        if (!sample) {
-            resources_->setText(server_.running() ? tr("Waiting for resource sample") : tr("Monitoring idle"));
-            resources_->setToolTip({});
-            return;
+        const bool hasSample = sample != nullptr;
+        if (metricCpu_)
+            metricCpu_->setText(hasSample ? formatPercent(prefs.coreCpu ? sample->coreCpu : sample->cpu) : tr("—"));
+        if (metricRam_)
+            metricRam_->setText(hasSample ? formatBytes(prefs.privateMemory ? sample->process.privateCommit : sample->process.workingSet) : tr("—"));
+        if (metricPlayers_) {
+            const bool running = server_.running();
+            const auto &companion = server_.companion();
+            const auto compCount = (running && companion.supports(QStringLiteral("players")) && !companion.telemetryStale())
+                ? companion.onlinePlayers() : std::nullopt;
+            const auto &bq = server_.bedrockQuery().latest();
+            int curP = 0;
+            int capP = (bq && bq->capacity > 0) ? bq->capacity : 100;
+            if (compCount) {
+                curP = qMax(0, *compCount);
+                const int snapCap = companion.snapshot().value(QStringLiteral("capacity")).toInt(-1);
+                if (snapCap >= 0 && snapCap <= 100000)
+                    capP = snapCap;
+            } else if (bq && running) {
+                curP = qMax(0, bq->online);
+            }
+            metricPlayers_->setText(running ? QStringLiteral("%1 / %2").arg(curP).arg(capP) : QStringLiteral("0 / %1").arg(capP));
         }
-        resources_->setText(tr("CPU %1 · RAM %2 · Processes %3%4").arg(
-            formatPercent(prefs.coreCpu ? sample->coreCpu : sample->cpu),
-            formatBytes(prefs.privateMemory ? sample->process.privateCommit : sample->process.workingSet),
-            sample->process.processCount ? QString::number(*sample->process.processCount) : tr("N/A"),
-            data->pressure() ? tr(" · Resource warning") : QString()));
-        resources_->setToolTip(data->recentAlerts.isEmpty() ? QString() : data->recentAlerts.front());
+        if (metricPerf_) {
+            const auto *gp = data && !data->gameplayHistory.empty() ? data->gameplayHistory.back().gameplay.get() : nullptr;
+            metricPerf_->setText((gp && gp->tps) ? tr("%1 TPS").arg(*gp->tps, 0, 'f', 1)
+                : (server_.running() ? tr("Running") : tr("Idle")));
+        }
+        resources_->setVisible(false);
     }
 
     std::function<void()> select, openConsole, openFiles, openNetworkDoctor, forceStop;
@@ -316,7 +402,10 @@ private:
     Theme theme_ = Theme::make(false);
     bool animated_ = true;
     bool removing_ = false;
+    bool lockedByOther_ = false;
     QLabel *pageIcon_, *name_, *status_, *metadata_, *details_, *resources_;
+    QLabel *metricCpu_ = nullptr, *metricRam_ = nullptr, *metricPlayers_ = nullptr, *metricPerf_ = nullptr;
+    QLabel *lockNotice_ = nullptr;
     StatusDot *dot_;
     QList<ActionButton *> buttons_;
     ActionButton *select_, *start_, *stop_, *restart_, *edit_;
@@ -328,17 +417,40 @@ ServersPage::ServersPage(ServerManager &manager, MonitoringService &monitor, QWi
     : QWidget(parent), manager_(manager), monitor_(monitor)
 {
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(28, 23, 28, 24);
-    layout->setSpacing(14);
+    layout->setContentsMargins(24, 18, 24, 18);
+    layout->setSpacing(12);
+    auto *crumb = label(tr("Workspace  /  Servers"), "caption");
+    layout->addWidget(crumb);
     auto *heading = new QHBoxLayout;
-    heading->addWidget(label(tr("Servers"), "heading"), 1);
-    import_ = new ActionButton(tr("Import server"), "files");
-    create_ = new ActionButton(tr("Create server"), "start", true);
+    auto *titleCol = new QVBoxLayout;
+    titleCol->setSpacing(4);
+    titleCol->addWidget(label(tr("Servers"), "heading"));
+    countBadge_ = label(tr("0 Running  ·  0 Inactive  ·  (BDS Limit: 1 Active Server Max)"), "caption");
+    countBadge_->setStyleSheet(QStringLiteral("color: #22C55E; font-weight: 700;"));
+    titleCol->addWidget(countBadge_);
+    heading->addLayout(titleCol, 1);
+    import_ = new ActionButton(tr("Import Server"), "files");
+    create_ = new ActionButton(tr("+ Create Server"), "start", true);
     import_->setObjectName("importServer");
     create_->setObjectName("createServer");
-    heading->addWidget(import_);
-    heading->addWidget(create_);
+    heading->addWidget(import_, 0, Qt::AlignVCenter);
+    heading->addWidget(create_, 0, Qt::AlignVCenter);
     layout->addLayout(heading);
+
+    // Amber BDS 1-Active-Server restriction banner
+    auto *banner = panel("phoenixAmberBanner", this);
+    banner->setObjectName(QStringLiteral("phoenixAmberBanner"));
+    auto *bannerRow = new QHBoxLayout(banner);
+    bannerRow->setContentsMargins(14, 10, 14, 10);
+    bannerRow->setSpacing(10);
+    auto *warnIcon = label(QStringLiteral("ⓘ"), nullptr, banner);
+    warnIcon->setStyleSheet(QStringLiteral("color: #F59E0B; font-size: 16px; font-weight: 800;"));
+    restrictionText_ = label(tr("Bedrock Dedicated Server restriction: Only 1 server can be active at a time. Stop the currently running server before launching another profile."), "caption", banner);
+    restrictionText_->setWordWrap(true);
+    restrictionText_->setStyleSheet(QStringLiteral("color: #FCD34D; font-weight: 600;"));
+    bannerRow->addWidget(warnIcon);
+    bannerRow->addWidget(restrictionText_, 1);
+    layout->addWidget(banner);
     connect(import_, &QPushButton::clicked, this, [this] { wizard(ServerWizard::Mode::Import); });
     connect(create_, &QPushButton::clicked, this, [this] { wizard(ServerWizard::Mode::Create); });
     auto *controls = new QHBoxLayout;
@@ -453,12 +565,30 @@ void ServersPage::applyFilters()
             return a.created > b.created;
         return QString::localeAwareCompare(a.name.toCaseFolded(), b.name.toCaseFolded()) < 0;
     });
+    int runningCount = 0;
+    QString activeRunningId;
+    for (auto *s : servers) {
+        if (s->running() || s->state() == ServerProcess::State::Online
+            || s->state() == ServerProcess::State::Starting || s->state() == ServerProcess::State::Restarting) {
+            ++runningCount;
+            if (activeRunningId.isEmpty())
+                activeRunningId = s->definition().id;
+        }
+    }
+    const int inactiveCount = qMax(0, int(servers.size()) - runningCount);
+    if (countBadge_) {
+        countBadge_->setText(tr("%1 Running  ·  %2 Inactive  ·  (BDS Limit: 1 Active Server Max)")
+            .arg(runningCount).arg(inactiveCount));
+    }
+
     int row = 0;
     for (auto *server : servers) {
         const auto &definition = server->definition();
         auto *card = cards_.value(definition.id);
         if (!card)
             continue;
+        const bool lockedByOther = !activeRunningId.isEmpty() && definition.id != activeRunningId;
+        card->setLockedByOtherRunning(lockedByOther);
         const auto state = server->state();
         const bool matches = filter == 0 || (filter == 1 && state == ServerProcess::State::Online)
             || (filter == 2 && state == ServerProcess::State::Offline) || (filter == 3 && transitionalStatus(state))

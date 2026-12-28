@@ -112,18 +112,20 @@ CompanionInstallation inspectCompanion(const ServerDefinition &server)
     const auto bytes = readDll(file);
     if (!compatibleBinary(bytes, server.endstone)) return Installation::Damaged;
     const auto actual = checksum(bytes);
-    const auto expected = QSettings().value(key(server)).toByteArray().toLower();
-    if (expected.size() == 64)
-        return actual == expected ? Installation::Verified : Installation::Damaged;
-    // Auto-trust an existing plugins/ binary when it matches the official bundled SHA256SUMS byte-for-byte.
+    // Always trust & refresh the stored hash when the DLL matches our official bundled SHA256SUMS byte-for-byte.
     QString bundledLib;
     QByteArray bundledHash;
     if (bundledCompanionPackage(server, &bundledLib, &bundledHash) && actual == bundledHash) {
         QSettings settings;
-        settings.setValue(key(server), actual);
-        settings.sync();
+        if (settings.value(key(server)).toByteArray().toLower() != actual) {
+            settings.setValue(key(server), actual);
+            settings.sync();
+        }
         return Installation::Verified;
     }
+    const auto expected = QSettings().value(key(server)).toByteArray().toLower();
+    if (expected.size() == 64)
+        return actual == expected ? Installation::Verified : Installation::Damaged;
     return Installation::Untrusted;
 }
 

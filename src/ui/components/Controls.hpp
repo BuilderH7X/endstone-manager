@@ -37,7 +37,7 @@ private:
 
 class ActionButton final : public QPushButton {
 public:
-    enum class Variant { Secondary, Primary, Destructive, Subtle, Success };
+    enum class Variant { Secondary, Primary, Destructive, Subtle, Success, Warning };
 
     ActionButton(const QString &text, const QString &icon = {}, bool primary = false);
     void setAppearance(const Theme &theme, bool animated);

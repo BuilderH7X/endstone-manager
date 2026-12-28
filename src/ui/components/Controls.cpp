@@ -256,11 +256,14 @@ void ActionButton::paintEvent(QPaintEvent *)
     painter.setRenderHint(QPainter::Antialiasing);
     const bool active = isEnabled() || loading_;
     const QColor accentBase = variant_ == Variant::Destructive ? theme_.error
-        : (variant_ == Variant::Success ? theme_.success : theme_.accent);
+        : (variant_ == Variant::Success ? theme_.success
+            : (variant_ == Variant::Warning ? theme_.warning : theme_.accent));
     const QColor accentHover = variant_ == Variant::Primary ? theme_.hoverAccent : blend(accentBase, QColor("#FFFFFF"), theme_.light ? 0.12 : 0.18);
-    const bool filledVariant = (variant_ == Variant::Primary || variant_ == Variant::Destructive || variant_ == Variant::Success);
-    const QColor primaryText = variant_ == Variant::Primary && theme_.onAccent.isValid()
-        ? theme_.onAccent : design::readableTextOn(accentBase);
+    const bool filledVariant = (variant_ == Variant::Primary || variant_ == Variant::Destructive
+                                || variant_ == Variant::Success || variant_ == Variant::Warning);
+    const QColor primaryText = variant_ == Variant::Primary ? QColor("#FFFFFF")
+        : (variant_ == Variant::Destructive ? QColor("#FFFFFF")
+            : (variant_ == Variant::Warning ? QColor("#111318") : design::readableTextOn(accentBase)));
     const QColor disabledFg = theme_.disabled.isValid() ? theme_.disabled : theme_.muted;
     const QColor foreground = !active ? disabledFg
         : (filledVariant ? primaryText : theme_.text);
@@ -297,19 +300,30 @@ void ActionButton::paintEvent(QPaintEvent *)
         : (filledVariant && active ? fill
             : (variant_ == Variant::Subtle ? AnimationEngine::lerpColor(QColor(0, 0, 0, 0), theme_.border, hoverAmount_)
                 : blend(theme_.border, theme_.accent, hoverAmount_ * 0.85)));
-    const QRectF btnRect = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
-    // Subtle outer glow rim on hover (stronger halo on primary/hero buttons, zero geometry jitter).
-    if (active && hoverAmount_ > 0.05 && (filledVariant || variant_ != Variant::Subtle)) {
+    const QRectF btnRect = QRectF(rect()).adjusted(2.0, 2.0, -2.0, -2.0);
+    // Multi-layer inset neon glow halo on hover (drawn inside widget bounds so Qt never clips it).
+    if (active && (hoverAmount_ > 0.03 || (filledVariant && !theme_.light)) && (filledVariant || variant_ != Variant::Subtle)) {
+        const double intensity = std::max(filledVariant && !theme_.light ? 0.34 : 0.0, hoverAmount_);
         QColor glow = filledVariant ? accentBase : theme_.accent;
-        glow.setAlphaF(static_cast<float>(hoverAmount_ * (filledVariant ? 0.34 : 0.18)));
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(glow, filledVariant ? 4.0 : 3.0));
-        painter.drawRoundedRect(btnRect.adjusted(0.5, 0.5, -0.5, -0.5), design::radius::md, design::radius::md);
+        const int baseAlpha = static_cast<int>((filledVariant ? (theme_.light ? 90 : 145) : 95) * intensity);
+        for (int layer = 3; layer >= 1; --layer) {
+            QColor ring = glow;
+            ring.setAlpha(baseAlpha / (layer + 1));
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(ring, layer * 2.0));
+            painter.drawRoundedRect(btnRect.adjusted(-layer * 0.45, -layer * 0.45, layer * 0.45, layer * 0.45),
+                                    design::radius::md + layer * 0.45, design::radius::md + layer * 0.45);
+        }
     }
     if (active && filledVariant && theme_.gradients) {
         QLinearGradient heroGrad(btnRect.topLeft(), btnRect.bottomRight());
-        heroGrad.setColorAt(0.0, fill.lighter(100 + static_cast<int>(hoverAmount_ * 12)));
-        heroGrad.setColorAt(1.0, fill.darker(108));
+        if (variant_ == Variant::Primary) {
+            heroGrad.setColorAt(0.0, blend(fill, QColor("#C77DFF"), 0.18 + hoverAmount_ * 0.12));
+            heroGrad.setColorAt(1.0, blend(fill, QColor("#5A189A"), 0.28));
+        } else {
+            heroGrad.setColorAt(0.0, fill.lighter(104 + static_cast<int>(hoverAmount_ * 10)));
+            heroGrad.setColorAt(1.0, fill.darker(110));
+        }
         painter.setBrush(heroGrad);
     } else {
         painter.setBrush(fill);
@@ -487,10 +501,16 @@ void ToggleSwitch::nextCheckState()
 
 void ToggleSwitch::animateThumb(double target)
 {
-    AnimationEngine::instance().animateScalar(
+    AnimationSpringConfig cfg;
+    cfg.stiffness = 460.0;
+    cfg.damping = 30.0;
+    cfg.mass = 0.9;
+    AnimationEngine::instance().animateSpring(
         this, QStringLiteral("toggleThumb"), position_, target,
-        MotionController::Scope::MicroInteraction, design::motion::toggleMs,
-        [this](double v) { position_ = v; update(); });
+        MotionController::Scope::MicroInteraction,
+        [this](double v) { position_ = v; update(); },
+        [this, target] { position_ = target; update(); },
+        0.0, cfg);
 }
 
 void ToggleSwitch::animateHover(double target)

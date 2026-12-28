@@ -1,15 +1,21 @@
 #include "ui/components/CommandPalette.hpp"
 
-#include "ui/animations/DialogTransition.hpp"
+#include "ui/animations/AnimationEngine.hpp"
 #include "ui/components/Controls.hpp"
 #include "ui/themes/DesignTokens.hpp"
 #include "ui/themes/TypographyManager.hpp"
 
+#include <QApplication>
+#include <QEasingCurve>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
+#include <QPropertyAnimation>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -17,10 +23,10 @@ CommandPalette::CommandPalette(QWidget *parent)
     : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint)
 {
     setObjectName(QStringLiteral("commandPalette"));
-    setModal(true);
+    setModal(false);
     setFixedWidth(560);
     setMaximumHeight(440);
-    dialogs::DialogTransition::attach(this, dialogs::Profile::Utility);
+    opacityAnim_ = new QPropertyAnimation(this, "windowOpacity", this);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(14, 14, 14, 12);
@@ -83,16 +89,121 @@ void CommandPalette::setCommands(QVector<PaletteCommand> commands)
 
 void CommandPalette::openCentered()
 {
+    closing_ = false;
+    if (opacityAnim_) {
+        opacityAnim_->stop();
+        opacityAnim_->disconnect(this);
+    }
+    AnimationEngine::instance().cancel(this, QStringLiteral("paletteFade"));
+    AnimationEngine::instance().cancel(this, QStringLiteral("paletteSlide"));
     search_->clear();
     rebuildList({});
+    QPoint target;
     if (QWidget *p = parentWidget()) {
         const QPoint center = p->mapToGlobal(p->rect().center());
-        move(center.x() - width() / 2, qMax(p->mapToGlobal(QPoint(0, 0)).y() + 72, center.y() - 210));
+        target = QPoint(center.x() - width() / 2, qMax(p->mapToGlobal(QPoint(0, 0)).y() + 68, center.y() - 210));
+        move(target);
     }
+    if (!outsideFilterInstalled_ && qApp) {
+        outsideFilterInstalled_ = true;
+        qApp->installEventFilter(this);
+    }
+    const bool doAnim = animated_ && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::Dialog);
+    setWindowOpacity(doAnim ? 0.02 : 1.0);
     show();
     raise();
     activateWindow();
+    if (doAnim) {
+        const QPoint start = target - QPoint(0, 14);
+        move(start);
+        QPointer<CommandPalette> guarded(this);
+        QTimer::singleShot(10, this, [guarded] {
+            if (!guarded || guarded->closing_ || !guarded->isVisible() || !guarded->opacityAnim_)
+                return;
+            guarded->opacityAnim_->stop();
+            guarded->opacityAnim_->setDuration(180);
+            guarded->opacityAnim_->setEasingCurve(QEasingCurve::OutCubic);
+            guarded->opacityAnim_->setStartValue(0.02);
+            guarded->opacityAnim_->setEndValue(1.0);
+            guarded->opacityAnim_->start();
+        });
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("paletteSlide"), 0.0, 1.0, MotionController::Scope::Dialog, 180,
+            [this, start, target](double t) {
+                move(start.x(), qRound(start.y() + (target.y() - start.y()) * t));
+            },
+            [this, target] { move(target); });
+    }
     search_->setFocus(Qt::ShortcutFocusReason);
+}
+
+void CommandPalette::closeAnimated(std::function<void()> after)
+{
+    if (closing_ || !isVisible()) {
+        if (after) after();
+        return;
+    }
+    closing_ = true;
+    if (opacityAnim_) {
+        opacityAnim_->stop();
+        opacityAnim_->disconnect(this);
+    }
+    AnimationEngine::instance().cancel(this, QStringLiteral("paletteFade"));
+    AnimationEngine::instance().cancel(this, QStringLiteral("paletteSlide"));
+    if (animated_ && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::Dialog)) {
+        const QPoint start = pos();
+        AnimationEngine::instance().animateScalar(
+            this, QStringLiteral("paletteSlide"), 0.0, 1.0, MotionController::Scope::Dialog, 220,
+            [this, start](double t) { move(start.x(), qRound(start.y() - 14.0 * t)); });
+        if (opacityAnim_) {
+            const double curOp = windowOpacity();
+            opacityAnim_->setDuration(220);
+            opacityAnim_->setEasingCurve(QEasingCurve::InCubic);
+            opacityAnim_->setStartValue(curOp);
+            opacityAnim_->setEndValue(0.0);
+            connect(opacityAnim_, &QPropertyAnimation::finished, this, [this, after = std::move(after)]() mutable {
+                QDialog::reject();
+                setWindowOpacity(1.0);
+                closing_ = false;
+                if (after) after();
+            });
+            opacityAnim_->start();
+        } else {
+            QDialog::reject();
+            setWindowOpacity(1.0);
+            closing_ = false;
+            if (after) after();
+        }
+    } else {
+        QDialog::reject();
+        setWindowOpacity(1.0);
+        closing_ = false;
+        if (after) after();
+    }
+}
+
+void CommandPalette::reject()
+{
+    closeAnimated();
+}
+
+void CommandPalette::hideEvent(QHideEvent *event)
+{
+    if (outsideFilterInstalled_ && qApp) {
+        outsideFilterInstalled_ = false;
+        qApp->removeEventFilter(this);
+    }
+    if (opacityAnim_) {
+        opacityAnim_->stop();
+        opacityAnim_->disconnect(this);
+    }
+    AnimationEngine::instance().cancel(this, QStringLiteral("paletteFade"));
+    AnimationEngine::instance().cancel(this, QStringLiteral("paletteSlide"));
+    setWindowOpacity(1.0);
+    if (graphicsEffect())
+        setGraphicsEffect(nullptr);
+    closing_ = false;
+    QDialog::hideEvent(event);
 }
 
 void CommandPalette::filterForTesting(const QString &query)
@@ -117,6 +228,14 @@ bool CommandPalette::executeCurrentForTesting()
 
 bool CommandPalette::eventFilter(QObject *object, QEvent *event)
 {
+    if (event->type() == QEvent::MouseButtonPress && isVisible() && !closing_
+        && object != this && !isAncestorOf(qobject_cast<QWidget *>(object))) {
+        auto *me = static_cast<QMouseEvent *>(event);
+        if (!frameGeometry().contains(me->globalPosition().toPoint())) {
+            closeAnimated();
+            return false;
+        }
+    }
     if (event->type() == QEvent::KeyPress) {
         auto *ke = static_cast<QKeyEvent *>(event);
         if (ke->key() == Qt::Key_Escape) {
@@ -147,10 +266,15 @@ void CommandPalette::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const QRectF outer = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
+    QColor glow = theme_.accent;
+    glow.setAlpha(90);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(glow, 3.0));
+    p.drawRoundedRect(outer, design::radius::lg, design::radius::lg);
     p.setBrush(theme_.card);
-    p.setPen(QPen(theme_.border, 1.0));
-    p.drawRoundedRect(bounds, design::radius::lg, design::radius::lg);
+    p.setPen(QPen(theme_.accent, 2.0));
+    p.drawRoundedRect(outer, design::radius::lg, design::radius::lg);
 }
 
 void CommandPalette::rebuildList(const QString &query)
@@ -210,6 +334,5 @@ void CommandPalette::activateRow(int row)
     if (row < 0 || row >= filteredIndices_.size())
         return;
     const auto fn = allCommands_[filteredIndices_[row]].execute;
-    accept();
-    if (fn) fn();
+    closeAnimated([fn] { if (fn) fn(); });
 }

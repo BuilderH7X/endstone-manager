@@ -99,6 +99,7 @@ public:
     void setBadge(const QString &text, NoticeTone tone = NoticeTone::Muted);
     void setMetadata(const QString &text);
     void addAction(QWidget *widget);
+    void setHoverAnimated(bool enabled);
     void setAppearance(const Theme &theme);
     void playEntrance(int staggerIndex = 0);
 
@@ -117,6 +118,7 @@ private:
     Theme theme_ = Theme::make(false);
     QColor currentBg_;
     QColor currentBorder_;
+    bool hoverAnimated_ = true;
 };
 
 class EmptyState final : public QFrame {

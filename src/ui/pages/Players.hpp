@@ -35,12 +35,14 @@ private:
     PlayerRecords &records_;
     QPointer<ServerProcess> server_;
     QTimer tableRefresh_;
+    QTimer autoRefresh_;
     bool plugins_;
     bool animated_ = true;
     Theme theme_ = Theme::make(false);
     QTabBar *tabs_;
     QLineEdit *search_;
     QLabel *summary_, *details_, *notice_, *empty_;
+    QLabel *kpiActivePlayers_ = nullptr, *kpiAvgPing_ = nullptr, *kpiStaffOnline_ = nullptr, *kpiDimensions_ = nullptr;
     QTableView *table_;
     RecordModel *model_;
     QSortFilterProxyModel *proxy_;

@@ -147,6 +147,10 @@ private:
     Theme theme_ = Theme::makeFromSettings(light_);
     QWidget *shell_ = nullptr;
     QWidget *dragArea_ = nullptr;
+    QWidget *titleBar_ = nullptr;
+    QWidget *rightDrag_ = nullptr;
+    bool manualDragging_ = false;
+    QPoint manualDragOffset_;
     Sidebar *sidebar_;
     QStackedWidget *stack_;
     PageTransition *transition_ = nullptr;
@@ -183,6 +187,8 @@ private:
     QPointer<SoundSettingsPage> soundSettingsPage_;
     NotificationBellButton *notificationBell_ = nullptr;
     NotificationCenter *notificationCenter_ = nullptr;
+    QPushButton *globalSearchBtn_ = nullptr;
+    QLabel *globalHealthPill_ = nullptr;
     QPointer<CommandPalette> commandPalette_;
     SectionTabs *settingsTabs_ = nullptr;
     updates::UpdateEngine *startupUpdates_ = nullptr;

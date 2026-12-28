@@ -82,6 +82,7 @@ private:
     void updateFilterButtons();
     void removeMostRecentVisible();
     void showUndoFor(const alerts::AlertRecord &removed);
+    void showUndoBatch(const QList<alerts::AlertRecord> &removed);
     void hideUndoBar(bool animated);
     QList<alerts::AlertRecord> visibleItems() const;
 
@@ -107,6 +108,7 @@ private:
     ActionButton *undoBtn_ = nullptr;
     QTimer undoTimer_;
     std::optional<alerts::AlertRecord> lastRemoved_;
+    QList<alerts::AlertRecord> lastRemovedBatch_;
     QSet<QString> seenAlertIds_;
     QElapsedTimer openTimer_;
     int renderedCount_ = 0;

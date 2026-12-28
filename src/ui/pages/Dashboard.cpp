@@ -15,6 +15,8 @@
 #include <QCompleter>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFrame>
 #include <QGridLayout>
@@ -65,12 +67,15 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     scrollArea_->setWidgetResizable(true);
     scrollArea_->setFrameShape(QFrame::NoFrame);
     scrollArea_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scrollArea_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    scrollArea_->viewport()->installEventFilter(this);
     scrollArea_->setStyleSheet(QStringLiteral("QScrollArea#dashboardScroll { background: transparent; border: none; } "
                                               "QWidget#dashboardScrollContent { background: transparent; }"));
     rootLayout->addWidget(scrollArea_);
 
     scrollContent_ = new QWidget(scrollArea_);
     scrollContent_->setObjectName(QStringLiteral("dashboardScrollContent"));
+    scrollContent_->setMinimumWidth(0);
     auto *layout = new QVBoxLayout(scrollContent_);
     layout->setContentsMargins(design::spacing::lg, design::spacing::sm, design::spacing::lg, design::spacing::lg);
     layout->setSpacing(design::spacing::md);
@@ -103,7 +108,6 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     titleRow->addWidget(backupBadge_);
     titleRow->addStretch();
     heading->addLayout(titleRow);
-    heading->addWidget(label(tr("Live server status, performance, players, and system health"), "heroSubtitle", hero_));
     heading->addStretch();
     heroRow->addLayout(heading, 1);
 
@@ -203,13 +207,14 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     layout->addWidget(welcomeCard_);
 
     // ------------------------------------------------------------------------
-    // Server Control Banner (responsive 1-row / 2-row QGridLayout)
+    // Phoenix v2.0 Server Hero Banner (purple glow + color-coded power + quick command)
     // ------------------------------------------------------------------------
-    serverCard_ = panel("serverCard", scrollContent_);
+    serverCard_ = panel("phoenixHeroCard", scrollContent_);
+    serverCard_->setObjectName(QStringLiteral("phoenixHeroCard"));
     serverLayout_ = new QGridLayout(serverCard_);
-    serverLayout_->setContentsMargins(14, 10, 14, 10);
-    serverLayout_->setHorizontalSpacing(12);
-    serverLayout_->setVerticalSpacing(8);
+    serverLayout_->setContentsMargins(18, 14, 18, 14);
+    serverLayout_->setHorizontalSpacing(14);
+    serverLayout_->setVerticalSpacing(10);
 
     serverIdentityWrap_ = new QWidget(serverCard_);
     auto *idRow = new QHBoxLayout(serverIdentityWrap_);
@@ -263,21 +268,46 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     idRow->addLayout(identityCol, 1);
 
     serverActionsWrap_ = new QWidget(serverCard_);
-    auto *actionRow = new QHBoxLayout(serverActionsWrap_);
+    auto *rightHeroCol = new QVBoxLayout(serverActionsWrap_);
+    rightHeroCol->setContentsMargins(0, 0, 0, 0);
+    rightHeroCol->setSpacing(8);
+    auto *actionRow = new QHBoxLayout;
     actionRow->setContentsMargins(0, 0, 0, 0);
     actionRow->setSpacing(7);
-    actions_ = {new ActionButton(tr("Start"), QStringLiteral("start"), true),
-                new ActionButton(tr("Stop"), QStringLiteral("stop")),
-                new ActionButton(tr("Restart"), QStringLiteral("restart")),
-                new ActionButton(tr("Force stop"), QStringLiteral("force")),
+    actions_ = {new ActionButton(tr("START"), QStringLiteral("start"), true),
+                new ActionButton(tr("STOP"), QStringLiteral("stop")),
+                new ActionButton(tr("RESTART"), QStringLiteral("restart")),
+                new ActionButton(tr("FORCE STOP"), QStringLiteral("force")),
                 new ActionButton(tr("Open console"), QStringLiteral("send"))};
+    actions_[0]->setVariant(ActionButton::Variant::Primary);
+    actions_[1]->setVariant(ActionButton::Variant::Destructive);
+    actions_[2]->setVariant(ActionButton::Variant::Warning);
+    actions_[3]->setVariant(ActionButton::Variant::Destructive);
     const char *actionNames[] = {"startServer", "stopServer", "restartServer", "forceStopServer"};
     for (int i = 0; i < 4; ++i) {
         actions_[i]->setParent(serverActionsWrap_);
         actions_[i]->setObjectName(QString::fromLatin1(actionNames[i]));
         actionRow->addWidget(actions_[i]);
     }
-    actionRow->addStretch();
+    rightHeroCol->addLayout(actionRow);
+
+    heroCommand_ = new QLineEdit(serverActionsWrap_);
+    heroCommand_->setObjectName(QStringLiteral("heroQuickCommand"));
+    heroCommand_->setPlaceholderText(tr(">_  Run server command..."));
+    heroCommand_->setClearButtonEnabled(true);
+    connect(heroCommand_, &QLineEdit::returnPressed, this, [this] {
+        const QString cmd = heroCommand_->text().trimmed();
+        if (cmd.isEmpty()) return;
+        if (server_ && server_->running()) {
+            server_->submitCommand(cmd);
+            activity(tr("Executed command: %1").arg(cmd), NoticeTone::Info, tr("CONSOLE"));
+            heroCommand_->clear();
+        } else if (notify) {
+            notify(tr("Start the server before sending commands."));
+        }
+    });
+    rightHeroCol->addWidget(heroCommand_);
+
     serverLayout_->addWidget(serverIdentityWrap_, 0, 0);
     serverLayout_->addWidget(serverActionsWrap_, 0, 1, Qt::AlignRight | Qt::AlignVCenter);
     serverLayout_->setColumnStretch(0, 1);
@@ -298,9 +328,22 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     layout->addWidget(telemetryNotice_);
 
     // ------------------------------------------------------------------------
-    // 5 Interactive KPI Cards (Adaptive 5 / 3 / 2 columns — Players has its own card)
+    // Phoenix v2.0 2-Column Operations Layout:
+    //   LEFT (~66%): 2x3 KPI Cards (ring + sparklines) + Performance & History
+    //   RIGHT (~34%): Health & Alerts + Players + Activity Log + Quick Actions
     // ------------------------------------------------------------------------
-    metricGridWrap_ = new QWidget(scrollContent_);
+    overviewGridWrap_ = new QWidget(scrollContent_);
+    overviewGrid_ = new QGridLayout(overviewGridWrap_);
+    overviewGrid_->setContentsMargins(0, 0, 0, 0);
+    overviewGrid_->setSpacing(12);
+
+    leftColumn_ = new QWidget(overviewGridWrap_);
+    leftColumn_->setMinimumWidth(0);
+    auto *leftLay = new QVBoxLayout(leftColumn_);
+    leftLay->setContentsMargins(0, 0, 0, 0);
+    leftLay->setSpacing(12);
+
+    metricGridWrap_ = new QWidget(leftColumn_);
     metricGrid_ = new QGridLayout(metricGridWrap_);
     metricGrid_->setContentsMargins(0, 0, 0, 0);
     metricGrid_->setSpacing(10);
@@ -309,47 +352,40 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
         const char *icon;
         QString title;
         QString detail;
-    } kpiDefs[5] = {
-        {"performance", tr("TPS"), tr("20 TPS target")},
-        {"clock", tr("MSPT"), tr("50 ms tick budget")},
-        {"cpu", tr("CPU usage"), tr("Process CPU")},
-        {"memory", tr("RAM usage"), tr("Resident memory")},
-        {"clock", tr("Uptime"), tr("Since last start")},
+    } kpiDefs[6] = {
+        {"players", tr("Online Players"), tr("Local Bedrock Query")},
+        {"performance", tr("Ticks Per Second (TPS)"), tr("20 TPS target")},
+        {"clock", tr("Tick Budget (MSPT)"), tr("of 50ms budget")},
+        {"cpu", tr("CPU Usage"), tr("Process: BDS + Endstone")},
+        {"memory", tr("RAM Memory"), tr("Resident memory")},
+        {"clock", tr("Uptime & Network"), tr("Since last start")},
     };
-    const std::function<void()> kpiClicks[5] = {
+    const std::function<void()> kpiClicks[6] = {
+        [this] { if (playersRequested) playersRequested(); },
         [this] { if (performanceRequested) performanceRequested(); },
         [this] { if (performanceRequested) performanceRequested(); },
         [this] { if (performanceRequested) performanceRequested(); },
         [this] { if (performanceRequested) performanceRequested(); },
         [this] { if (consoleRequested) consoleRequested(); },
     };
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         auto *card = new DashboardKpiCard(QString::fromLatin1(kpiDefs[i].icon), kpiDefs[i].title, kpiDefs[i].detail, metricGridWrap_);
         card->setObjectName(QStringLiteral("dashboardKpi_%1").arg(i));
         card->setInteractive(true, kpiClicks[i]);
+        if (i == 0) card->setVisualMode(DashboardKpiCard::VisualMode::Ring);
+        else if (i == 1) card->setVisualMode(DashboardKpiCard::VisualMode::LineSparkline);
+        else if (i == 3) card->setVisualMode(DashboardKpiCard::VisualMode::BarSparkline);
         kpiCards_[i] = card;
-        metricGrid_->addWidget(card, 0, i);
-        metricGrid_->setColumnStretch(i, 1);
+        metricGrid_->addWidget(card, i / 3, i % 3);
     }
-    kpiColumns_ = 5;
-    layout->addWidget(metricGridWrap_);
+    for (int c = 0; c < 3; ++c)
+        metricGrid_->setColumnStretch(c, 1);
+    kpiColumns_ = 3;
+    leftLay->addWidget(metricGridWrap_);
 
-    // ------------------------------------------------------------------------
-    // Operations Grid (Left: Performance & Quick Actions | Right: Alerts, Players, Activity)
-    // ------------------------------------------------------------------------
-    overviewGridWrap_ = new QWidget(scrollContent_);
-    overviewGrid_ = new QGridLayout(overviewGridWrap_);
-    overviewGrid_->setContentsMargins(0, 0, 0, 0);
-    overviewGrid_->setSpacing(12);
-
-    // Left column
-    leftColumn_ = new QWidget(overviewGridWrap_);
-    auto *leftLay = new QVBoxLayout(leftColumn_);
-    leftLay->setContentsMargins(0, 0, 0, 0);
-    leftLay->setSpacing(12);
-
-    auto *performance = panel("card", leftColumn_);
+    auto *performance = panel("dashboardPerformanceCard", leftColumn_);
     performance_ = performance;
+    performance_->setObjectName(QStringLiteral("dashboardPerformanceCard"));
     auto *performanceLayout = new QVBoxLayout(performance);
     performanceLayout->setContentsMargins(16, 13, 16, 12);
     performanceLayout->setSpacing(8);
@@ -368,9 +404,10 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     performanceTitle->addWidget(sampleStatus_);
 
     perfControlsWrap_ = new QWidget(performance);
-    auto *controlsRow = new QHBoxLayout(perfControlsWrap_);
-    controlsRow->setContentsMargins(0, 0, 0, 0);
-    controlsRow->setSpacing(7);
+    perfControlsGrid_ = new QGridLayout(perfControlsWrap_);
+    perfControlsGrid_->setContentsMargins(0, 0, 0, 0);
+    perfControlsGrid_->setHorizontalSpacing(7);
+    perfControlsGrid_->setVerticalSpacing(6);
 
     metric_ = new QComboBox(perfControlsWrap_);
     metric_->setObjectName(QStringLiteral("dashboardMetric"));
@@ -390,17 +427,70 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     range_->addItem(tr("Last 30 minutes"), 1800);
     range_->addItem(tr("Last hour"), 3600);
     range_->setCurrentIndex(range_->findData(monitor_.preferences().range));
-    controlsRow->addWidget(metric_);
-    controlsRow->addWidget(range_);
+    // Segmented pill toggles matching concept image (backed by hidden combo boxes for full compatibility)
+    auto *rangeGroup = new QFrame(perfControlsWrap_);
+    rangeGroup_ = rangeGroup;
+    rangeGroup->setObjectName(QStringLiteral("segmentedGroup"));
+    auto *rLay = new QHBoxLayout(rangeGroup);
+    rLay->setContentsMargins(2, 2, 2, 2);
+    rLay->setSpacing(2);
+    auto *r15 = new QPushButton(tr("Last 15m"), rangeGroup);
+    auto *r1h = new QPushButton(tr("Last 1h"), rangeGroup);
+    auto *rLive = new QPushButton(tr("Real-time"), rangeGroup);
+    for (auto *b : {r15, r1h, rLive}) {
+        b->setObjectName(QStringLiteral("segmentedPill"));
+        b->setCursor(Qt::PointingHandCursor);
+        rLay->addWidget(b);
+    }
+    auto syncRangePills = [this, r15, r1h, rLive](int sec) {
+        r15->setProperty("activePill", sec == 900);
+        r1h->setProperty("activePill", sec == 3600);
+        rLive->setProperty("activePill", sec <= 300);
+        for (auto *b : {r15, r1h, rLive}) { b->style()->unpolish(b); b->style()->polish(b); }
+    };
+    connect(r15, &QPushButton::clicked, this, [this, syncRangePills] { range_->setCurrentIndex(range_->findData(900)); syncRangePills(900); });
+    connect(r1h, &QPushButton::clicked, this, [this, syncRangePills] { range_->setCurrentIndex(range_->findData(3600)); syncRangePills(3600); });
+    connect(rLive, &QPushButton::clicked, this, [this, syncRangePills] { range_->setCurrentIndex(range_->findData(60)); syncRangePills(60); });
+    syncRangePills(range_->currentData().toInt());
+
+    auto *metricGroup = new QFrame(perfControlsWrap_);
+    metricGroup_ = metricGroup;
+    metricGroup->setObjectName(QStringLiteral("segmentedGroup"));
+    auto *mLay = new QHBoxLayout(metricGroup);
+    mLay->setContentsMargins(2, 2, 2, 2);
+    mLay->setSpacing(2);
+    auto *mCpuMem = new QPushButton(tr("CPU + Memory"), metricGroup);
+    auto *mTps = new QPushButton(tr("TPS && MSPT"), metricGroup);
+    auto *mIo = new QPushButton(tr("I/O Traffic"), metricGroup);
+    for (auto *b : {mCpuMem, mTps, mIo}) {
+        b->setObjectName(QStringLiteral("segmentedPill"));
+        b->setCursor(Qt::PointingHandCursor);
+        mLay->addWidget(b);
+    }
+    auto syncMetricPills = [this, mCpuMem, mTps, mIo](int idx) {
+        mCpuMem->setProperty("activePill", idx == 0);
+        mTps->setProperty("activePill", idx == 5 || idx == 6);
+        mIo->setProperty("activePill", idx == 3);
+        for (auto *b : {mCpuMem, mTps, mIo}) { b->style()->unpolish(b); b->style()->polish(b); }
+    };
+    connect(mCpuMem, &QPushButton::clicked, this, [this, syncMetricPills] { metric_->setCurrentIndex(0); syncMetricPills(0); });
+    connect(mTps, &QPushButton::clicked, this, [this, syncMetricPills] { metric_->setCurrentIndex(5); syncMetricPills(5); });
+    connect(mIo, &QPushButton::clicked, this, [this, syncMetricPills] { metric_->setCurrentIndex(3); syncMetricPills(3); });
+    syncMetricPills(metric_->currentIndex());
 
     performancePage_ = new ActionButton(tr("Details"), QStringLiteral("performance"));
     performancePage_->setParent(perfControlsWrap_);
     performancePage_->setToolTip(tr("Open Server Performance"));
-    controlsRow->addWidget(performancePage_);
-    controlsRow->addStretch();
     connect(performancePage_, &QPushButton::clicked, this, [this] {
         if (performanceRequested) performanceRequested();
     });
+    metric_->hide();
+    range_->hide();
+    perfControlsGrid_->addWidget(rangeGroup_, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
+    perfControlsGrid_->addWidget(metricGroup_, 0, 1, Qt::AlignLeft | Qt::AlignVCenter);
+    perfControlsGrid_->addWidget(performancePage_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+    perfControlsGrid_->setColumnStretch(3, 1);
+    perfCtrlRows_ = 1;
     perfHeadLayout_->addWidget(perfTitleWrap_, 0, 0);
     perfHeadLayout_->addWidget(perfControlsWrap_, 0, 1, Qt::AlignRight | Qt::AlignVCenter);
     perfHeadLayout_->setColumnStretch(0, 1);
@@ -448,38 +538,9 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     details_->hide();
     leftLay->addWidget(performance_, 1);
 
-    // Quick Actions strip (responsive wrapping QGridLayout)
-    quickActionsBar_ = panel("card", leftColumn_);
-    quickActionsBar_->setObjectName(QStringLiteral("dashboardQuickActions"));
-    auto *qaOuter = new QVBoxLayout(quickActionsBar_);
-    qaOuter->setContentsMargins(12, 9, 12, 9);
-    qaOuter->setSpacing(6);
-    qaOuter->addWidget(label(tr("Quick Actions"), "smallStrong", quickActionsBar_));
-    quickGrid_ = new QGridLayout;
-    quickGrid_->setContentsMargins(0, 0, 0, 0);
-    quickGrid_->setSpacing(7);
-    auto addQuick = [&](const QString &text, const QString &icon, const char *objName, std::function<void()> cb) {
-        auto *btn = new ActionButton(text, icon);
-        btn->setParent(quickActionsBar_);
-        btn->setObjectName(QString::fromLatin1(objName));
-        btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        connect(btn, &QPushButton::clicked, this, [cb = std::move(cb)] { if (cb) cb(); });
-        quickButtons_.push_back(btn);
-        barQuickButtons_.push_back(btn);
-    };
-    addQuick(tr("Players"), QStringLiteral("players"), "quickActionPlayers", [this] { if (playersRequested) playersRequested(); });
-    addQuick(tr("Console"), QStringLiteral("console"), "quickActionConsole", [this] { if (consoleRequested) consoleRequested(); });
-    addQuick(tr("Configuration"), QStringLiteral("configuration"), "quickActionConfig", [this] { if (configurationRequested) configurationRequested(); });
-    addQuick(tr("Add-ons"), QStringLiteral("addons"), "quickActionContent", [this] { if (contentRequested) contentRequested(); });
-    addQuick(tr("Worlds & Backups"), QStringLiteral("worlds"), "quickActionWorlds", [this] { if (worldsRequested) worldsRequested(); });
-    addQuick(tr("Performance"), QStringLiteral("performance"), "quickActionPerformance", [this] { if (performanceRequested) performanceRequested(); });
-    for (int i = 0; i < barQuickButtons_.size(); ++i)
-        quickGrid_->addWidget(barQuickButtons_[i], i / 3, i % 3);
-    qaOuter->addLayout(quickGrid_);
-    leftLay->addWidget(quickActionsBar_);
-
-    // Right column: Alerts, Players, Activity
+    // Right column: Health & Alerts, Players, Live Activity Log, Quick Actions & Tools (2×3)
     sidePanels_ = new QWidget(overviewGridWrap_);
+    sidePanels_->setMinimumWidth(0);
     auto *aside = new QVBoxLayout(sidePanels_);
     aside->setContentsMargins(0, 0, 0, 0);
     aside->setSpacing(12);
@@ -496,6 +557,39 @@ Dashboard::Dashboard(MonitoringService &monitor, QWidget *parent) : QWidget(pare
     activityFeed_ = new DashboardActivityFeed(sidePanels_);
     activityFeed_->setObjectName(QStringLiteral("dashboardActivityFeed"));
     aside->addWidget(activityFeed_, 1);
+
+    // Move Quick Actions & Tools 2×3 tile grid to the RIGHT column (Item 10)
+    quickActionsBar_ = panel("card", sidePanels_);
+    quickActionsBar_->setObjectName(QStringLiteral("dashboardQuickActions"));
+    auto *qaOuter = new QVBoxLayout(quickActionsBar_);
+    qaOuter->setContentsMargins(14, 12, 14, 12);
+    qaOuter->setSpacing(8);
+    qaOuter->addWidget(label(tr("Quick Actions & Tools"), "section", quickActionsBar_));
+    quickGrid_ = new QGridLayout;
+    quickGrid_->setContentsMargins(0, 0, 0, 0);
+    quickGrid_->setSpacing(7);
+    auto addQuick = [&](const QString &text, const QString &icon, const char *objName, std::function<void()> cb) {
+        auto *btn = new QPushButton(text, quickActionsBar_);
+        btn->setObjectName(QString::fromLatin1(objName));
+        btn->setProperty("quickTile", true);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setIcon(interfaceIcon(icon, theme_.accent, 16));
+        btn->setIconSize(QSize(16, 16));
+        btn->setMinimumWidth(0);
+        btn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        btn->setMinimumHeight(40);
+        connect(btn, &QPushButton::clicked, this, [cb = std::move(cb)] { if (cb) cb(); });
+        quickGrid_->addWidget(btn, quickTileButtons_.size() / 3, quickTileButtons_.size() % 3);
+        quickTileButtons_.append(btn);
+    };
+    addQuick(tr("World Backup"), QStringLiteral("worlds"), "quickActionWorlds", [this] { if (worldsRequested) worldsRequested(); });
+    addQuick(tr("Plugins"), QStringLiteral("plugins"), "quickActionContent", [this] { if (contentRequested) contentRequested(); });
+    addQuick(tr("Players"), QStringLiteral("players"), "quickActionPlayers", [this] { if (playersRequested) playersRequested(); });
+    addQuick(tr("Console"), QStringLiteral("console"), "quickActionConsole", [this] { if (consoleRequested) consoleRequested(); });
+    addQuick(tr("Config"), QStringLiteral("configuration"), "quickActionConfig", [this] { if (configurationRequested) configurationRequested(); });
+    addQuick(tr("Performance"), QStringLiteral("performance"), "quickActionPerformance", [this] { if (performanceRequested) performanceRequested(); });
+    qaOuter->addLayout(quickGrid_);
+    aside->addWidget(quickActionsBar_);
 
     overviewGrid_->addWidget(leftColumn_, 0, 0);
     overviewGrid_->addWidget(sidePanels_, 0, 1);
@@ -863,47 +957,61 @@ void Dashboard::updateMetrics()
     updatePlayerCount();
     updatePlayerRoster();
 
-    // TPS KPI [1]
+    // TPS KPI [1] with status pill + sparkline history
     NoticeTone tpsTone = NoticeTone::Muted;
+    QString tpsPill;
     if (gameplay && gameplay->tps) {
-        if (*gameplay->tps < 15.0) tpsTone = NoticeTone::Error;
-        else if (*gameplay->tps < 18.0) tpsTone = NoticeTone::Warning;
-        else tpsTone = NoticeTone::Accent;
+        if (*gameplay->tps < 15.0) { tpsTone = NoticeTone::Error; tpsPill = tr("Critical"); }
+        else if (*gameplay->tps < 18.0) { tpsTone = NoticeTone::Warning; tpsPill = tr("Degraded"); }
+        else { tpsTone = NoticeTone::Accent; tpsPill = tr("Optimal"); }
     }
-    kpiCards_[0]->setTone(tpsTone);
-    kpiCards_[0]->setValue(gameplay ? reading(gameplay->tps, 2) : tr("N/A"),
+    kpiCards_[1]->setTone(tpsTone);
+    kpiCards_[1]->setStatusPill(tpsPill, tpsTone);
+    if (serverData && !serverData->gameplayHistory.empty()) {
+        QVector<double> tpsSamples;
+        const std::size_t n = serverData->gameplayHistory.size();
+        const std::size_t start = n > 24 ? n - 24 : 0;
+        for (std::size_t i = start; i < n; ++i) {
+            if (serverData->gameplayHistory[i].gameplay && serverData->gameplayHistory[i].gameplay->tps)
+                tpsSamples.push_back(*serverData->gameplayHistory[i].gameplay->tps);
+        }
+        kpiCards_[1]->setSparklineSamples(tpsSamples, 20.0);
+    }
+    kpiCards_[1]->setValue(gameplay ? tr("%1 / 20.0").arg(reading(gameplay->tps, 1)) : tr("— / 20.0"),
                            gameplay ? tr("Average %1 · Low %2 · Target 20 TPS").arg(reading(gameplay->averageTps, 2), reading(serverData->lowestTps, 2))
                                     : tr("TPS unavailable (requires connected Companion telemetry)"));
-    kpiCards_[0]->setDetail(gameplay ? tr("Avg %1 · Low %2").arg(reading(gameplay->averageTps, 1), reading(serverData->lowestTps, 1))
+    kpiCards_[1]->setDetail(gameplay ? tr("Avg %1 · Low %2").arg(reading(gameplay->averageTps, 1), reading(serverData->lowestTps, 1))
                                      : tr("20 TPS target"));
 
-    // MSPT KPI [1]
+    // MSPT KPI [2] with status pill
     NoticeTone msptTone = NoticeTone::Muted;
+    QString msptPill;
     if (gameplay && gameplay->mspt) {
-        if (*gameplay->mspt > 50.0) msptTone = NoticeTone::Error;
-        else if (*gameplay->mspt > 40.0) msptTone = NoticeTone::Warning;
-        else msptTone = NoticeTone::Accent;
+        if (*gameplay->mspt > 50.0) { msptTone = NoticeTone::Error; msptPill = tr("Over budget"); }
+        else if (*gameplay->mspt > 40.0) { msptTone = NoticeTone::Warning; msptPill = tr("Heavy"); }
+        else { msptTone = NoticeTone::Accent; msptPill = tr("Excellent"); }
     }
-    kpiCards_[1]->setTone(msptTone);
-    kpiCards_[1]->setValue(gameplay && gameplay->mspt ? tr("%1 ms").arg(reading(gameplay->mspt, 2)) : tr("N/A"),
+    kpiCards_[2]->setTone(msptTone);
+    kpiCards_[2]->setStatusPill(msptPill, msptTone);
+    kpiCards_[2]->setValue(gameplay && gameplay->mspt ? tr("%1 ms").arg(reading(gameplay->mspt, 1)) : tr("— ms"),
                            gameplay ? tr("%1 of 50 ms tick budget").arg(formatPercent(gameplay->tickUsage))
                                     : tr("MSPT unavailable (requires connected Companion telemetry)"));
-    kpiCards_[1]->setDetail(gameplay ? tr("Peak %1 · 50 ms budget").arg(reading(serverData->peakMspt, 1))
-                                     : tr("50 ms tick budget"));
+    kpiCards_[2]->setDetail(gameplay ? tr("Peak %1 · of 50ms budget").arg(reading(serverData->peakMspt, 1))
+                                     : tr("of 50ms budget"));
     if (gameplay && gameplay->mspt) {
         const QColor barCol = msptTone == NoticeTone::Error ? theme_.error
-            : (msptTone == NoticeTone::Warning ? theme_.warning : (theme_.success.isValid() ? theme_.success : theme_.accent));
-        kpiCards_[1]->setProgress(*gameplay->mspt / 50.0, barCol);
+            : (msptTone == NoticeTone::Warning ? theme_.warning : theme_.accent);
+        kpiCards_[2]->setProgress(*gameplay->mspt / 50.0, barCol);
     } else {
-        kpiCards_[1]->setProgress(std::nullopt);
+        kpiCards_[2]->setProgress(std::nullopt);
     }
 
-    // Uptime KPI [4]
+    // Uptime & Network KPI [5]
     const bool running = server_ && server_->running();
-    kpiCards_[4]->setTone(running ? NoticeTone::Info : NoticeTone::Muted);
-    kpiCards_[4]->setValue(server_ && server_->uptime() > 0 ? formatUptime(server_->uptime()) : tr("—"),
+    kpiCards_[5]->setTone(running ? NoticeTone::Info : NoticeTone::Muted);
+    kpiCards_[5]->setValue(server_ && server_->uptime() > 0 ? formatUptime(server_->uptime()) : tr("00:00:00"),
                            running ? tr("Current server session uptime") : tr("Server is not running"));
-    kpiCards_[4]->setDetail(running ? tr("Live session") : tr("Since last start"));
+    kpiCards_[5]->setDetail(running ? tr("Uptime · Live session") : tr("Since last start"));
 
     // Header freshness badge
     const auto link = server_ ? server_->companion().status() : tr("Companion unavailable");
@@ -949,8 +1057,17 @@ void Dashboard::updateMetrics()
             QString cleanLink = link.trimmed();
             while (cleanLink.endsWith(QLatin1Char('.')))
                 cleanLink.chop(1);
+            // Detect Endstone FUNCHOOK failure in latest.log (Item 6 root-cause honesty!)
+            QString hookWarning;
+            QFile logFile(QDir(server_->definition().directory).filePath(QStringLiteral("logs/latest.log")));
+            if (logFile.open(QIODevice::ReadOnly)) {
+                const QByteArray head = logFile.read(4096);
+                if (head.contains("FUNCHOOK_ERROR"))
+                    hookWarning = tr(" Cause detected in logs/latest.log: Endstone failed to hook Actor::teleportTo on this BDS build (FUNCHOOK_ERROR), so plugins including Companion cannot load until Endstone is updated.");
+            }
             telemetryNotice_->setNotice(NoticeTone::Warning, tr("Gameplay TPS & MSPT unavailable"),
-                tr("Companion status: %1. Verify or install the Endstone companion, or retry the local connection.").arg(cleanLink));
+                tr("Companion status: %1.%2").arg(cleanLink, hookWarning.isEmpty()
+                    ? tr(" Verify or install the Endstone companion, or retry the local connection.") : hookWarning));
             telemetryNotice_->setActions(
                 tr("Companion settings…"), [this] { if (companionRequested) companionRequested(); },
                 server_->companion().canRetry() ? tr("Retry connection") : QString{},
@@ -1088,6 +1205,10 @@ void Dashboard::setExternalAlerts(const QVector<DashboardAlertItem> &items)
 
 bool Dashboard::eventFilter(QObject *object, QEvent *event)
 {
+    if (scrollArea_ && object == scrollArea_->viewport() && event->type() == QEvent::Resize) {
+        relayoutResponsive(scrollArea_->viewport()->width());
+        return false;
+    }
     if (object == backupBadge_ && event->type() == QEvent::MouseButtonRelease) {
         if (worldsRequested) worldsRequested();
         return true;
@@ -1105,7 +1226,37 @@ void Dashboard::setBackupReadiness(const QString &badgeText, NoticeTone tone, co
 
 void Dashboard::updatePlayerCount()
 {
-    // Online players are shown in the dedicated Players Overview card on the Dashboard.
+    if (!kpiCards_[0]) return;
+    const auto *serverData = server_ ? monitor_.data(server_->definition().id) : nullptr;
+    const auto *sample = serverData && serverData->gameplaySession == server_->session() && !serverData->gameplayHistory.empty()
+        ? &serverData->gameplayHistory.back() : nullptr;
+    const bool fresh = sample && server_ && server_->companion().supports(QStringLiteral("telemetry")) && monitor_.now() - sample->monotonicMs < 16000;
+    const auto *gameplay = fresh ? sample->gameplay.get() : nullptr;
+    const bool online = server_ && server_->state() == ServerProcess::State::Online;
+    const auto &bq = server_ ? server_->bedrockQuery().latest() : std::optional<BedrockQueryReading>{};
+    if (online && gameplay && gameplay->players) {
+        const int cur = qRound(*gameplay->players);
+        const int maxP = gameplay->capacity && *gameplay->capacity > 0 ? qRound(*gameplay->capacity) : 100;
+        kpiCards_[0]->setTone(cur > 0 ? NoticeTone::Accent : NoticeTone::Muted);
+        kpiCards_[0]->setValue(QStringLiteral("%1 / %2").arg(cur).arg(maxP));
+        kpiCards_[0]->setProgress(std::clamp(double(cur) / std::max(1, maxP), 0.0, 1.0), theme_.accent);
+        const QString ping = gameplay->ping ? tr(" · %1ms").arg(qRound(*gameplay->ping))
+            : (bq && bq->roundTripMs > 0 ? tr(" · %1ms").arg(bq->roundTripMs) : QString{});
+        kpiCards_[0]->setDetail(tr("Companion live%1").arg(ping));
+    } else if (online && bq) {
+        const int cur = bq->online;
+        const int maxP = bq->capacity > 0 ? bq->capacity : 100;
+        kpiCards_[0]->setTone(cur > 0 ? NoticeTone::Info : NoticeTone::Muted);
+        kpiCards_[0]->setValue(QStringLiteral("%1 / %2").arg(cur).arg(maxP));
+        kpiCards_[0]->setProgress(std::clamp(double(cur) / std::max(1, maxP), 0.0, 1.0), theme_.info);
+        const QString ping = bq->roundTripMs > 0 ? tr(" · %1ms").arg(bq->roundTripMs) : QString{};
+        kpiCards_[0]->setDetail(tr("Local Bedrock Query%1").arg(ping));
+    } else {
+        kpiCards_[0]->setTone(NoticeTone::Muted);
+        kpiCards_[0]->setValue(online ? QStringLiteral("0 / 100") : QStringLiteral("—"));
+        kpiCards_[0]->setProgress(std::nullopt);
+        kpiCards_[0]->setDetail(online ? tr("Local Bedrock Query") : tr("Server offline"));
+    }
 }
 
 void Dashboard::updatePlayerRoster()
@@ -1137,6 +1288,10 @@ void Dashboard::updatePlayerRoster()
             if (pname.isEmpty()) continue;
             DashboardPlayerChipData item;
             item.name = pname;
+            const qint64 joinedMs = obj.value(QStringLiteral("joined")).toInteger();
+            item.uptimeText = joinedMs > 0
+                ? tr("Online %1").arg(formatUptime(qMax<qint64>(0, (QDateTime::currentMSecsSinceEpoch() - joinedMs) / 1000)))
+                : tr("Online");
             if (obj.value(QStringLiteral("ping")).isDouble())
                 item.pingMs = obj.value(QStringLiteral("ping")).toDouble();
             item.isOperator = obj.value(QStringLiteral("op")).toBool();
@@ -1164,27 +1319,27 @@ void Dashboard::updatePlayerRoster()
 
 void Dashboard::renderCounters(double cpu, double memory, double cpuFill, double memoryFill)
 {
-    kpiCards_[2]->setValue(formatPercent(displayed_[0] ? std::optional(cpu) : std::nullopt));
-    kpiCards_[3]->setValue(formatBytes(displayed_[1] ? std::optional(static_cast<quint64>(memory)) : std::nullopt));
+    kpiCards_[3]->setValue(formatPercent(displayed_[0] ? std::optional(cpu) : std::nullopt));
+    kpiCards_[4]->setValue(formatBytes(displayed_[1] ? std::optional(static_cast<quint64>(memory)) : std::nullopt));
     if (displayed_[0]) {
         const NoticeTone cpuTone = cpuFill >= 85.0 ? NoticeTone::Error : (cpuFill >= 65.0 ? NoticeTone::Warning : NoticeTone::Accent);
-        kpiCards_[2]->setTone(cpuTone);
+        kpiCards_[3]->setTone(cpuTone);
         const QColor fillCol = cpuTone == NoticeTone::Error ? theme_.error
-            : (cpuTone == NoticeTone::Warning ? theme_.warning : (theme_.success.isValid() ? theme_.success : theme_.accent));
-        kpiCards_[2]->setProgress(qBound(0.0, cpuFill, 100.0) / 100.0, fillCol);
-    } else {
-        kpiCards_[2]->setTone(NoticeTone::Muted);
-        kpiCards_[2]->setProgress(std::nullopt);
-    }
-    if (displayed_[3]) {
-        const NoticeTone ramTone = memoryFill >= 85.0 ? NoticeTone::Error : (memoryFill >= 70.0 ? NoticeTone::Warning : NoticeTone::Info);
-        kpiCards_[3]->setTone(ramTone);
-        const QColor fillCol = ramTone == NoticeTone::Error ? theme_.error
-            : (ramTone == NoticeTone::Warning ? theme_.warning : (theme_.graphSecondary.isValid() ? theme_.graphSecondary : theme_.info));
-        kpiCards_[3]->setProgress(qBound(0.0, memoryFill, 100.0) / 100.0, fillCol);
+            : (cpuTone == NoticeTone::Warning ? theme_.warning : theme_.accent);
+        kpiCards_[3]->setProgress(qBound(0.0, cpuFill, 100.0) / 100.0, fillCol);
     } else {
         kpiCards_[3]->setTone(NoticeTone::Muted);
         kpiCards_[3]->setProgress(std::nullopt);
+    }
+    if (displayed_[3]) {
+        const NoticeTone ramTone = memoryFill >= 85.0 ? NoticeTone::Error : (memoryFill >= 70.0 ? NoticeTone::Warning : NoticeTone::Info);
+        kpiCards_[4]->setTone(ramTone);
+        const QColor fillCol = ramTone == NoticeTone::Error ? theme_.error
+            : (ramTone == NoticeTone::Warning ? theme_.warning : theme_.accent);
+        kpiCards_[4]->setProgress(qBound(0.0, memoryFill, 100.0) / 100.0, fillCol);
+    } else {
+        kpiCards_[4]->setTone(NoticeTone::Muted);
+        kpiCards_[4]->setProgress(std::nullopt);
     }
 }
 
@@ -1253,15 +1408,27 @@ void Dashboard::updateResources(bool transition)
     }
     graph_->setLagMarkers(markers);
 
+    // Feed real CPU samples into the CPU Usage KPI bar sparkline (Item 4)
+    if (kpiCards_[3] && serverData && !serverData->history.empty()) {
+        QVector<double> cpuSamples;
+        const std::size_t n = serverData->history.size();
+        const std::size_t start = n > 24 ? n - 24 : 0;
+        for (std::size_t i = start; i < n; ++i) {
+            if (serverData->history[i].cpu)
+                cpuSamples.push_back(*serverData->history[i].cpu);
+        }
+        kpiCards_[3]->setSparklineSamples(cpuSamples, 100.0);
+    }
+
     const bool partial = current && current->process.partialMemory;
     sampleStatus_->setText(!prefs.enabled ? tr("Monitoring disabled") : current
         ? tr("%1 · Sampled %2").arg(partial ? tr("Partial measurement") : tr("Monitoring active"),
                                      current->time.toString(QStringLiteral("HH:mm:ss")))
         : server_ && server_->running() ? tr("Waiting for measurements") : tr("No live samples"));
-    kpiCards_[2]->setToolTip(tr("%1. CPU time divided by measured elapsed time.%2")
+    kpiCards_[3]->setToolTip(tr("%1. CPU time divided by measured elapsed time.%2")
         .arg(prefs.coreCpu ? tr("Logical core equivalent") : tr("Share of total host capacity"),
              prefs.coreCpu ? QString{} : tr(" Divided across host logical processors.")));
-    kpiCards_[3]->setToolTip(prefs.privateMemory ? tr("Private committed virtual memory")
+    kpiCards_[4]->setToolTip(prefs.privateMemory ? tr("Private committed virtual memory")
         : tr("Sum of resident memory across managed processes. Shared pages may be counted more than once."));
 
     if (!details_ || details_->isHidden())
@@ -1392,16 +1559,16 @@ void Dashboard::exportResources()
 
 void Dashboard::relayoutResponsive(int viewportWidth)
 {
-    const int kpiCols = viewportWidth >= 980 ? 5 : (viewportWidth >= 680 ? 3 : 2);
+    const int kpiCols = viewportWidth >= 760 ? 3 : 2;
     if (kpiCols != kpiColumns_) {
         kpiColumns_ = kpiCols;
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 6; ++i) {
             metricGrid_->removeWidget(kpiCards_[i]);
             metricGrid_->setColumnStretch(i, i < kpiCols ? 1 : 0);
             metricGrid_->addWidget(kpiCards_[i], i / kpiCols, i % kpiCols);
         }
     }
-    const int overCols = viewportWidth >= 960 ? 2 : 1;
+    const int overCols = viewportWidth >= 1140 ? 2 : 1;
     if (overCols != overviewColumns_) {
         overviewColumns_ = overCols;
         overviewGrid_->removeWidget(sidePanels_);
@@ -1415,41 +1582,62 @@ void Dashboard::relayoutResponsive(int viewportWidth)
             overviewGrid_->setColumnStretch(1, 0);
         }
     }
+    const int serverWrap = viewportWidth >= 960 ? 0 : 1;
+    if (serverWrap != serverWrap_ && serverLayout_ && serverIdentityWrap_ && serverActionsWrap_) {
+        serverWrap_ = serverWrap;
+        serverLayout_->removeWidget(serverActionsWrap_);
+        if (serverWrap == 0) {
+            serverLayout_->addWidget(serverActionsWrap_, 0, 1, Qt::AlignRight | Qt::AlignVCenter);
+            serverLayout_->setColumnStretch(0, 1);
+            serverLayout_->setColumnStretch(1, 0);
+        } else {
+            serverLayout_->addWidget(serverActionsWrap_, 1, 0, 1, 2, Qt::AlignLeft | Qt::AlignVCenter);
+            serverLayout_->setColumnStretch(0, 1);
+            serverLayout_->setColumnStretch(1, 0);
+        }
+    }
+    const int perfHeadWrap = viewportWidth >= 1380 ? 0 : 1;
+    if (perfHeadWrap != perfHeadWrap_ && perfHeadLayout_ && perfTitleWrap_ && perfControlsWrap_) {
+        perfHeadWrap_ = perfHeadWrap;
+        perfHeadLayout_->removeWidget(perfControlsWrap_);
+        if (perfHeadWrap == 0) {
+            perfHeadLayout_->addWidget(perfControlsWrap_, 0, 1, Qt::AlignRight | Qt::AlignVCenter);
+        } else {
+            perfHeadLayout_->addWidget(perfControlsWrap_, 1, 0, 1, 2, Qt::AlignLeft | Qt::AlignVCenter);
+        }
+    }
+    const int perfCtrlRows = ((overCols == 2 && viewportWidth >= 1240) || (overCols == 1 && viewportWidth >= 700)) ? 1 : 2;
+    if (perfCtrlRows != perfCtrlRows_ && perfControlsGrid_ && rangeGroup_ && metricGroup_ && performancePage_) {
+        perfCtrlRows_ = perfCtrlRows;
+        perfControlsGrid_->removeWidget(rangeGroup_);
+        perfControlsGrid_->removeWidget(metricGroup_);
+        perfControlsGrid_->removeWidget(performancePage_);
+        if (perfCtrlRows == 1) {
+            perfControlsGrid_->addWidget(rangeGroup_, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
+            perfControlsGrid_->addWidget(metricGroup_, 0, 1, Qt::AlignLeft | Qt::AlignVCenter);
+            perfControlsGrid_->addWidget(performancePage_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+            perfControlsGrid_->setColumnStretch(3, 1);
+        } else {
+            perfControlsGrid_->addWidget(rangeGroup_, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
+            perfControlsGrid_->addWidget(performancePage_, 0, 1, Qt::AlignRight | Qt::AlignVCenter);
+            perfControlsGrid_->addWidget(metricGroup_, 1, 0, 1, 2, Qt::AlignLeft | Qt::AlignVCenter);
+            perfControlsGrid_->setColumnStretch(3, 0);
+        }
+    }
+    const int qCols = (overCols == 1 || viewportWidth >= 1360) ? 3 : 2;
+    if (qCols != quickCols_ && quickGrid_ && !quickTileButtons_.isEmpty()) {
+        quickCols_ = qCols;
+        for (int i = 0; i < quickTileButtons_.size(); ++i) {
+            quickGrid_->removeWidget(quickTileButtons_[i]);
+            quickGrid_->addWidget(quickTileButtons_[i], i / qCols, i % qCols);
+        }
+        for (int c = 0; c < 3; ++c)
+            quickGrid_->setColumnStretch(c, c < qCols ? 1 : 0);
+    }
     const int tier = viewportWidth >= 1060 ? 2 : (viewportWidth >= 720 ? 1 : 0);
     if (tier != compactTier_) {
         compactTier_ = tier;
-        // Server banner: 1 row wide, 2 rows compact
-        if (serverLayout_ && serverIdentityWrap_ && serverActionsWrap_) {
-            serverLayout_->removeWidget(serverActionsWrap_);
-            if (tier >= 1) {
-                serverLayout_->addWidget(serverActionsWrap_, 0, 1, Qt::AlignRight | Qt::AlignVCenter);
-                serverLayout_->setColumnStretch(0, 1);
-                serverLayout_->setColumnStretch(1, 0);
-            } else {
-                serverLayout_->addWidget(serverActionsWrap_, 1, 0, 1, 2, Qt::AlignLeft | Qt::AlignVCenter);
-                serverLayout_->setColumnStretch(0, 1);
-                serverLayout_->setColumnStretch(1, 0);
-            }
-        }
-        // Performance heading: 1 row wide, 2 rows compact
-        if (perfHeadLayout_ && perfTitleWrap_ && perfControlsWrap_) {
-            perfHeadLayout_->removeWidget(perfControlsWrap_);
-            if (tier >= 2) {
-                perfHeadLayout_->addWidget(perfControlsWrap_, 0, 1, Qt::AlignRight | Qt::AlignVCenter);
-            } else {
-                perfHeadLayout_->addWidget(perfControlsWrap_, 1, 0, 1, 2, Qt::AlignLeft | Qt::AlignVCenter);
-            }
-        }
-        // Quick Actions wrapping: 3 cols standard (prevents 6-button row from widening left column past 1090px), 6 only on wide viewports
         const int btnCols = viewportWidth >= 1480 ? 6 : (tier >= 1 ? 3 : 2);
-        if (quickGrid_) {
-            for (int i = 0; i < barQuickButtons_.size(); ++i) {
-                quickGrid_->removeWidget(barQuickButtons_[i]);
-                quickGrid_->addWidget(barQuickButtons_[i], i / btnCols, i % btnCols);
-            }
-            for (int c = 0; c < 6; ++c)
-                quickGrid_->setColumnStretch(c, c < btnCols ? 1 : 0);
-        }
         if (consoleHeadGrid_) {
             for (int i = 0; i < consoleBarButtons_.size(); ++i) {
                 consoleHeadGrid_->removeWidget(consoleBarButtons_[i]);

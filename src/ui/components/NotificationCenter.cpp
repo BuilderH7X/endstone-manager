@@ -418,9 +418,7 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     filterRow->addStretch(1);
     root->addLayout(filterRow);
 
-    // Compact tools row: Category + Remove recent + Mark all read + Clear resolved
-    auto *toolsRow = new QHBoxLayout;
-    toolsRow->setSpacing(6);
+    // Category selector row (own full-width line so buttons never overlap)
     categoryCombo_ = new QComboBox(this);
     categoryCombo_->setAccessibleName(tr("Filter by category"));
     categoryCombo_->addItem(tr("All categories"), -1);
@@ -432,12 +430,16 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
         filter_.category = v >= 0 ? std::optional(static_cast<alerts::AlertCategory>(v)) : std::nullopt;
         rebuildList(animated_ ? CardAnimMode::StaggerVisible : CardAnimMode::None);
     });
-    toolsRow->addWidget(categoryCombo_, 1);
+    root->addWidget(categoryCombo_);
 
-    removeRecentBtn_ = new ActionButton(tr("Remove recent"));
+    // Action row: Remove recent (15m) + Mark read + Clear resolved (zero overlap)
+    auto *toolsRow = new QHBoxLayout;
+    toolsRow->setSpacing(6);
+
+    removeRecentBtn_ = new ActionButton(tr("Remove recent (15m)"));
     removeRecentBtn_->setObjectName(QStringLiteral("removeRecentNotificationBtn"));
-    removeRecentBtn_->setAccessibleName(tr("Remove recent notification"));
-    removeRecentBtn_->setToolTip(tr("Remove the newest visible notification (Undo available)"));
+    removeRecentBtn_->setAccessibleName(tr("Remove recent notifications from the last 15 minutes"));
+    removeRecentBtn_->setToolTip(tr("Remove all visible notifications from the last 15 minutes (Undo available)"));
     removeRecentBtn_->setVariant(ActionButton::Variant::Secondary);
     removeRecentBtn_->setFixedHeight(26);
     connect(removeRecentBtn_, &QPushButton::clicked, this, [this] { removeMostRecentVisible(); });
@@ -456,6 +458,7 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     clearBtn_->setFixedHeight(26);
     connect(clearBtn_, &QPushButton::clicked, this, [this] { service_.clearResolved(); });
     toolsRow->addWidget(clearBtn_);
+    toolsRow->addStretch(1);
     root->addLayout(toolsRow);
 
     // Inline Undo bar (hidden until a notification is dismissed / removed)
@@ -474,7 +477,14 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     undoBtn_->setVariant(ActionButton::Variant::Primary);
     undoBtn_->setFixedHeight(24);
     connect(undoBtn_, &QPushButton::clicked, this, [this] {
-        if (lastRemoved_) {
+        if (!lastRemovedBatch_.isEmpty()) {
+            const auto batch = lastRemovedBatch_;
+            lastRemovedBatch_.clear();
+            lastRemoved_.reset();
+            hideUndoBar(animated_);
+            for (const auto &rec : batch)
+                service_.restoreRecord(rec);
+        } else if (lastRemoved_) {
             const auto rec = *lastRemoved_;
             lastRemoved_.reset();
             hideUndoBar(animated_);
@@ -488,6 +498,7 @@ NotificationCenter::NotificationCenter(alerts::NotificationService &service, QWi
     undoTimer_.setInterval(7000);
     connect(&undoTimer_, &QTimer::timeout, this, [this] {
         lastRemoved_.reset();
+        lastRemovedBatch_.clear();
         hideUndoBar(animated_);
     });
 
@@ -539,7 +550,7 @@ void NotificationCenter::setAppearance(const Theme &theme, bool animated)
 
 void NotificationCenter::repositionIn(const QRect &parentRect)
 {
-    const int panelW = std::clamp(460, 340, std::max(340, parentRect.width() - 32));
+    const int panelW = std::clamp(480, 340, std::max(340, parentRect.width() - 32));
     const int panelH = std::max(320, parentRect.height() - 102);
     const int x = layoutDirection() == Qt::RightToLeft ? 16 : (parentRect.width() - panelW - 16);
     setGeometry(x, 54, panelW, panelH);
@@ -580,8 +591,8 @@ void NotificationCenter::setOpen(bool open, bool animated)
         if (animated && isVisible() && MotionController::instance().shouldAnimateWidget(this, MotionController::Scope::Dialog)) {
             QPointer<NotificationCenter> guarded(this);
             const bool rapidToggle = openTimer_.isValid() && openTimer_.elapsed() < 150;
-            const int closeMs = rapidToggle ? 70 : 90;
-            const int dx = layoutDirection() == Qt::RightToLeft ? -40 : 40;
+            const int closeMs = rapidToggle ? 70 : 210;
+            const int dx = layoutDirection() == Qt::RightToLeft ? -48 : 48;
             const double startOpacity = qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect())
                 ? qobject_cast<QGraphicsOpacityEffect *>(graphicsEffect())->opacity()
                 : 1.0;
@@ -647,16 +658,46 @@ void NotificationCenter::removeMostRecentVisible()
     const auto items = visibleItems();
     if (items.isEmpty())
         return;
-    const QString targetId = items.first().id;
-    QWidget *cardWidget = nullptr;
-    for (int i = 0; i < listLayout_->count(); ++i) {
-        if (auto *card = dynamic_cast<AlertCard *>(listLayout_->itemAt(i)->widget());
-            card && card->recordId() == targetId) {
-            cardWidget = card;
-            break;
+    const QDateTime cutoff = QDateTime::currentDateTimeUtc().addSecs(-15 * 60);
+    QList<alerts::AlertRecord> removedBatch;
+    suppressNextRebuild_ = true;
+    for (const auto &rec : items) {
+        if (rec.lastSeenUtc.isValid() && rec.lastSeenUtc >= cutoff) {
+            if (auto removed = service_.dismissById(rec.id))
+                removedBatch.push_back(*removed);
         }
     }
-    dismissAlertWithAnimation(items.first(), cardWidget);
+    suppressNextRebuild_ = false;
+    if (removedBatch.isEmpty()) {
+        lastRemoved_.reset();
+        lastRemovedBatch_.clear();
+        undoLabel_->setText(tr("No notifications from the last 15 minutes"));
+        undoBtn_->hide();
+        undoTimer_.start();
+        if (!undoBar_->isVisible())
+            undoBar_->show();
+        return;
+    }
+    showUndoBatch(removedBatch);
+    rebuildList(CardAnimMode::None);
+}
+
+void NotificationCenter::showUndoBatch(const QList<alerts::AlertRecord> &removed)
+{
+    lastRemoved_.reset();
+    lastRemovedBatch_ = removed;
+    undoBtn_->show();
+    undoLabel_->setText(tr("Removed %1 recent notification(s) (last 15m)").arg(removed.size()));
+    undoTimer_.start();
+    if (!undoBar_->isVisible()) {
+        undoBar_->show();
+        if (animated_ && MotionController::instance().shouldAnimateWidget(undoBar_, MotionController::Scope::MicroInteraction)) {
+            AnimationEngine::instance().slide(undoBar_, QPoint(0, -8), true, MotionController::Scope::MicroInteraction,
+                                              170, QStringLiteral("notifUndoSlide"));
+            AnimationEngine::instance().fade(undoBar_, 0.0, 1.0, MotionController::Scope::MicroInteraction, 160,
+                                             QStringLiteral("notifUndoIn"));
+        }
+    }
 }
 
 void NotificationCenter::dismissAlertWithAnimation(const alerts::AlertRecord &rec, QWidget *cardWidget)
@@ -727,7 +768,9 @@ void NotificationCenter::syncHeaderAndEmptyState()
 
 void NotificationCenter::showUndoFor(const alerts::AlertRecord &removed)
 {
+    lastRemovedBatch_.clear();
     lastRemoved_ = removed;
+    undoBtn_->show();
     const QString shortTitle = removed.title.size() > 36 ? (removed.title.left(35) + QStringLiteral("…")) : removed.title;
     undoLabel_->setText(tr("Removed “%1”").arg(shortTitle));
     undoTimer_.start();

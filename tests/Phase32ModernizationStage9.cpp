@@ -543,7 +543,7 @@ int runPhase32ModernizationStage9(const QStringList &arguments)
             return failStage9(QStringLiteral("CommandPalette filter 'compatibility' returned 0 items."));
         if (!window.commandPalette_->executeCurrentForTesting())
             return failStage9(QStringLiteral("CommandPalette failed to execute filtered command."));
-        pumpMs(40);
+        pumpMs(320);
         if (window.page_ != Page::Content)
             return failStage9(QStringLiteral("CommandPalette 'Compatibility Check' did not navigate to Page::Content."));
 

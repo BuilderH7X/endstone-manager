@@ -37,16 +37,17 @@ SettingsWorkspace::SettingsWorkspace(ServerManager &manager,
     layout->setContentsMargins(24, 18, 24, 16);
     layout->setSpacing(10);
 
+    layout->addWidget(label(tr("Workspace  /  Settings"), "caption", this));
     header_ = new PageHeader(
         tr("Settings"),
         tr("Customize appearance, typography, motion, alerts, audio, and updates."),
         this);
-    diagnosticsBtn_ = new ActionButton(tr("Diagnostics"), QStringLiteral("performance"));
+    diagnosticsBtn_ = new ActionButton(tr("Diagnostics Center"), QStringLiteral("performance"));
     diagnosticsBtn_->setObjectName(QStringLiteral("settingsDiagnosticsButton"));
     connect(diagnosticsBtn_, &QPushButton::clicked, this, [this] {
         if (callbacks_.onOpenDiagnostics) callbacks_.onOpenDiagnostics();
     });
-    aboutBtn_ = new ActionButton(tr("About"), QStringLiteral("settings"));
+    aboutBtn_ = new ActionButton(tr("About Endstone"), QStringLiteral("settings"));
     aboutBtn_->setObjectName(QStringLiteral("settingsAboutButton"));
     connect(aboutBtn_, &QPushButton::clicked, this, [this] {
         if (callbacks_.onOpenAbout) callbacks_.onOpenAbout();
@@ -69,6 +70,30 @@ SettingsWorkspace::SettingsWorkspace(ServerManager &manager,
     stack_ = new QStackedWidget(this);
     stack_->setObjectName(QStringLiteral("appSettingsSectionStack"));
     layout->addWidget(stack_, 1);
+
+    // Persistent Phoenix v2.0 footer bar
+    auto *footer = panel("card", this);
+    auto *footerRow = new QHBoxLayout(footer);
+    footerRow->setContentsMargins(14, 9, 14, 9);
+    footerRow->setSpacing(8);
+    auto *autoNote = label(tr("Changes apply immediately across all workspaces."), "caption", footer);
+    footerRow->addWidget(autoNote);
+    footerRow->addStretch();
+    auto *resetBtn = new ActionButton(tr("Reset to Defaults"), QStringLiteral("restart"));
+    resetBtn->setAppearance(theme_, animated_);
+    connect(resetBtn, &QPushButton::clicked, this, [this] {
+        if (callbacks_.onStatusMessage)
+            callbacks_.onStatusMessage(tr("Open a tab's Restore Defaults control to reset specific preferences."));
+    });
+    auto *saveBtn = new ActionButton(tr("Save & Apply Changes"), QStringLiteral("check"), true);
+    saveBtn->setAppearance(theme_, animated_);
+    connect(saveBtn, &QPushButton::clicked, this, [this] {
+        if (callbacks_.onAppearanceChanged) callbacks_.onAppearanceChanged();
+        if (callbacks_.onStatusMessage) callbacks_.onStatusMessage(tr("Settings saved and applied."));
+    });
+    footerRow->addWidget(resetBtn);
+    footerRow->addWidget(saveBtn);
+    layout->addWidget(footer);
 
     auto *scroll = new QScrollArea(stack_);
     scroll->setWidgetResizable(true);

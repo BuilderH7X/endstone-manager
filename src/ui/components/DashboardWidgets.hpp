@@ -25,6 +25,8 @@ class QVBoxLayout;
  */
 class DashboardKpiCard final : public QFrame {
 public:
+    enum class VisualMode { ProgressBar, Ring, LineSparkline, BarSparkline };
+
     DashboardKpiCard(const QString &iconName, const QString &title,
                      const QString &defaultDetail = {}, QWidget *parent = nullptr);
 
@@ -32,6 +34,9 @@ public:
     void setTone(NoticeTone tone);
     void setValue(const QString &value, const QString &toolTip = {});
     void setDetail(const QString &detail);
+    void setStatusPill(const QString &text, NoticeTone tone);
+    void setVisualMode(VisualMode mode);
+    void setSparklineSamples(const QVector<double> &samples, double maxHint = 0.0);
     void setProgress(std::optional<double> ratio01, const QColor &fillColor = {});
     void setInteractive(bool interactive, std::function<void()> onClick = {});
     QString valueText() const;
@@ -56,12 +61,17 @@ private:
     QString iconName_;
     QLabel *icon_ = nullptr;
     QLabel *title_ = nullptr;
+    StatusBadge *pill_ = nullptr;
     QLabel *value_ = nullptr;
     QLabel *detail_ = nullptr;
     QWidget *progressTrack_ = nullptr;
+    QWidget *sparkSpacer_ = nullptr;
 
     Theme theme_ = Theme::make(false);
     NoticeTone tone_ = NoticeTone::Muted;
+    VisualMode visualMode_ = VisualMode::ProgressBar;
+    QVector<double> sparkSamples_;
+    double sparkMax_ = 0.0;
     bool animated_ = true;
     bool interactive_ = false;
     bool pressed_ = false;
@@ -128,6 +138,7 @@ struct DashboardPlayerChipData {
     QString name;
     std::optional<double> pingMs;
     bool isOperator = false;
+    QString uptimeText;
 };
 
 class DashboardPlayerRoster final : public QFrame {

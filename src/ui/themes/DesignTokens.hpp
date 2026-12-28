@@ -72,41 +72,41 @@ namespace components {
 inline constexpr int buttonHeight = 36;
 inline constexpr int buttonHeightCompact = 30;
 inline constexpr int inputHeight = 34;
-inline constexpr int sidebarExpandedWidth = 220;
-inline constexpr int sidebarCollapsedWidth = 62;
-inline constexpr int sidebarRowHeight = 35;
+inline constexpr int sidebarExpandedWidth = 248;
+inline constexpr int sidebarCollapsedWidth = 68;
+inline constexpr int sidebarRowHeight = 38;
 inline constexpr int cardBorderWidth = 1;
 inline constexpr double focusRingWidth = 1.5;
-inline constexpr int elevationAlphaDark = 70;
+inline constexpr int elevationAlphaDark = 80;
 inline constexpr int elevationAlphaLight = 28;
 } // namespace components
 
 namespace motion {
-// Fluent-Qt calibrated durations (adapted under MIT License)
+// Phoenix v2.0 calibrated spring-fluid durations
 inline constexpr int fastMs = 150;
-inline constexpr int normalMs = 250;
-inline constexpr int slowMs = 400;
+inline constexpr int normalMs = 260;
+inline constexpr int slowMs = 420;
 inline constexpr int verySlowMs = 700;
 
-inline constexpr int hoverMs = 190;
-inline constexpr int pressMs = 140;
-inline constexpr int rippleMs = 340;
-inline constexpr int toggleMs = 280;
-inline constexpr int tabIndicatorMs = 320;
-inline constexpr int pageTransitionMs = 360;
-inline constexpr int sidebarWidthMs = 320;
-inline constexpr int sidebarIndicatorMs = 300;
-inline constexpr int expandableMs = 280;
-inline constexpr int dialogOpenMs = 320;
-inline constexpr int toastMs = 300;
-inline constexpr int counterMs = 340;
+inline constexpr int hoverMs = 175;
+inline constexpr int pressMs = 120;
+inline constexpr int rippleMs = 380;
+inline constexpr int toggleMs = 260;
+inline constexpr int tabIndicatorMs = 300;
+inline constexpr int pageTransitionMs = 340;
+inline constexpr int sidebarWidthMs = 300;
+inline constexpr int sidebarIndicatorMs = 290;
+inline constexpr int expandableMs = 270;
+inline constexpr int dialogOpenMs = 300;
+inline constexpr int toastMs = 290;
+inline constexpr int counterMs = 360;
 inline constexpr int graphMs = 320;
 inline constexpr int skeletonPulseMs = 1350;
-inline constexpr int statusPulseMs = 1600;
+inline constexpr int statusPulseMs = 1800;
 inline constexpr int progressMs = 280;
-inline constexpr int cardEntranceMs = 420;
-inline constexpr int cardEntranceStaggerMs = 48;
-inline constexpr int maxCardEntranceStaggerItems = 12;
+inline constexpr int cardEntranceMs = 400;
+inline constexpr int cardEntranceStaggerMs = 42;
+inline constexpr int maxCardEntranceStaggerItems = 14;
 
 inline constexpr QEasingCurve::Type standardEase = QEasingCurve::OutCubic;
 inline constexpr QEasingCurve::Type emphasisEase = QEasingCurve::OutQuint;
@@ -180,7 +180,7 @@ struct AccentPreset {
 inline const QVector<AccentPreset> &accentPresets()
 {
     static const QVector<AccentPreset> presets{
-        {"purple", "Endstone Purple", "#8B5CF6", "#A78BFA", "#261E3F", "#6D28D9", "#5B21B6", "#EDE9FE"},
+        {"purple", "Endstone Purple", "#9D4EDD", "#B56BF0", "#291B42", "#7B2CBF", "#6A1B9A", "#F3E8FF"},
         {"amethyst", "Amethyst", "#A855F7", "#C084FC", "#2D1C42", "#7E22CE", "#6B21A8", "#F3E8FF"},
         {"blue", "Ocean Blue", "#3B82F6", "#60A5FA", "#182846", "#2563EB", "#1D4ED8", "#DBEAFE"},
         {"emerald", "Emerald", "#22C55E", "#4ADE80", "#163126", "#15803D", "#166534", "#DCFCE7"},

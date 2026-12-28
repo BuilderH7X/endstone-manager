@@ -40,7 +40,10 @@ void PageTransition::scheduleCardSettle(QWidget *page)
                 || name == QLatin1String("serverCard") || name == QLatin1String("marketplaceCard")
                 || name == QLatin1String("portalHeaderCard") || name == QLatin1String("portalControlBar")
                 || name == QLatin1String("portalItemCard") || name == QLatin1String("extHeaderCard")
-                || name == QLatin1String("serverHeroCard") || name == QLatin1String("metricCard")) {
+                || name == QLatin1String("serverHeroCard") || name == QLatin1String("metricCard")
+                || name == QLatin1String("phoenixHeroCard") || name == QLatin1String("phoenixActiveServerCard")
+                || name == QLatin1String("phoenixInactiveServerCard") || name == QLatin1String("phoenixAmberBanner")
+                || name == QLatin1String("phoenixSuccessBanner")) {
                 // Skip nested cards inside another animated card (keep motion clean).
                 bool nested = false;
                 for (QWidget *p = f->parentWidget(); p && p != guarded.data(); p = p->parentWidget()) {

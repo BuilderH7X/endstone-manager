@@ -103,25 +103,26 @@ Theme Theme::make(bool light, const QString &accentPreset, const QColor &customA
         t.disabled = QColor("#94A3B8");
         t.graphGrid = QColor("#DCE2EE");
     } else {
-        t.background = QColor("#0D0F14");
-        t.secondaryBackground = QColor("#10131A");
-        t.elevatedSurface = QColor("#1A1F2B");
-        t.sidebar = QColor("#11141B");
-        t.card = QColor("#161A23");
-        t.border = QColor("#272E3D");
-        t.separator = QColor("#1F2533");
-        t.text = QColor("#F3F4F8");
-        t.muted = QColor("#98A2B3");
+        // Phoenix v2.0 lifted obsidian / navy dark palette (calibrated to concept brightness)
+        t.background = QColor("#171B2E");
+        t.secondaryBackground = QColor("#1A1F35");
+        t.elevatedSurface = QColor("#2A3354");
+        t.sidebar = QColor("#181D31");
+        t.card = QColor("#222944");
+        t.border = QColor("#3A466D");
+        t.separator = QColor("#313B5E");
+        t.text = QColor("#F8F9FF");
+        t.muted = QColor("#A9B5D4");
         t.success = QColor("#22C55E");
-        t.error = QColor("#F87171");
-        t.warning = QColor("#FBBF24");
-        t.info = QColor("#60A5FA");
-        t.console = QColor("#0A0C10");
-        t.inset = QColor("#12161E");
-        t.hover = QColor("#1E2430");
-        t.pressed = QColor("#252C3B");
-        t.disabled = QColor("#525C70");
-        t.graphGrid = QColor("#222838");
+        t.error = QColor("#EF4444");
+        t.warning = QColor("#F59E0B");
+        t.info = QColor("#38BDF8");
+        t.console = QColor("#111526");
+        t.inset = QColor("#1A2036");
+        t.hover = QColor("#2D3759");
+        t.pressed = QColor("#36426B");
+        t.disabled = QColor("#697699");
+        t.graphGrid = QColor("#2F3959");
     }
     resolveAccent(t, accentPreset, customAccent);
     t.secondaryAccent = t.info;
@@ -148,7 +149,7 @@ QColor Theme::savedCustomAccent()
 {
     QSettings s;
     const QColor c(s.value(QStringLiteral("ui/customAccent")).toString());
-    return c.isValid() ? c : QColor("#8B5CF6");
+    return c.isValid() ? c : QColor("#9D4EDD");
 }
 
 void Theme::saveAccentPreference(const QString &preset, const QColor &customAccent)

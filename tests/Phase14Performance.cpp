@@ -159,20 +159,22 @@ int runPhase14Performance()
     ServerManager mgr(tmp.path());
     MonitoringService mon(mgr);
     PerformanceWorkspace ws(mgr, mon);
-    if (ws.currentSection() != "metrics" || ws.multicoreTimerActiveForTesting())
+    if (ws.currentSection() != "overview" || ws.multicoreTimerActiveForTesting())
         return failPerf("PerformanceWorkspace initial state or hidden multicore timer incorrect");
-    if (!ws.findChild<QPushButton *>("openOptimizationCenter"))
-        return failPerf("PerformanceWorkspace missing openOptimizationCenter button");
 
     ws.resize(1100, 760);
     ws.show();
     QApplication::processEvents();
+    if (!ws.multicoreTimerActiveForTesting())
+        return failPerf("Multicore timer failed to start when overview section became visible");
+    ws.openSection("optimization");
+    QApplication::processEvents();
     if (ws.multicoreTimerActiveForTesting())
-        return failPerf("Multicore timer activated while on metrics section");
-    ws.openSection("multicore");
+        return failPerf("Multicore timer kept running while on optimization section");
+    ws.openSection("overview");
     QApplication::processEvents();
     if (!ws.multicoreTimerActiveForTesting())
-        return failPerf("Multicore timer failed to start when multicore section became visible");
+        return failPerf("Multicore timer failed to restart when overview section became visible");
     ws.openSection("tuning");
     QApplication::processEvents();
     if (ws.multicoreTimerActiveForTesting())

@@ -325,20 +325,21 @@ int runPhase28ModernizationStage5(const QStringList &arguments)
                 return failModStage5(QStringLiteral("NotificationCenter missing Remove recent / Undo controls."));
             if (rmBtn->isEnabled())
                 return failModStage5(QStringLiteral("Remove recent button must be disabled when list is empty."));
+            const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
             uiSvc.ingestEvent({QStringLiteral("ui:1"), alerts::AlertCategory::ServerLifecycle, alerts::AlertSeverity::Info,
                                QStringLiteral("Test"), QStringLiteral("First"), QStringLiteral("One"),
-                               QStringLiteral("s1"), QStringLiteral("Srv"), {}, alerts::AlertTarget::Dashboard, {}, {}, false, false, 0}, 500000);
+                               QStringLiteral("s1"), QStringLiteral("Srv"), {}, alerts::AlertTarget::Dashboard, {}, {}, false, false, 0}, nowMs - 60'000);
             uiSvc.ingestEvent({QStringLiteral("ui:2"), alerts::AlertCategory::ServerLifecycle, alerts::AlertSeverity::Info,
                                QStringLiteral("Test"), QStringLiteral("Second"), QStringLiteral("Two"),
-                               QStringLiteral("s1"), QStringLiteral("Srv"), {}, alerts::AlertTarget::Dashboard, {}, {}, false, false, 0}, 501000);
+                               QStringLiteral("s1"), QStringLiteral("Srv"), {}, alerts::AlertTarget::Dashboard, {}, {}, false, false, 0}, nowMs - 10'000);
             if (!rmBtn->isEnabled() || center.renderedCardCount() != 2)
                 return failModStage5(QStringLiteral("Remove recent button did not enable with 2 notifications."));
             rmBtn->click();
-            if (uiSvc.history().size() != 1 || !undoBar->isVisible())
-                return failModStage5(QStringLiteral("Remove recent did not remove only newest item or show Undo bar."));
+            if (!uiSvc.history().isEmpty() || !undoBar->isVisible())
+                return failModStage5(QStringLiteral("Remove recent (15m) did not remove recent items or show Undo bar."));
             undoBtn->click();
             if (uiSvc.history().size() != 2)
-                return failModStage5(QStringLiteral("Undo button did not restore the removed notification."));
+                return failModStage5(QStringLiteral("Undo button did not restore the removed notifications."));
         }
         svc.flushHistory();
 
@@ -436,10 +437,10 @@ int runPhase28ModernizationStage5(const QStringList &arguments)
         || !AnimationEngine::instance().isRunning(win.notificationCenter_, QStringLiteral("notifCenterClose"))
         || !AnimationEngine::instance().isRunning(win.notificationCenter_, QStringLiteral("notifCenterCloseFade")))
         return failModStage5(QStringLiteral("NotificationCenter did not start close slide+fade animations."));
-    pumpMs(120);
+    pumpMs(320);
     if (win.notificationCenter_->isVisible()
         || qobject_cast<QGraphicsOpacityEffect *>(win.notificationCenter_->graphicsEffect()) != nullptr)
-        return failModStage5(QStringLiteral("NotificationCenter did not finish closing cleanly within 120 ms."));
+        return failModStage5(QStringLiteral("NotificationCenter did not finish closing cleanly within 320 ms."));
 
     // Diagnostic toast animation regression check (must not cancel toastPos immediately)
     win.lastDiagnosticToast_.invalidate();

@@ -45,6 +45,136 @@ QProgressBar#backupProgress::chunk { background: @ACCENT@; border-radius: 4px; }
 QWidget#titleBar { background: @SIDEBAR@; border-bottom: 1px solid @BORDER@; }
 QWidget#sidebar { background: @SIDEBAR@; border-right: 1px solid @BORDER@; }
 QWidget#statusBar { background: @SIDEBAR@; border-top: 1px solid @BORDER@; }
+QPushButton#globalSearchBar {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 9px;
+    padding: 5px 12px;
+    color: @MUTED@;
+    text-align: left;
+    font-weight: 500;
+}
+QPushButton#globalSearchBar:hover {
+    border-color: @ACCENT@;
+    background: @HOVER@;
+    color: @TEXT@;
+}
+QLabel#globalHealthPill {
+    background: rgba(34, 197, 94, 0.12);
+    border: 1px solid rgba(34, 197, 94, 0.38);
+    border-radius: 999px;
+    padding: 4px 11px;
+    color: @SUCCESS@;
+    font-size: 11px;
+    font-weight: 700;
+}
+QFrame#phoenixAmberBanner {
+    background: rgba(245, 158, 11, 0.10);
+    border: 1px solid rgba(245, 158, 11, 0.42);
+    border-radius: 10px;
+}
+QFrame#phoenixSuccessBanner {
+    background: rgba(34, 197, 94, 0.10);
+    border: 1px solid rgba(34, 197, 94, 0.38);
+    border-radius: 10px;
+}
+QFrame#settingsDivider {
+    background: @SEPARATOR@;
+    border: 0;
+    min-height: 1px;
+    max-height: 1px;
+}
+QFrame#phoenixHeroCard {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 @SELECTION@, stop:0.52 @CARD@, stop:1 @INSET@);
+    border: 1.5px solid @ACCENT@;
+    border-radius: 14px;
+}
+QFrame#dashboardPerformanceCard {
+    background: @CARD@;
+    border: 1px solid @BORDER@;
+    border-radius: 14px;
+}
+QFrame#phoenixActiveServerCard {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(34, 197, 94, 0.16), stop:0.5 @CARD@, stop:1 @SELECTION@);
+    border: 1.5px solid @SUCCESS@;
+    border-radius: 14px;
+}
+QFrame#phoenixInactiveServerCard {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 @ELEVATED_SURFACE@, stop:1 @CARD@);
+    border: 1px solid @BORDER@;
+    border-radius: 14px;
+}
+QFrame#phoenixInactiveServerCard:hover {
+    border: 1.5px solid @ACCENT@;
+}
+QFrame#phoenixMetricInset {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 10px;
+}
+QPushButton#activityViewBtn {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    padding: 3px 11px;
+    color: @TEXT@;
+    font-size: 11px;
+    font-weight: 600;
+}
+QPushButton#activityViewBtn:hover {
+    background: @SELECTION@;
+    border-color: @ACCENT@;
+    color: @TEXT@;
+}
+QPushButton#segmentedPill {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: @MUTED@;
+    font-size: 11px;
+    font-weight: 600;
+}
+QPushButton#segmentedPill:hover {
+    background: @HOVER@;
+    color: @TEXT@;
+}
+QPushButton#segmentedPill[activePill="true"] {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 @HOVER_ACCENT@, stop:1 @ACCENT@);
+    border: 1px solid @ACCENT@;
+    color: @ON_ACCENT@;
+    font-weight: 700;
+}
+QFrame#segmentedGroup {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 8px;
+}
+QPushButton[quickTile="true"] {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 10px;
+    padding: 10px 8px;
+    color: @TEXT@;
+    font-size: 11px;
+    font-weight: 600;
+}
+QPushButton[quickTile="true"]:hover {
+    background: @SELECTION@;
+    border: 1px solid @ACCENT@;
+    color: @TEXT@;
+}
+QLineEdit#heroQuickCommand {
+    background: @INSET@;
+    border: 1px solid @BORDER@;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-family: @CONSOLE_FONT@;
+    font-size: 12px;
+}
+QLineEdit#heroQuickCommand:focus {
+    border: 1.5px solid @ACCENT@;
+}
 QFrame#card { background: @CARD@; border: 1px solid @BORDER@; border-radius: 12px; }
 QFrame#serverCard { background: @INSET@; border: 1px solid @BORDER@; border-radius: 13px; }
 QFrame#serverCard[online="true"] {
@@ -223,12 +353,12 @@ QPushButton#sectionTab:hover {
 QPushButton#sectionTab[activeTab="true"] {
     background: transparent;
     border-color: transparent;
-    color: @TEXT@;
+    color: #FFFFFF;
     font-weight: @BTN_WEIGHT@;
 }
 QPushButton#sectionTab[activeTab="true"]:hover {
     background: transparent;
-    color: @TEXT@;
+    color: #FFFFFF;
 }
 QPushButton#sectionTab:pressed { background: @PRESSED@; color: @TEXT@; }
 QFrame#emptyStateCard {

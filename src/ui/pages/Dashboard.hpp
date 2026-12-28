@@ -21,6 +21,8 @@ class QGridLayout;
 class QLabel;
 class PerformanceGraph;
 class QComboBox;
+class QLineEdit;
+class QPushButton;
 class QScrollArea;
 class QToolButton;
 class StatusBadge;
@@ -102,16 +104,24 @@ private:
     QLabel *status_ = nullptr;
     StatusDot *dot_ = nullptr;
 
-    std::array<DashboardKpiCard *, 5> kpiCards_{};
+    std::array<DashboardKpiCard *, 6> kpiCards_{};
+    QLineEdit *heroCommand_ = nullptr;
     QGridLayout *metricGrid_ = nullptr, *overviewGrid_ = nullptr;
     QGridLayout *serverLayout_ = nullptr, *perfHeadLayout_ = nullptr;
+    QGridLayout *perfControlsGrid_ = nullptr;
     QGridLayout *quickGrid_ = nullptr, *consoleHeadGrid_ = nullptr;
+    QFrame *rangeGroup_ = nullptr, *metricGroup_ = nullptr;
     QWidget *serverIdentityWrap_ = nullptr, *serverActionsWrap_ = nullptr;
     QWidget *perfTitleWrap_ = nullptr, *perfControlsWrap_ = nullptr;
     QWidget *leftColumn_ = nullptr, *sidePanels_ = nullptr, *performance_ = nullptr;
     int kpiColumns_ = 0;
     int overviewColumns_ = 0;
     int compactTier_ = -1;
+    int perfCtrlRows_ = -1;
+    int quickCols_ = -1;
+    int serverWrap_ = -1;
+    int perfHeadWrap_ = -1;
+    QList<QPushButton *> quickTileButtons_;
     QList<ActionButton *> barQuickButtons_;
     QList<ActionButton *> consoleBarButtons_;
 

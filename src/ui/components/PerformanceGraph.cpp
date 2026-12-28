@@ -294,16 +294,38 @@ void PerformanceGraph::paintEvent(QPaintEvent *)
         closeFill();
         if (theme_.gradients) {
             auto color = series[s];
-            color.setAlpha(65);
+            color.setAlpha(95);
             QLinearGradient gradient(area.topLeft(), area.bottomLeft());
             gradient.setColorAt(0, color);
-            color.setAlpha(5);
+            color.setAlpha(6);
             gradient.setColorAt(1, color);
             p.fillPath(fill, gradient);
         }
-        p.setPen(QPen(series[s], 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        // Multi-layer neon glow stroke for all graphs
+        p.setBrush(Qt::NoBrush);
+        QColor gOuter = series[s]; gOuter.setAlpha(26);
+        QColor gMid = series[s]; gMid.setAlpha(55);
+        QColor gInner = series[s]; gInner.setAlpha(105);
+        p.setPen(QPen(gOuter, 9.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.drawPath(path);
-        if (havePoint) { p.setBrush(series[s]); p.drawEllipse(latest, 2.5, 2.5); p.setBrush(Qt::NoBrush); }
+        p.setPen(QPen(gMid, 5.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(path);
+        p.setPen(QPen(gInner, 3.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(path);
+        p.setPen(QPen(series[s].lighter(118), 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(path);
+        if (havePoint) {
+            p.setPen(Qt::NoPen);
+            QColor dOuter = series[s]; dOuter.setAlpha(45);
+            QColor dMid = series[s]; dMid.setAlpha(95);
+            p.setBrush(dOuter);
+            p.drawEllipse(latest, 7.0, 7.0);
+            p.setBrush(dMid);
+            p.drawEllipse(latest, 4.5, 4.5);
+            p.setBrush(series[s].lighter(132));
+            p.drawEllipse(latest, 2.8, 2.8);
+            p.setBrush(Qt::NoBrush);
+        }
     }
     for (std::size_t i = 1; i < points_.size(); ++i) {
         if (points_[i].session == points_[i - 1].session) continue;
@@ -349,7 +371,9 @@ void PerformanceGraph::mouseMoveEvent(QMouseEvent *event)
     const auto time = viewport - (area.right() - event->position().x()) * visibleSpanMs / area.width();
     auto it = std::lower_bound(points_.begin(), points_.end(), time, [](const Point &p, double time) { return p.ms < time; });
     if (it == points_.end() || (it != points_.begin() && time - std::prev(it)->ms < it->ms - time)) --it;
-    hover_ = static_cast<int>(it - points_.begin());
+    const int newHover = static_cast<int>(it - points_.begin());
+    if (newHover == hover_) return;
+    hover_ = newHover;
     QStringList values;
     for (int axis = 0; axis < 2; ++axis) {
         if ((axis == 1 && (metric_ == Metric::Cpu || metric_ == Metric::Processes || metric_ >= Metric::Players))
@@ -364,7 +388,7 @@ void PerformanceGraph::mouseMoveEvent(QMouseEvent *event)
         }
         values.append(seriesName(axis) + QStringLiteral("  ") + value);
     }
-    QToolTip::showText(event->globalPosition().toPoint(), tr("%1 · Session %2\n%3")
+    QToolTip::showText(event->globalPosition().toPoint() + QPoint(16, 16), tr("%1 · Session %2\n%3")
         .arg(it->time.toString("HH:mm:ss.zzz")).arg(it->session)
         .arg(values.join(QStringLiteral("\n"))), this);
     update();

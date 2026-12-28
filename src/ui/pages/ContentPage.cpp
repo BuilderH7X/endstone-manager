@@ -1598,7 +1598,17 @@ void ContentPage::rebuildCards()
                     auto *retryBtn = new ActionButton(tr("Retry"), "restart", true);
                     retryBtn->setAppearance(theme_, animated_);
                     connect(retryBtn, &QPushButton::clicked, this, [this] {
+                        auto *srv = manager_.active();
+                        if (!srv || !srv->running()) {
+                            if (notify) notify(tr("Start the server first to connect Manager Companion."));
+                            return;
+                        }
+                        if (!srv->companion().canRetry()) {
+                            if (notify) notify(tr("Companion IPC was inactive at server start. Restart the server so Manager can pair with Endstone Manager Bridge."));
+                            return;
+                        }
                         if (retryCompanion) retryCompanion();
+                        if (notify) notify(tr("Retrying Manager Companion connection…"));
                     });
                     actions->addWidget(retryBtn);
                 }
@@ -1819,12 +1829,35 @@ void ContentPage::renderDetails()
             detailNotice_->hide();
         }
 
-        detailOverview_->setPlainText(p.description.isEmpty() ? tr("No description provided by package metadata.") : p.description);
-        detailWorldsRuntime_->setPlainText(QStringList{
-            tr("Disk state: %1").arg(p.disabled ? tr("Disabled") : tr("Enabled")),
-            tr("Runtime companion state: %1").arg(p.status),
-            tr("Source: %1").arg(p.source.isEmpty() ? tr("Unknown / pre-receipt") : p.source)
-        }.join('\n'));
+        if (companion) {
+            auto *srv = manager_.active();
+            const QString instText = companionInstallationStatus(inspectCompanion(def));
+            const QString ipcText = srv ? srv->companion().status() : tr("Server offline");
+            const QString dllPath = companionPath(def);
+            detailOverview_->setPlainText(tr(
+                "Endstone Manager Bridge (Companion) provides authenticated local IPC telemetry between your Bedrock Dedicated Server and Endstone Manager.\n\n"
+                "• Live TPS, MSPT, tick budget, and lag-spike detection\n"
+                "• Real-time player roster, ping, XUID, dimensions, and operators\n"
+                "• Remote kick, ban, allowlist, announcement, and message actions\n"
+                "• Automatic SHA-256 verification against the bundled Manager package"));
+            detailWorldsRuntime_->setPlainText(QStringList{
+                tr("Verification: %1").arg(instText),
+                tr("Target Endstone SDK: %1").arg(def.endstone.isEmpty() ? tr("Unknown") : def.endstone),
+                tr("DLL path: %1").arg(QDir::toNativeSeparators(dllPath)),
+                tr("IPC status: %1").arg(ipcText),
+                tr("Auto-connect: %1").arg(QSettings().value(QStringLiteral("companion/autoConnect"), true).toBool() ? tr("Enabled") : tr("Disabled")),
+                srv && srv->running() && !srv->companion().canRetry()
+                    ? tr("Note: Restart the server if Companion IPC was inactive at boot.")
+                    : QString{}
+            }.join('\n'));
+        } else {
+            detailOverview_->setPlainText(p.description.isEmpty() ? tr("No description provided by package metadata.") : p.description);
+            detailWorldsRuntime_->setPlainText(QStringList{
+                tr("Disk state: %1").arg(p.disabled ? tr("Disabled") : tr("Enabled")),
+                tr("Runtime companion state: %1").arg(p.status),
+                tr("Source: %1").arg(p.source.isEmpty() ? tr("Unknown / pre-receipt") : p.source)
+            }.join('\n'));
+        }
 
         const auto addDetBtn = [&](const QString &txt, const QString &icon, bool primary, auto cb) {
             auto *b = new ActionButton(txt, icon, primary);
@@ -1838,7 +1871,17 @@ void ContentPage::renderDetails()
                 if (openCompanionSettings) openCompanionSettings();
             });
             addDetBtn(tr("Retry companion connection"), "restart", false, [this] {
+                auto *srv = manager_.active();
+                if (!srv || !srv->running()) {
+                    if (notify) notify(tr("Start the server first to connect Manager Companion."));
+                    return;
+                }
+                if (!srv->companion().canRetry()) {
+                    if (notify) notify(tr("Companion IPC was inactive at server start. Restart the server so Manager can pair with Endstone Manager Bridge."));
+                    return;
+                }
                 if (retryCompanion) retryCompanion();
+                if (notify) notify(tr("Retrying Manager Companion connection…"));
             });
             addDetBtn(tr("Diagnostics"), "performance", false, [this] {
                 if (openPerformance) openPerformance();

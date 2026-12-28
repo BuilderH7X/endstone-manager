@@ -2,6 +2,8 @@
 
 #include "ui/themes/Theme.hpp"
 
+#include <QColor>
+#include <QIcon>
 #include <QPixmap>
 #include <QWidget>
 
@@ -24,4 +26,6 @@ private:
 };
 
 QPixmap bundledArtwork(const QString &resource, const QSize &size, qreal dpr = 1.0);
+QIcon playerAvatarIcon(const QString &playerKey, int sizePx = 30, qreal dpr = 2.0,
+                       const QColor &accent = QColor(QStringLiteral("#9D4EDD")));
 void emptyArtwork(QLabel *label, const QString &name, bool visible);
